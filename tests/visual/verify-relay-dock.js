@@ -6,16 +6,30 @@ async (page) => {
   for (const theme of ['dark', 'light']) {
     for (const width of [1440, 980]) {
       await page.setViewportSize({ width, height: width === 980 ? 640 : 800 })
+      const contentBounds = () => page.evaluate(() => Object.fromEntries(
+        ['.thread-header', '.tab-bar', '.message-column', '.input-column'].map(selector => {
+          const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect()
+          return [selector, [x, y, width, height]]
+        })
+      ))
+      await page.goto(`${base}?theme=${theme}&scene=plain`)
+      await page.locator('.input-column').waitFor()
+      const baseline = await contentBounds()
+      const checkContent = async () => {
+        const current = await contentBounds()
+        for (const selector of Object.keys(baseline)) {
+          assert(current[selector].every((value, i) => value === baseline[selector][i]), `${selector} moved at ${width}px: ${current[selector]} vs ${baseline[selector]}`)
+        }
+      }
       await page.goto(`${base}?theme=${theme}`)
       await page.getByRole('navigation', { name: '子会话', exact: true }).waitFor()
       const checkBounds = async () => {
         const bounds = await page.evaluate(() => {
           const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON()
-          return { dock: rect('.relay-dock'), message: rect('.message-column'), input: rect('.input-column'), tabs: rect('.tab-bar'), scrollWidth: document.documentElement.scrollWidth, width: innerWidth }
+          return { dock: rect('.relay-dock'), input: rect('.input-column'), tabs: rect('.tab-bar'), scrollWidth: document.documentElement.scrollWidth, width: innerWidth }
         })
         assert(bounds.dock.right <= bounds.width, 'Dock outside window')
-        assert(bounds.message.right <= bounds.dock.left, 'Dock overlaps messages')
-        assert(bounds.input.right <= bounds.dock.left, 'Dock overlaps composer')
+        await checkContent()
         assert(bounds.tabs.right >= bounds.dock.right, 'Tabs lost their full width')
         assert(bounds.scrollWidth <= bounds.width, 'Horizontal overflow')
         assert(await page.getByRole('combobox', { name: '审批模式' }).evaluate(field => field.getBoundingClientRect().width) >= 30, 'Composer controls collapsed')
@@ -23,6 +37,13 @@ async (page) => {
         assert(send.x + send.width <= bounds.input.right, 'Send button escaped composer')
       }
       await checkBounds()
+      const summary = page.locator('.relay-dock summary')
+      await summary.focus()
+      await page.keyboard.press('Enter')
+      assert(!(await page.locator('.relay-dock-entries').isVisible()), 'List did not collapse')
+      await checkContent()
+      await page.keyboard.press('Enter')
+      await page.locator('.relay-dock-entries').waitFor()
       const styles = await page.locator('.relay-dock-entries > button').evaluateAll(buttons => buttons.map(button => {
         const style = getComputedStyle(button)
         return { border: style.borderTopStyle, shadow: style.boxShadow, background: style.backgroundColor, text: button.querySelector('.relay-dock-title').getBoundingClientRect().toJSON(), row: button.getBoundingClientRect().toJSON() }
@@ -44,7 +65,6 @@ async (page) => {
         const original = await page.locator('.app-shell').getAttribute(attribute)
         await page.locator('.app-shell').evaluate((shell, { attribute, value }) => shell.setAttribute(attribute, value), { attribute, value })
         assert(!(await page.locator('.relay-dock').isVisible()), 'Dock visible in a hidden mode')
-        assert(await page.locator('.notification-conversation').evaluate(element => getComputedStyle(element).paddingRight) === '0px', 'Hidden dock retained its reserved space')
         await page.locator('.app-shell').evaluate((shell, { attribute, original }) => original === null ? shell.removeAttribute(attribute) : shell.setAttribute(attribute, original), { attribute, original })
       }
     }

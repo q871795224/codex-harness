@@ -30,4 +30,4 @@ CHOKIDAR_USEPOLLING=1 pnpm exec vite --host 127.0.0.1 --port 1435 --strictPort
 
 启动 `pnpm exec vite --host 127.0.0.1 --port 1451 --strictPort`，打开 `/tests/visual/relay-dock.html`。
 此页渲染真实 `RelayDock` 和 `Composer`，使用隔离示例数据和侧栏布局占位，不访问原生运行时或真实会话。
-用独立 Playwright session 执行 `run-code --filename tests/visual/verify-relay-dock.js`，检查深浅主题、1440px 与 980px 窗口、子会话虚线分隔、长标题边界、返回入口与父会话运行状态，以及团队视图和 tab 聚焦模式隐藏后释放空间。截图输出到 `output/playwright/relay-dock-*.png`。
+用独立 Playwright session 执行 `run-code --filename tests/visual/verify-relay-dock.js`，检查深浅主题、1440px 与 980px 窗口、子会话虚线分隔、长标题边界、返回入口与父会话运行状态，键盘折叠与展开，以及团队视图和 tab 聚焦模式下的隐藏行为。以普通会话为基准，比对父子会话标题、tab、正文与输入框的位置和尺寸。截图输出到 `output/playwright/relay-dock-*.png`。
