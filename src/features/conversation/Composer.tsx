@@ -702,6 +702,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
           {correctionHover && <div className="composer-correction-tooltip" role="tooltip" aria-label="纠正前的原文" style={{ left: correctionHover.left, top: correctionHover.top }}>原文：{correctionHover.original}</div>}
         <ComposerTextarea
           textareaRef={ref}
+          diagnosticThreadId={threadId}
           highlightRef={highlightRef}
           composing={composing}
           sendShortcut={sendShortcut}

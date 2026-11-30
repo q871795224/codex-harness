@@ -47,6 +47,17 @@ pnpm build
 
 自动测试使用临时目录和模拟素材，不读取真实宠物目录、不下载原画包。素材、窗口与权限的实现入口见 [desktop-pet.md](desktop-pet.md)。
 
+## 输入法诊断
+
+主会话与助理共用输入框通过现有 `recordClientDiagnostic` 写入轮转日志，`area` 为 `composer-ime`。记录组合输入生命周期、相关 `beforeinput` / `input`、焦点、Enter/Escape/Tab，以及未由原生 input 观察到的 React 文本更新（`value.updated`）。`context` 带输入框随机 ID、会话 ID 外层关联、事件顺序号和观察时间；只保留长度、光标位置、组合状态及三种单引号数量，不记录正文、组合输入内容或普通按键。普通非组合输入不逐键记录，含单引号的输入例外。每个输入框每 10 秒最多 200 条，下一条可写记录的 `suppressed` 表示省略条数；日志中断、事件缺口和单引号数量本身都不能直接归因于输入法。
+
+```bash
+pnpm exec vitest run src/features/conversation/ComposerDiagnostics.test.tsx src/features/conversation/InputCorrection.test.tsx src/features/assistant/HarnessAssistant.test.tsx
+rg --no-filename '"area":"composer-ime"' ~/.codex-harness/logs/harness-*.jsonl | tail -100
+```
+
+自动测试覆盖事件顺序、组合结束后的最终提交、原生输入与程序更新区分、不含正文、日志限流、写入失败和卸载清理。微信输入法在 macOS WebView 中的真实事件顺序需实机复现核对；下次异常时用大致时间定位，无需手动开启采集或保存内存缓冲。
+
 ## Radar 诊断
 
 Radar 使用同一份轮转诊断日志，`area` 为 `codex-radar`。`fetch.completed` 记录当前四项测试的数据源、轮次、行数和失败项数；`fetch.failed` 记录失败原因，`cache.hit` / `cache.stale` 区分直接命中缓存和更新失败后返回旧缓存。日志不保存接口响应正文。离线 fixture 对照官网同轮 46 档的分数、费用与耗时，验证原生层完整保留数据，避免混用旧 64 题数据。前端验证固定 7 档的分组、不可用档位保留与恢复、默认只比较三个 Sol 档位，以及手动选择和刷新后的设置保留。
