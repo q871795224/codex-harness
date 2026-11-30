@@ -1,4 +1,4 @@
-//! Client-executed Codex tools. Identity comes only from the App Server envelope.
+//! Shared project tools. Identity comes only from the provider runtime.
 use crate::{
     project_doc_proposals::ProposalQueue, project_doc_store::ProjectDocStore, store::HarnessStore,
     turn_ownership::TurnOwnership,
@@ -120,7 +120,25 @@ impl ProjectTools {
         if params.get("namespace").is_some_and(|v| !v.is_null()) {
             return Err("未知项目工具 namespace".into());
         }
-        let args = &params["arguments"];
+        self.execute_for(thread, turn, call, tool, &params["arguments"])
+    }
+    /// Called only for daemon-originated requests; the SDK closure supplies identity,
+    /// never model arguments or the currently selected frontend conversation.
+    pub fn execute_claude(&self, params: &Value) -> Value {
+        let result = (|| {
+            let thread = params["threadId"].as_str().filter(|s| s.starts_with("claude:") && s.len() > 7)
+                .ok_or("Claude 项目工具缺少来源会话")?;
+            let turn = params["turnId"].as_str().filter(|s| !s.is_empty()).ok_or("工具回调缺少 turnId")?;
+            let call = params["callId"].as_str().filter(|s| !s.is_empty()).ok_or("工具回调缺少 callId")?;
+            let tool = params["tool"].as_str().ok_or("工具回调缺少 tool")?;
+            self.execute_for(thread, turn, call, tool, &params["arguments"])
+        })();
+        match result {
+            Ok(value) => response(true, value),
+            Err(error) => response(false, json!({"error":error})),
+        }
+    }
+    fn execute_for(&self, thread: &str, turn: &str, call: &str, tool: &str, args: &Value) -> Result<Value, String> {
         if args.to_string().len() > 256 * 1024 {
             return Err("项目工具参数过大".into());
         }
@@ -374,6 +392,33 @@ mod tests {
             .content
             .contains("revised decision"));
     }
+    #[test]
+    fn claude_uses_the_same_binding_validation_receipts_approvals_and_revisions() {
+        let f = fixture();
+        let t = &f.tools;
+        for (thread, project) in [("claude:alpha", "a"), ("claude:beta", "b")] {
+            t.state.change_project_thread_binding(thread, BindingChange::Bind(project)).unwrap();
+        }
+        let read = t.execute_claude(&params("claude:alpha", "read", READ, json!({})));
+        assert!(content(&read)["content"].as_str().unwrap().contains("Project a"));
+        assert_eq!(t.execute_claude(&params("alpha", "invalid", READ, json!({})))["success"], false);
+        assert_eq!(t.execute_claude(&params("claude:alpha", "override", READ, json!({"threadId":"claude:beta"})))["success"], false);
+        assert_eq!(content(&t.execute_claude(&params("claude:unbound", "read", READ, json!({}))))["bound"], false);
+        let append = params("claude:alpha", "once", PROPOSE, json!({"section":"decisions","content":"Claude scoped decision"}));
+        assert_eq!(t.execute_claude(&append)["success"], true);
+        assert_eq!(t.execute_claude(&append)["success"], true);
+        assert_eq!(t.docs.read_doc("a").unwrap().content.matches("Claude scoped decision").count(), 1);
+        assert!(!t.docs.read_doc("b").unwrap().content.contains("Claude scoped decision"));
+        let status = t.execute_claude(&params("claude:alpha", "status", PROPOSE, json!({"section":"status","content":"pending review"})));
+        assert_eq!(content(&status)["applied"], false);
+        assert_eq!(t.proposals.list_pending("a").unwrap().len(), 1);
+        assert!(!t.docs.read_doc("a").unwrap().content.contains("pending review"));
+        let entry = t.docs.read_doc("a").unwrap().entries.remove(0);
+        let edit = json!({"action":"update","id":entry.meta.id,"revision":entry.meta.revision,"reason":"new evidence","content":"revised"});
+        assert_eq!(t.execute_claude(&params("claude:alpha", "edit", MUTATE, edit.clone()))["success"], true);
+        assert_eq!(t.execute_claude(&params("claude:alpha", "stale", MUTATE, edit))["success"], false);
+    }
+
     #[test]
     fn a_different_harness_instance_cannot_execute_the_owned_turn() {
         let f = fixture();

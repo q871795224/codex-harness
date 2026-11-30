@@ -22,7 +22,6 @@ function makeService(): ProjectDocService {
     listProposals: vi.fn(async () => []),
     approveProposal: vi.fn(async () => ({ kind: 'applied' as const, newSeq: 3, contentHash: 'h' })),
     rejectProposal: vi.fn(async () => undefined),
-    ensureServer: vi.fn(async () => 0),
     threadProject: vi.fn(async () => null),
     threadBinding: vi.fn(async () => null),
     bindThread: vi.fn(),

@@ -1,4 +1,3 @@
-import { retargetDraftProjectInput } from './draftProjectInput'
 import { isStructuredCodexTaskThread } from '../../core/runtime/structuredCodexTask'
 import { pendingRouteKey, readRouteRecord, completeRouteFeedback, recordRouteFeedback, relatedWorkspaceInput, routeWorkspace, updateRouteRecord, writeRouteRecord, type RouteRecord } from '../../core/workspace-router/service'
 import { questionRequestIdentity } from '../../core/questions/identity'
@@ -203,7 +202,7 @@ export function useHarness() {
   const [automaticWorkspaces, setAutomaticWorkspaces] = useState<Record<string, boolean>>({})
   const automaticWorkspacesRef = useRef<Record<string, boolean>>({})
   const submittingThreadsRef = useRef(new Set<string>())
-  const migratedDraftProjectsRef = useRef(new Map<string, { projectId: string; previousThreadId: string }>())
+  const migratedDraftProjectsRef = useRef(new Set<string>())
   const [draftOrigins, setDraftOrigins] = useState<Record<string, string>>({})
   const draftOriginsRef = useRef<Record<string, string>>({})
   const draftReplacementListenersRef = useRef(new Set<(from: string, to: string) => void>())
@@ -1671,7 +1670,7 @@ export function useHarness() {
       }
       if (binding) {
         await runtime.projectDocBindThread(replacementId, binding.projectId)
-        migratedDraftProjectsRef.current.set(replacementId, { projectId: binding.projectId, previousThreadId: threadId })
+        migratedDraftProjectsRef.current.add(replacementId)
       }
     } catch (error) {
       await appServer.deleteThread(replacementId).catch(() => undefined)
@@ -1909,9 +1908,7 @@ export function useHarness() {
         }
         const previousRoute = record ?? await readRouteRecord(startedThreadId)
         const routedInput = previousRoute?.status === 'selected' && previousRoute.choice ? [...input, ...relatedWorkspaceInput(previousRoute.choice, previousRoute.candidates)] : input
-        const migratedProject = migratedDraftProjectsRef.current.get(startedThreadId)
-        const submission = migratedProject ? retargetDraftProjectInput(routedInput, references, migratedProject.projectId, migratedProject.previousThreadId, startedThreadId) : { input: routedInput, references }
-        await startTurn(startedThreadId, null, submission.input, undefined, submission.references, previousRoute?.status === 'selected' ? previousRoute : undefined)
+        await startTurn(startedThreadId, null, routedInput, undefined, references, previousRoute?.status === 'selected' ? previousRoute : undefined)
         if (text.trim()) {
           updateThread(startedThreadId, (thread) => withInitialThreadPreview(thread, text))
           updateDetail(startedThreadId, (detail) => ({

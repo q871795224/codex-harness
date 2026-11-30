@@ -51,7 +51,6 @@ export interface ProjectDocService {
   generateArchive(input: ProjectArchiveInput): Promise<string>
   commitOnboarding(input: OnboardingCommit): Promise<OnboardingReceipt>
   finishOnboarding(requestId: string, threadId: string, workspaceRoot: string): Promise<string>
-  context(projectId: string, threshold: number): Promise<import('../../features/project-doc/types').ProjectContext>
   mutateEntry(projectId: string, mutation: import('../../features/project-doc/types').EntryMutation): Promise<ProjectDocWriteOutcome>
   measure(projectId: string): Promise<DocumentMeasure>
   beginCompaction(projectId: string): Promise<CompactionInput>
@@ -93,7 +92,6 @@ export interface ProjectDocService {
   /** 拒绝并移除一条提议。 */
   rejectProposal(proposalId: string): Promise<void>
   /** 检查由 Harness 原生启动流程管理的回传服务，返回端口；服务不可用时返回错误。 */
-  ensureServer(): Promise<number>
 
   /** 会话 ↔ 项目绑定（UI 态，存 appState；正文与版本在 Rust store）。 */
   threadProject(threadId: string): Promise<string | null>

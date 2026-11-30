@@ -412,9 +412,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   const projectBinding = useProjectBinding(projectDocs, superbotConversation ? null : harness.selectedThreadId, harness.currentThread?.cwd ?? null)
   const boundProjectId = projectBinding.binding?.projectId ?? null
   const [pendingProjectConflict, setPendingProjectConflict] = useState<{ proposalContent: string; section: string } | null>(null)
-  // pending 绑定在输入区显示读取提示或兼容背景卡；发送成功锁定后消耗。
-  const nativeProjectTools = harness.currentThread?.harnessProjectTools === true
-  const [projectCardContent, setProjectCardContent] = useState<{ projectId: string; threshold: number; seq: number; content: string } | null>(null)
+  // pending 绑定只显示读取提示；发送成功锁定后消耗。
   const [collapsedComposerKeys, setCollapsedComposerKeys] = useState<Record<string, boolean>>({})
   const [visibleThreadIds, setVisibleThreadIds] = useState<string[]>([])
   const [composerFocusRequest, setComposerFocusRequest] = useState(0)
@@ -457,15 +455,10 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     threadCwd,
     workspaceRoot: workspace?.root ?? null,
   })
-  const projectDocInstanceId = resolvedComposerActions.find((action) => action.pluginId === 'builtin.project-doc' && action.contribution.id === 'compact-project')?.instanceId
-  const projectDocThresholdValue = plugins.instances.find((instance) => instance.instanceId === projectDocInstanceId)?.config.compactionThreshold
-  const projectDocThreshold = typeof projectDocThresholdValue === 'number' && Number.isFinite(projectDocThresholdValue) && projectDocThresholdValue >= 1
-    ? Math.floor(projectDocThresholdValue) : 10_000
-
   async function sendComposerMessage(threadId: string, input: UserInput[], mode: 'interject' | 'queue', references?: MessageReference[], titleSource?: string, delayed = false) {
     const submittedDraft = queuedComposerDraftsRef.current[threadId]
     const cloud = threadId.startsWith('superbot:')
-    const prepared = cloud ? { input, projectId: null } : await prepareProjectInput(projectDocs, threadId, input, projectDocThreshold, harness.threads.find(thread => thread.id === threadId)?.harnessProjectTools === true)
+    const prepared = cloud ? { input, projectId: null } : await prepareProjectInput(projectDocs, threadId, input)
     if (!delayed && selectedThreadRef.current !== threadId) throw new Error('会话已切换，消息未发送；请回到来源会话继续')
     scrollRequestSequence.current += 1
     setScrollToLatestRequest({ threadId, sequence: scrollRequestSequence.current })
@@ -498,37 +491,14 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     if (!sameComposerDraft(queuedComposerDraftsRef.current[threadId], message.draft)) throw new Error('草稿已变更，请重新设置延迟发送')
     await sendComposerMessage(threadId, message.input, message.mode, message.references, message.titleSource, true)
   }, (threadId, error) => harness.notify('延迟发送失败，草稿已保留', 'error', error, { threadId }))
-  useEffect(() => {
-    const binding = projectBinding.binding
-    if (nativeProjectTools || !binding || binding.phase !== 'pending') {
-      setProjectCardContent(null)
-      return undefined
-    }
-    let disposed = false
-    void projectDocs.context(binding.projectId, projectDocThreshold)
-      .then((snapshot) => { if (!disposed) setProjectCardContent({ projectId: binding.projectId, threshold: projectDocThreshold, seq: snapshot.seq, content: snapshot.content }) })
-      .catch(() => { if (!disposed) setProjectCardContent(null) })
-    return () => { disposed = true }
-  }, [nativeProjectTools, projectBinding.binding, projectDocThreshold])
   const projectCard = useMemo(() => {
     const binding = projectBinding.binding
     if (!binding || binding.phase !== 'pending' || !projectBinding.project) return null
-    if (nativeProjectTools) return {
+    return {
       projectId: binding.projectId, name: projectBinding.project.name, seq: null,
       content: projectBindingNotice(projectBinding.project.name),
     }
-    if (!projectCardContent || projectCardContent.projectId !== binding.projectId || projectCardContent.threshold !== projectDocThreshold) return null
-    // 正文开头注入机器可读标记：skill 命令据此拿到 project_id / thread_id（详见 .agents/skills/project-doc）。
-    const marker = harness.selectedThreadId
-      ? `<!-- project-doc: project_id=${binding.projectId} thread_id=${harness.selectedThreadId} -->\n\n`
-      : ''
-    return {
-      projectId: binding.projectId,
-      name: projectBinding.project.name,
-      seq: projectCardContent.seq,
-      content: `${marker}${projectCardContent.content}`,
-    }
-  }, [nativeProjectTools, projectBinding.binding, projectBinding.project, projectCardContent, harness.selectedThreadId, projectDocThreshold])
+  }, [projectBinding.binding, projectBinding.project])
   const resolvedTurnActions = plugins.resolvedTurnActions({
     provider: localProvider,
     threadId: harness.selectedThreadId,

@@ -61,7 +61,8 @@
     "resources": {
       "claude-adapter/adapter.mjs": "claude-adapter/adapter.mjs",
       "claude-adapter/daemon.mjs": "claude-adapter/daemon.mjs",
-      "../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs": "claude-adapter/sdk.mjs"
+      "../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs": "claude-adapter/sdk.mjs",
+      "../node_modules/zod/": "claude-adapter/node_modules/zod/"
     },
     "macOS": {
       "minimumSystemVersion": "11.0",

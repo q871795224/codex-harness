@@ -1,7 +1,0 @@
-#!/bin/sh
-# 定位本次 App 分发的同版本 Skill 目录，同时兼容历史链接。
-# project_doc.py 与 bin/ 同级（都在 skill 根目录下）。
-SELF="$0"
-while [ -L "$SELF" ]; do SELF="$(readlink "$SELF")"; done
-SKILL_DIR="$(cd "$(dirname "$SELF")/.." && pwd)"
-exec python3 "$SKILL_DIR/project_doc.py" "$@"

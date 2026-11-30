@@ -43,15 +43,6 @@ pub struct EntryMutation {
     pub reason: String,
     pub base_seq: Option<i64>,
 }
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProjectContext {
-    pub content: String,
-    pub seq: i64,
-    pub tokens: usize,
-    pub omitted_entries: usize,
-}
-
 fn state_label(state: &str) -> &str {
     match state {
         "active" => "有效",
@@ -498,38 +489,6 @@ impl ProjectDocStore {
             "entry:edit",
         )
     }
-    pub fn context(&self, id: &str, threshold: usize) -> Result<ProjectContext, String> {
-        if threshold == 0 {
-            return Err("门限必须大于零".into());
-        }
-        let snapshot = self.read_doc(id)?;
-        if !snapshot.consistent {
-            return Err("项目正文与版本不一致，请先检查文件修改".into());
-        }
-        let count = super::compaction::tokens(&snapshot.content);
-        let mut content = snapshot.content;
-        let mut omitted = 0;
-        if count > threshold {
-            for span in parse(&content)?.iter().rev() {
-                if matches!(
-                    span.entry.meta.state.as_str(),
-                    "deleted" | "superseded" | "revoked"
-                ) {
-                    content.replace_range(span.start..span.end, "");
-                    omitted += 1;
-                }
-            }
-        }
-        if omitted > 0 {
-            content.push_str(&format!("\n> 首轮背景超过 {threshold} tokens，已省略 {omitted} 条软删除/失效条目；通过 project-doc read / entries 可读取完整正文、原因与历史。其余内容完整保留。\n"));
-        }
-        Ok(ProjectContext {
-            content,
-            seq: snapshot.current_seq,
-            tokens: count,
-            omitted_entries: omitted,
-        })
-    }
 }
 
 #[cfg(test)]
@@ -718,29 +677,6 @@ mod tests {
         assert!(doc.content.contains("旧规则二"));
         req.base_seq = Some(doc.current_seq);
         assert!(store.mutate_entry("p", &req, "t").is_err());
-    }
-    #[test]
-    fn full_injection_below_and_at_threshold_only_explicit_inactive_entries_omitted_above_it() {
-        let (_dir, store) = setup();
-        let old = add(&store, "decisions", "旧错误经验");
-        store
-            .mutate_entry("p", &edit(&old, "supersede", Some("当前安全规则")), "t")
-            .unwrap();
-        let question = add(&store, "openQuestions", "完成后仍保留经验");
-        store
-            .mutate_entry("p", &edit(&question, "close", None), "t")
-            .unwrap();
-        let doc = store.read_doc("p").unwrap();
-        let count = compaction::tokens(&doc.content);
-        assert_eq!(store.context("p", count).unwrap().content, doc.content);
-        assert_eq!(store.context("p", count + 1).unwrap().omitted_entries, 0);
-        let context = store.context("p", 1).unwrap();
-        assert_eq!(context.omitted_entries, 1);
-        assert!(!context.content.contains("旧错误经验"));
-        assert!(context.content.contains("当前安全规则"));
-        assert!(context.content.contains("完成后仍保留经验"));
-        assert!(context.content.contains("project-doc read"));
-        assert!(store.read_doc("p").unwrap().content.contains("旧错误经验"));
     }
     #[test]
     fn markdown_fences_cannot_create_fake_entries_and_nested_headings_are_rejected() {

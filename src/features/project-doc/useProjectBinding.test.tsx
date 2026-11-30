@@ -16,7 +16,7 @@ function makeService(initial: Record<string, ThreadProjectBinding> = {}) {
   const notify = () => { for (const l of [...listeners]) l() }
   const service: ProjectDocService = {
     generateArchive: vi.fn(),
-    commitOnboarding: vi.fn(), finishOnboarding: vi.fn(), context: vi.fn(), mutateEntry: vi.fn(), measure: vi.fn(), beginCompaction: vi.fn(), completeCompaction: vi.fn(), cancelCompaction: vi.fn(), readVersion: vi.fn(), restoreVersion: vi.fn(),
+    commitOnboarding: vi.fn(), finishOnboarding: vi.fn(), mutateEntry: vi.fn(), measure: vi.fn(), beginCompaction: vi.fn(), completeCompaction: vi.fn(), cancelCompaction: vi.fn(), readVersion: vi.fn(), restoreVersion: vi.fn(),
     create: vi.fn(async () => meta),
     list: vi.fn(async () => [meta]),
     get: vi.fn(async (projectId: string) => ({ ...meta, projectId })),
@@ -32,7 +32,6 @@ function makeService(initial: Record<string, ThreadProjectBinding> = {}) {
     listProposals: vi.fn(async () => []),
     approveProposal: vi.fn(async () => ({ kind: 'applied' as const, newSeq: 3, contentHash: 'h' })),
     rejectProposal: vi.fn(async () => undefined),
-    ensureServer: vi.fn(async () => 0),
     threadProject: vi.fn(async (threadId: string) => bindings[threadId]?.projectId ?? null),
     threadBinding: vi.fn(async (threadId: string) => bindings[threadId] ?? null),
     bindThread: vi.fn(async (threadId: string, projectId: string) => {
@@ -66,7 +65,6 @@ it('starts unbound, binds as pending, and exposes project meta', async () => {
   expect(result.current.binding).toEqual({ projectId: 'demo', phase: 'pending' })
   expect(result.current.locked).toBe(false)
   expect(result.current.project?.name).toBe('示例项目')
-  expect(service.ensureServer).not.toHaveBeenCalled()
 })
 
 it('lockOnSend transitions pending to locked', async () => {

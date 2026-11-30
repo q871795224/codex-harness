@@ -1,15 +1,5 @@
-//! 项目文档本地回传 HTTP 服务（Agent → Harness）。
-//!
-//! Agent 不直接写文档文件，也不 emit 文本标记块；它运行 skill 提供的 `project-doc`
-//! 命令，命令把写意图 POST 到本服务。本服务：
-//! - 只绑 `127.0.0.1:0`（随机端口，仅 loopback），端口写到 `<harness_dir>/project-doc-server.json`
-//!   供 skill 命令读取；
-//! - `POST /propose` `{thread_id, project_id, section, content}` → 校验绑定 → 读当前 seq 补
-//!   `base_seq` → 追加区直接落盘、受控区（status）入待审批队列 → 立即返回（不阻塞 Agent）；
-//! - `GET /read?project_id=` → 返回当前正文 + seq（Agent 改 Status 前先读）。
-//!
-//! 写入权与 seq CAS 仍在 `project_doc_store`（本服务不直接落盘受控区）。传输是极简手写
-//! HTTP/1.1（与代码库「不引 Web 框架」一致），请求体上限 256 KiB。
+//! Shared local management listener and project proposal validation.
+//! Project tools call validation directly; legacy project HTTP routes are removed.
 
 use crate::project_doc_proposals::{self, ProposalQueue};
 use crate::project_doc_store::{ProjectDocStore, WriteOutcome};
@@ -21,7 +11,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 
 const MAX_BODY_BYTES: usize = 256 * 1024;
-const ENDPOINT_STATE_FILE: &str = "project-doc-server.json";
+const ENDPOINT_STATE_FILE: &str = "management-server.json";
 
 /// 线程绑定信息（供 /propose 校验 project 是否真绑在该 thread 上）。
 /// 绑定存在 state.sqlite 的 appState 里，这里注入一个查询闭包，避免本模块直接依赖 store 细节。
@@ -85,7 +75,7 @@ pub fn handle_propose(
 
     if is_append {
         // 追加区：免审批直落盘（seq CAS 在 store 内兜底）。
-        match store.write_section(&req.project_id, &section, None, &content, &req.thread_id, "Agent 追加（经 HTTP 回传）") {
+        match store.write_section(&req.project_id, &section, None, &content, &req.thread_id, "Agent 经项目工具追加") {
             Ok(WriteOutcome::Applied { new_seq, .. }) => {
                 (200, json!(ProposeResponse { queued: true, applied: true, new_seq: Some(new_seq), reason: None }))
             }
@@ -109,45 +99,11 @@ pub fn handle_propose(
     }
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct EntryRequest {
-    thread_id: String,
-    project_id: String,
-    mutation: crate::project_doc_store::EntryMutation,
-}
-fn handle_entry(store: &ProjectDocStore, lookup: &ThreadProjectLookup, req: &EntryRequest) -> (u16, Value) {
-    if lookup(&req.thread_id).as_deref() != Some(req.project_id.as_str()) {
-        return (403, json!({"error": "项目未绑定在该会话"}));
-    }
-    match store.mutate_entry(&req.project_id, &req.mutation, &req.thread_id) {
-        Ok(outcome) => {
-            let conflict = matches!(outcome, WriteOutcome::Conflict { .. });
-            (if conflict { 409 } else { 200 }, json!({"outcome": outcome}))
-        }
-        Err(error) => (if error.contains("冲突") { 409 } else { 400 }, json!({"error": error})),
-    }
-}
-
-/// 处理 GET /read：返回当前正文 + seq。
-pub fn handle_read(store: &ProjectDocStore, project_id: &str) -> (u16, Value) {
-    match store.read_doc(project_id) {
-        Ok(snapshot) => (200, json!({
-            "projectId": snapshot.project_id,
-            "currentSeq": snapshot.current_seq,
-            "content": snapshot.content,
-            "entries": snapshot.entries,
-        })),
-        Err(e) => (404, json!({ "error": e })),
-    }
-}
-
 /// Harness owns the listener and endpoint registration for its entire lifetime.
 pub struct ProjectDocServer {
     port: u16,
     task: tokio::task::JoinHandle<()>,
     _endpoint: EndpointRegistration,
-    _management_endpoint: Option<EndpointRegistration>,
 }
 
 impl ProjectDocServer {
@@ -172,13 +128,6 @@ struct EndpointRegistration {
 }
 
 impl EndpointRegistration {
-    fn publish(dir: &Path, port: u16) -> Result<Self, String> {
-        Self::publish_value(dir, ENDPOINT_STATE_FILE, json!({
-            "baseUrl": format!("http://127.0.0.1:{port}"),
-            "pid": std::process::id(),
-        }))
-    }
-
     fn publish_value(dir: &Path, filename: &str, value: Value) -> Result<Self, String> {
         let path = dir.join(filename);
         let body = serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?;
@@ -208,58 +157,27 @@ impl Drop for EndpointRegistration {
     }
 }
 
-/// Called by native setup, before any frontend thread selection or binding.
-pub async fn serve(
-    store: ProjectDocStore,
-    proposals: ProposalQueue,
-    lookup: ThreadProjectLookup,
-    endpoint_dir: &Path,
-) -> Result<ProjectDocServer, String> {
-    serve_with_management(store, proposals, lookup, endpoint_dir, None).await
-}
-
-pub async fn serve_with_management(
-    store: ProjectDocStore,
-    proposals: ProposalQueue,
-    lookup: ThreadProjectLookup,
-    endpoint_dir: &Path,
-    management: Option<Arc<Management>>,
-) -> Result<ProjectDocServer, String> {
-    serve_shared(Arc::new(store), Arc::new(proposals), lookup, endpoint_dir, management).await
-}
-
-pub async fn serve_shared(
-    store: Arc<ProjectDocStore>,
-    proposals: Arc<ProposalQueue>,
-    lookup: ThreadProjectLookup,
-    endpoint_dir: &Path,
-    management: Option<Arc<Management>>,
-) -> Result<ProjectDocServer, String> {
+/// Called by native setup; project document operations are provider tools only.
+pub async fn serve(endpoint_dir: &Path, management: Option<Arc<Management>>) -> Result<ProjectDocServer, String> {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .map_err(|e| format!("无法绑定本地项目文档服务: {e}"))?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-    let endpoint = EndpointRegistration::publish(endpoint_dir, port)?;
-    let management_endpoint = management.as_ref().map(|manager| EndpointRegistration::publish_value(
-        endpoint_dir, "management-server.json", json!({
-            "baseUrl": format!("http://127.0.0.1:{port}"),
-            "token": manager.token,
-            "pid": std::process::id(),
-            "protocolVersion": 1,
-            "harnessVersion": env!("CARGO_PKG_VERSION"),
-        }),
-    )).transpose()?;
+    let endpoint = EndpointRegistration::publish_value(endpoint_dir, ENDPOINT_STATE_FILE, json!({
+        "baseUrl": format!("http://127.0.0.1:{port}"),
+        "token": management.as_ref().map(|manager| &manager.token),
+        "pid": std::process::id(),
+        "protocolVersion": 1,
+        "harnessVersion": env!("CARGO_PKG_VERSION"),
+    }))?;
     let task = tokio::spawn(async move {
         loop {
             match listener.accept().await {
                 Ok((stream, _)) => {
-                    let store = store.clone();
-                    let proposals = proposals.clone();
-                    let lookup = lookup.clone();
                     let management = management.clone();
                     tokio::spawn(async move {
                         let _ = tokio::time::timeout(std::time::Duration::from_secs(75),
-                            handle_connection(stream, store, proposals, lookup, management)).await;
+                            handle_connection(stream, management)).await;
                     });
                 }
                 Err(error) => {
@@ -269,15 +187,12 @@ pub async fn serve_shared(
             }
         }
     });
-    Ok(ProjectDocServer { port, task, _endpoint: endpoint, _management_endpoint: management_endpoint })
+    Ok(ProjectDocServer { port, task, _endpoint: endpoint })
 }
 
 /// 处理单个连接：解析请求行 + 头 + 体，路由到 handler，写响应。
 async fn handle_connection(
     mut stream: tokio::net::TcpStream,
-    store: Arc<ProjectDocStore>,
-    proposals: Arc<ProposalQueue>,
-    lookup: ThreadProjectLookup,
     management: Option<Arc<Management>>,
 ) -> Result<(), String> {
     let mut buffer = Vec::with_capacity(8 * 1024);
@@ -338,8 +253,8 @@ async fn handle_connection(
     let body = &buffer[body_start..std::cmp::min(buffer.len(), body_start + content_length)];
 
     // 路由。
-    let (path, query) = split_query(&raw_path);
-    let (status, payload) = match (method.as_str(), path.as_str()) {
+    let path = raw_path.split('?').next().unwrap_or("");
+    let (status, payload) = match (method.as_str(), path) {
         ("POST", "/management/call") => {
             match management {
                 Some(manager) if !has_origin && authorization == format!("Bearer {}", manager.token) => {
@@ -350,22 +265,6 @@ async fn handle_connection(
                 }
                 Some(_) => (403, json!({"error": "管理入口认证失败"})),
                 None => (404, json!({"error": "本实例不支持管理入口"})),
-            }
-        }
-        ("POST", "/entries") if !has_origin => match serde_json::from_slice::<EntryRequest>(body) {
-            Ok(req) => handle_entry(&store, &lookup, &req),
-            Err(e) => (400, json!({"error": format!("条目请求无效: {e}")})),
-        },
-        ("POST", "/propose") => match serde_json::from_slice::<ProposeRequest>(body) {
-            Ok(req) => handle_propose(&store, &proposals, &lookup, &req),
-            Err(e) => (400, json!({ "error": format!("请求体不是合法 JSON: {e}") })),
-        },
-        ("GET", "/read") => {
-            let project_id = query_param(&query, "project_id").unwrap_or_default();
-            if project_id.is_empty() {
-                (400, json!({ "error": "缺少 project_id" }))
-            } else {
-                handle_read(&store, &project_id)
             }
         }
         _ => (404, json!({ "error": "未知端点" })),
@@ -406,42 +305,6 @@ fn find_subsequence(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|window| window == needle)
 }
 
-fn split_query(raw: &str) -> (String, String) {
-    match raw.split_once('?') {
-        Some((path, query)) => (path.to_string(), query.to_string()),
-        None => (raw.to_string(), String::new()),
-    }
-}
-
-fn query_param(query: &str, key: &str) -> Option<String> {
-    for pair in query.split('&') {
-        if let Some((k, v)) = pair.split_once('=') {
-            if k == key {
-                return Some(percent_decode(v));
-            }
-        }
-    }
-    None
-}
-
-fn percent_decode(value: &str) -> String {
-    let mut out = Vec::with_capacity(value.len());
-    let bytes = value.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(byte) = u8::from_str_radix(&value[i + 1..i + 3], 16) {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -473,35 +336,29 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn entry_http_checks_binding_and_revision_and_keeps_deleted_content_readable() {
-        let (dir, store, proposals) = stores();
-        store.create_project("p", "P").unwrap();
-        store.write_section("p", "decisions", None, "历史错误经验", "t", "init").unwrap();
-        let entry = store.read_doc("p").unwrap().entries[0].clone();
-        let server = serve(store, proposals, lookup_binding(&[("t", "p")]), dir.path()).await.unwrap();
+    async fn legacy_project_http_routes_are_not_available() {
+        let (dir, _store, _proposals) = stores();
+        _store.create_project("p", "P").unwrap();
+        let server = serve(dir.path(), None).await.unwrap();
         let base = format!("http://127.0.0.1:{}", server.port().unwrap());
         let client = reqwest::Client::new();
-        let mut request = json!({"projectId":"p", "threadId":"wrong", "mutation": {"action":"delete", "id":entry.meta.id, "revision":1, "reason":"已失败，保留经验"}});
-        assert_eq!(client.post(format!("{base}/entries")).json(&request).send().await.unwrap().status(), 403);
-        request["threadId"] = json!("t");
-        assert_eq!(client.post(format!("{base}/entries")).header("Origin", "http://example.com").json(&request).send().await.unwrap().status(), 404);
-        assert_eq!(client.post(format!("{base}/entries")).json(&request).send().await.unwrap().status(), 200);
-        assert_eq!(client.post(format!("{base}/entries")).json(&request).send().await.unwrap().status(), 409);
-        let read: Value = client.get(format!("{base}/read?project_id=p")).send().await.unwrap().json().await.unwrap();
-        assert_eq!(read["entries"][0]["state"], "deleted");
-        assert_eq!(read["entries"][0]["content"], "历史错误经验");
-        assert_eq!(read["currentSeq"], 2);
+        for path in ["/propose", "/entries"] {
+            assert_eq!(client.post(format!("{base}{path}")).json(&json!({"threadId":"t","projectId":"p","section":"log","content":"must not write"})).send().await.unwrap().status(), 404);
+        }
+        assert_eq!(client.get(format!("{base}/read?project_id=p")).send().await.unwrap().status(), 404);
+        assert!(!dir.path().join("project-doc-server.json").exists());
+        assert!(!_store.read_doc("p").unwrap().content.contains("must not write"));
     }
 
     #[tokio::test]
     async fn management_requires_token_and_dispatches_to_application_services() {
-        let (dir, store, proposals) = stores();
+        let (dir, _store, _proposals) = stores();
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         let manager = Arc::new(Management::new(Arc::new(move |request| {
             sender.send(request.clone()).map_err(|e| e.to_string())
         })).unwrap());
         manager.set_ready(true).unwrap();
-        let server = serve_with_management(store, proposals, lookup_binding(&[]), dir.path(), Some(manager.clone())).await.unwrap();
+        let server = serve(dir.path(), Some(manager.clone())).await.unwrap();
         let endpoint_path = dir.path().join("management-server.json");
         let endpoint: Value = serde_json::from_str(&std::fs::read_to_string(&endpoint_path).unwrap()).unwrap();
         assert_eq!(endpoint["token"], manager.token);
@@ -530,23 +387,23 @@ mod tests {
 
     #[tokio::test]
     async fn startup_replaces_stale_endpoint_and_serves_without_a_thread_binding() {
-        let (dir, store, proposals) = stores();
-        store.create_project("p1", "Demo").unwrap();
+        let (dir, _store, _proposals) = stores();
+        _store.create_project("p1", "Demo").unwrap();
         let path = dir.path().join(ENDPOINT_STATE_FILE);
         std::fs::write(&path, r#"{"baseUrl":"http://127.0.0.1:1"}"#).unwrap();
-        let server = serve(store, proposals, lookup_binding(&[]), dir.path()).await.unwrap();
+        let server = serve(dir.path(), None).await.unwrap();
         let port = server.port().unwrap();
         let endpoint: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(endpoint["baseUrl"], format!("http://127.0.0.1:{port}"));
         let client = reqwest::Client::new();
         let response = client.get(format!("http://127.0.0.1:{port}/read?project_id=p1"))
             .send().await.unwrap();
-        assert_eq!(response.status(), 200);
+        assert_eq!(response.status(), 404);
         let response = client.post(format!("http://127.0.0.1:{port}/propose"))
             .header("Content-Type", "application/json")
             .body(r#"{"threadId":"unbound","projectId":"p1","section":"log","content":"test"}"#)
             .send().await.unwrap();
-        assert_eq!(response.status(), 404); // Transport is up; binding validation still applies.
+        assert_eq!(response.status(), 404); // Legacy transport paths remain unavailable.
         drop(server);
         assert!(!path.exists());
         tokio::task::yield_now().await;
@@ -555,10 +412,9 @@ mod tests {
 
     #[tokio::test]
     async fn older_instance_exit_preserves_newer_instance_endpoint() {
-        let (dir, store, proposals) = stores();
-        let first = serve(store, proposals, lookup_binding(&[]), dir.path()).await.unwrap();
-        let (_other_dir, store, proposals) = stores();
-        let second = serve(store, proposals, lookup_binding(&[]), dir.path()).await.unwrap();
+        let (dir, _store, _proposals) = stores();
+        let first = serve(dir.path(), None).await.unwrap();
+        let second = serve(dir.path(), None).await.unwrap();
         let path = dir.path().join(ENDPOINT_STATE_FILE);
         let current = std::fs::read_to_string(&path).unwrap();
         drop(first);
@@ -570,11 +426,10 @@ mod tests {
 
     #[tokio::test]
     async fn older_instance_cannot_remove_new_management_endpoint() {
-        let (dir, store, proposals) = stores();
+        let (dir, _store, _proposals) = stores();
         let manager = || Arc::new(Management::new(Arc::new(|_| Ok(()))).unwrap());
-        let first = serve_with_management(store, proposals, lookup_binding(&[]), dir.path(), Some(manager())).await.unwrap();
-        let (_other_dir, store, proposals) = stores();
-        let second = serve_with_management(store, proposals, lookup_binding(&[]), dir.path(), Some(manager())).await.unwrap();
+        let first = serve(dir.path(), Some(manager())).await.unwrap();
+        let second = serve(dir.path(), Some(manager())).await.unwrap();
         let path = dir.path().join("management-server.json");
         let current = std::fs::read_to_string(&path).unwrap();
         drop(first);
@@ -585,9 +440,9 @@ mod tests {
 
     #[tokio::test]
     async fn startup_reports_endpoint_publication_failure() {
-        let (dir, store, proposals) = stores();
+        let (dir, _store, _proposals) = stores();
         std::fs::create_dir(dir.path().join(ENDPOINT_STATE_FILE)).unwrap();
-        assert!(serve(store, proposals, lookup_binding(&[]), dir.path()).await.is_err());
+        assert!(serve(dir.path(), None).await.is_err());
     }
 
     #[test]
@@ -643,23 +498,4 @@ mod tests {
         assert_eq!(status, 400);
     }
 
-    #[test]
-    fn read_returns_body_and_seq() {
-        let (_d, store, _p) = stores();
-        store.create_project("p1", "Demo").unwrap();
-        store.write_section("p1", "status", Some(0), "状态正文", "user", "init").unwrap();
-        let (status, body) = handle_read(&store, "p1");
-        assert_eq!(status, 200);
-        assert_eq!(body["currentSeq"], 1);
-        assert!(body["content"].as_str().unwrap().contains("状态正文"));
-        // 不含 front matter。
-        assert!(!body["content"].as_str().unwrap().contains("doc_id:"));
-    }
-
-    #[test]
-    fn query_parsing() {
-        assert_eq!(query_param("project_id=abc&x=1", "project_id"), Some("abc".into()));
-        assert_eq!(query_param("a=1", "project_id"), None);
-        assert_eq!(percent_decode("hello%20world"), "hello world");
-    }
 }

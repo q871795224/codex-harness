@@ -38,7 +38,6 @@ function fakeService(options: {
     listProposals: vi.fn(async () => proposals),
     approveProposal: vi.fn(async () => approveOutcome),
     rejectProposal: vi.fn(async () => undefined),
-    ensureServer: vi.fn(async () => 0),
     threadProject: vi.fn(async () => null),
     threadBinding: vi.fn(async () => null),
     bindThread: vi.fn(), lockThreadBinding: vi.fn(), unbindThread: vi.fn(),
