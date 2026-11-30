@@ -152,6 +152,8 @@ export interface QuickCommandContribution {
 
 export interface NewThreadPanelProps extends PluginViewContext {
   isNewThread: boolean
+  /** Whether the panel may automatically replace the new thread's model and effort. */
+  allowAutomaticModelSelection?: boolean
   models: CodexModel[]
   settings: ThreadCodexSettings
   disabled: boolean

@@ -6,7 +6,7 @@ import { ThreadPermissionsSaveError } from '../../core/runtime/threadPermissions
 import { useCodexCore } from './useCodexCore'
 import { yoloModeSettings } from './yoloMode'
 
-vi.mock('../../core/runtime/bridge', () => ({ runtime: { listenEvents: vi.fn(async () => () => {}) } }))
+vi.mock('../../core/runtime/bridge', () => ({ runtime: { listenEvents: vi.fn(async () => () => {}), getAppState: vi.fn(async () => null) } }))
 vi.mock('../../core/runtime/appServerClient', () => ({ appServer: {
   listModels: vi.fn(), readConfig: vi.fn(), listMcpServers: vi.fn(), updateThreadSettings: vi.fn(),
 } }))
