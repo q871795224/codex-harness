@@ -1,4 +1,4 @@
-import { ArrowLeft } from 'lucide-react'
+import { ArrowLeft, ChevronDown } from 'lucide-react'
 import type { Thread, ThreadUiState } from '../../core/domain/codex'
 import { StatusDot } from './Sidebar'
 import { relayNeighbors } from './relayTree'
@@ -32,15 +32,15 @@ export function RelayDock({ current, threads, threadStates, workingThreadIds, wa
           </span>
         </button>
       ) : (
-        <>
-          <span className="relay-dock-label">子会话 {children.length}</span>
+        <details key={current.id} open>
+          <summary className="relay-dock-label">子会话 {children.length}<ChevronDown size={13} aria-hidden /></summary>
           <div className="relay-dock-entries">{children.map((child) => (
             <button key={child.id} type="button" className="relay-dock-entry" onClick={() => onOpen(child.id)} title={titleOf(child)}>
               <span className="relay-dock-status"><StatusDot badge={badgeOf(child)} /></span>
               <span className="relay-dock-title">{titleOf(child)}</span>
             </button>
           ))}</div>
-        </>
+        </details>
       )}
     </nav>
   )
