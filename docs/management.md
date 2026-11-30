@@ -36,6 +36,8 @@ Agent 使用原生 Skill 返回路径旁的 CLI：`python3 /absolute/path/harnes
 | `workspaces.add` / `workspaces.show` | `{path}` | 验证并登记 Git 工作区，取消隐藏，更新界面；回读可见和持久化导航状态 |
 | `workspaces.hide` | `{root}` | 沿界面的移除语义隐藏，保留目录和会话；回读导航状态 |
 | `sessions.list` | `{}` | 当前已加载会话视图的元数据；complete=false，不包含消息正文 |
+| `sessions.search` | `{query?,provider?,archived?,cwd?,cursor?,limit?}` | 按标题查 Provider 历史目录，包含未加载会话；默认 Codex、未归档，cwd 精确匹配；limit 1–100，默认20；返回 data 和 nextCursor，不含正文 |
+| `sessions.history` | `{id,cursor?,limit?,direction?,maxMessageChars?}` | 按 ID 自动区分 Codex / Claude，分页返回已持久化的用户文字和 Agent 回答及原生消息引用；支持归档、未加载会话，不选择或续跑；limit 1–50、默认20，direction asc（默认）/desc，单条文字默认5000、可设2–10000字符，截断显式标记 |
 | `messages.get` | `{reference}` | 按 `harness-message://codex/THREAD/TURN/ITEM` 或 `harness-message://claude/THREAD/USER_UUID/MESSAGE_UUID` 只读回查消息；支持未加载历史，Claude 另返回原生 `nativeMessage`；不切换或续跑会话 |
 | `sessions.create` | `{provider?,cwd?}` | 创建空会话；Codex省略cwd时沿用自动Router，显式cwd优先；不发送模型轮次 |
 | `sessions.select` | `{id}` | 使用已有 openThread 流程打开会话 |
@@ -68,6 +70,8 @@ Agent 使用原生 Skill 返回路径旁的 CLI：`python3 /absolute/path/harnes
 | `config.set` | `{key,value}` | 写入上述 Codex 默认值，刷新并核对有效配置；不修改已有会话设置 |
 
 scope 为 `{kind:"global"}`、`{kind:"workspace",workspaceRoot}` 或 `{kind:"thread",threadId}`。布尔字段必须是 JSON 布尔值；config 和 patch 必须是对象。
+
+历史检索与正文读取均通过 `harness-runtime` CLI：`sessions search QUERY --provider claude` → `sessions history ID` → 必要时 `messages get REF`。`search` 是标题检索，不做全文搜索；Claude 目录限 Harness 登记会话，读取使用现有 SDK 历史服务。`history` 排除思考、工具过程和图片载荷，返回 coverage；Claude 回答按轮次合并，引用首个原生片段。每条包括 textTruncated/originalTextChars，被截断时按 reference 回查原始 item。nextCursor 非空须继续翻页，cursor 与查询范围、排序绑定；Codex 每次原生读取一个 item，最多扫描50个，因此工具密集页允许 data 为空并返回 nextCursor。Claude 仍由 SDK 读取完整历史后分页，活跃历史变化可能影响翻页位置。这些操作不修改当前视图、不恢复会话、不发模型请求、不复制正文到状态库或诊断日志。
 
 ## 设置与新增功能覆盖
 

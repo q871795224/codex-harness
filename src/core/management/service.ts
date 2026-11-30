@@ -1,6 +1,7 @@
 import { isDiagnosticNotification } from '../notifications/store'
 import { settingsCatalog, settingsGroup, readSettings, updateSettings } from './settings'
 import { readMessage } from './messages'
+import { readSessionHistory, searchSessions } from './sessions'
 import { pluginSettings, validatePluginPatch } from './pluginSettings'
 import { keys, number, sameJson } from './validation'
 import { notifications } from '../notifications/service'
@@ -91,6 +92,10 @@ export function createManagementHandler(get: () => ManagementContext) {
       throw new Error('应用目录尚未加载完成，请稍后查询')
     }
     switch (method) {
+      case 'sessions.search':
+        return searchSessions(p)
+      case 'sessions.history':
+        return readSessionHistory(p)
       case 'messages.get':
         keys(p, ['reference'], true)
         return readMessage(text(p, 'reference'))

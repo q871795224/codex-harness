@@ -31,6 +31,8 @@ fn is_read(method: &str) -> bool {
             | "config.read"
             | "workspaces.list"
             | "sessions.list"
+            | "sessions.search"
+            | "sessions.history"
             | "messages.get"
             | "plugins.list"
             | "skills.list"
@@ -196,6 +198,8 @@ mod tests {
             "seatalk.status",
             "seatalk.bindings",
             "messages.get",
+            "sessions.search",
+            "sessions.history",
         ] {
             let mut query = request(method);
             query.method = method.into();
