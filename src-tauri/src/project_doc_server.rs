@@ -406,8 +406,16 @@ mod tests {
         assert_eq!(response.status(), 404); // Legacy transport paths remain unavailable.
         drop(server);
         assert!(!path.exists());
-        tokio::task::yield_now().await;
-        assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
+        // abort() schedules cancellation; a single yield does not guarantee that
+        // the task has dropped its listener (or forked children have exec'd).
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        }).await.expect("project document listener did not close after server drop");
     }
 
     #[tokio::test]
