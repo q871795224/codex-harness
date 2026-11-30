@@ -19,7 +19,7 @@ export function MarkdownLink({ href, children, cwd, ...props }: ComponentPropsWi
     <button
       type="button"
       className="local-link"
-      title={`在 GoLand 中打开 ${local.path}${local.line ? `:${local.line}` : ''}`}
+      title={`打开文件 ${local.path}${local.line ? `:${local.line}` : ''}`}
       onClick={() => void runtime.openWorkspacePath('goland', cwd, local.path, local.line).catch((error) => recordLinkOpenDiagnostic('local', href ?? local.path, error))}
     >
       {children}
@@ -70,7 +70,7 @@ export function parseLocalFileReference(value: string): LocalFileReference | nul
   if (decoded.startsWith('/') || decoded.startsWith('./') || decoded.startsWith('../') || /^[\w@.-]+\//.test(decoded)) {
     return { path: decoded }
   }
-  if (/^(?=.*\w)[\w@.-]+$/.test(decoded)) {
+  if (/^(?=.*[\p{L}\p{N}_])[\p{L}\p{N}\p{M}_@. -]+$/u.test(decoded)) {
     return { path: decoded }
   }
   return null

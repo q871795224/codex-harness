@@ -22,8 +22,58 @@ pub fn open_path(app_id: &str, cwd: &str, path: &str, line: Option<u32>) -> Resu
     bundle_id(app_id)?;
     validate_cwd(cwd)?;
     let path = resolve_file(cwd, path)?;
+    if uses_system_app(&path) {
+        return tauri_plugin_opener::open_path(&path, None::<&str>)
+            .map_err(|error| format!("无法用系统默认应用打开文件: {error}"));
+    }
     let executable = goland_executable().ok_or_else(|| "找不到 GoLand 命令行入口".to_string())?;
     open_path_with(&executable, cwd, &path, line)
+}
+
+fn uses_system_app(path: &Path) -> bool {
+    let Some(extension) = path.extension().and_then(|value| value.to_str()) else {
+        return false;
+    };
+    matches!(
+        extension.to_ascii_lowercase().as_str(),
+        "mp4"
+            | "m4v"
+            | "mov"
+            | "mkv"
+            | "webm"
+            | "avi"
+            | "wmv"
+            | "mpeg"
+            | "mpg"
+            | "mp3"
+            | "m4a"
+            | "aac"
+            | "wav"
+            | "flac"
+            | "ogg"
+            | "opus"
+            | "aiff"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "heic"
+            | "avif"
+            | "bmp"
+            | "tif"
+            | "tiff"
+            | "pdf"
+            | "doc"
+            | "docx"
+            | "xls"
+            | "xlsx"
+            | "ppt"
+            | "pptx"
+            | "pages"
+            | "numbers"
+            | "key"
+    )
 }
 
 fn open_path_with(
@@ -143,6 +193,29 @@ fn goland_executable() -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn routes_media_and_documents_to_the_system_app() {
+        for file in [
+            "录像 1.MP4",
+            "clip.mov",
+            "audio.flac",
+            "image.png",
+            "report.pdf",
+            "slides.pptx",
+        ] {
+            assert!(uses_system_app(Path::new(file)), "{file}");
+        }
+        for file in [
+            "main.go",
+            "README.md",
+            "Makefile",
+            "clip.mp4.json",
+            "script.command",
+        ] {
+            assert!(!uses_system_app(Path::new(file)), "{file}");
+        }
+    }
 
     #[test]
     fn only_allows_known_apps() {

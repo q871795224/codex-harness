@@ -12,7 +12,7 @@
 - Codex 原生子 Agent 活动会按会话汇总状态、任务和待审批数，可跳转或停止仍在运行的子 Agent。
 - macOS [桌面宠物](docs/desktop-pet.md)，内置大肥鱼、可选原画动作和通知角标；单击角色打开独立助理窗口。
 - 输入框支持图片 / 文件、模型、推理强度、审批模式和上下文窗口；模型、Skills 与 MCP 默认项在设置中管理。
-- Codex 回复中的本地文件链接和文件修改列表可直接跳转到 GoLand；不在 Harness 内重复实现 diff。
+- 点击本地文件链接或文件修改列表中的文件时，常见视频、音频、图片、PDF 和办公文档由系统默认应用打开，代码文件在 GoLand 中打开并支持跳转到指定行。
 - 会话标题栏可打开 GoLand、复制当前分支，并从 `origin` 跳转到 GitHub PR 或 GitLab MR 创建页。
 - 本地 UI 状态只保存到 `~/.codex-harness/state.sqlite`，不复制会话正文或凭据。
 

@@ -112,6 +112,7 @@ describe('markdown links', () => {
   })
 
   it('treats bare single-segment names as local file references', () => {
+    expect(parseLocalFileReference(encodeURI('演示 1.MP4'))).toEqual({ path: '演示 1.MP4' })
     expect(parseLocalFileReference('README.md')).toEqual({ path: 'README.md' })
     expect(parseLocalFileReference('README')).toEqual({ path: 'README' })
     expect(parseLocalFileReference('bar')).toEqual({ path: 'bar' })
