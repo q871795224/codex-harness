@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronDown } from 'lucide-react'
 import type { Workspace } from '../../core/domain/codex'
+import { sortWorkspacesByUsage, type WorkspaceUsage } from '../../core/domain/workspaceUsage'
+import { runtime } from '../../core/runtime/bridge'
 
 interface WorkspacePickerProps {
   value: string
@@ -16,6 +18,8 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
   const [query, setQuery] = useState('')
   const [activeValue, setActiveValue] = useState<string | null>(null)
   const [hasMoreBelow, setHasMoreBelow] = useState(false)
+  const [usage, setUsage] = useState<WorkspaceUsage[]>([])
+  const orderedWorkspaces = sortWorkspacesByUsage(workspaces, usage)
   const listId = useId()
   const listRef = useRef<HTMLSpanElement>(null)
   const keyword = query.trim().toLocaleLowerCase()
@@ -23,7 +27,7 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
   const label = workspaces.find((workspace) => workspace.root === value)?.name ?? (allowAutomatic ? '自动选择工作区' : '当前工作区')
   const options = [
     ...(allowAutomatic || !value ? [{ value: '', label: allowAutomatic ? '自动选择工作区' : '当前工作区', path: '', matches: true }] : []),
-    ...workspaces.map((workspace) => ({
+    ...orderedWorkspaces.map((workspace) => ({
       value: workspace.root,
       label: workspace.name,
       path: workspace.root,
@@ -37,6 +41,19 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
   useEffect(() => {
     if (disabled) setOpen(false)
   }, [disabled])
+
+  // Refresh while closed so rankings and the rolling window stay current without
+  // moving entries underneath the pointer or an active keyboard selection.
+  useEffect(() => {
+    if (open) return
+    let disposed = false
+    const refresh = () => {
+      void runtime.workspaceUsage().then((next) => { if (!disposed) setUsage(next) }).catch(() => undefined)
+    }
+    refresh()
+    const timer = setInterval(refresh, 60_000)
+    return () => { disposed = true; clearInterval(timer) }
+  }, [open])
 
   useEffect(() => {
     if (open && activeIndex >= 0) listRef.current?.children[activeIndex]?.scrollIntoView?.({ block: 'nearest' })
@@ -113,7 +130,7 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
           const nextKeyword = nextQuery.trim().toLocaleLowerCase()
           setQuery(nextQuery)
           setOpen(true)
-          setActiveValue(nextKeyword ? workspaces.find((workspace) => `${workspace.name}\n${workspace.root}`.toLocaleLowerCase().includes(nextKeyword))?.root ?? null : value)
+          setActiveValue(nextKeyword ? orderedWorkspaces.find((workspace) => `${workspace.name}\n${workspace.root}`.toLocaleLowerCase().includes(nextKeyword))?.root ?? null : value)
         }}
         onKeyDown={handleKeyDown}
       />

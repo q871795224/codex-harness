@@ -50,6 +50,7 @@ import type { SectionKey } from '../../features/project-doc/document'
 import { createThreadPermissionRequest } from './threadPermissions'
 import type { ManagementRequest } from '../management/types'
 import type { OnboardingCommit, OnboardingReceipt, StoredOnboardingRequest } from '../project-onboarding/types'
+import type { WorkspaceUsage } from '../domain/workspaceUsage'
 
 const requestWithThreadPermissions = createThreadPermissionRequest({
   request: (method, params) => invoke('app_server_request', { method, params }),
@@ -327,6 +328,10 @@ export const runtime = {
 
   listWorkspaces(): Promise<Workspace[]> {
     return invoke<Workspace[]>('list_workspaces')
+  },
+
+  workspaceUsage(): Promise<WorkspaceUsage[]> {
+    return invoke<WorkspaceUsage[]>('workspace_usage')
   },
 
   async chooseWorkspace(): Promise<Workspace | null> {

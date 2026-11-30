@@ -860,6 +860,11 @@ fn list_workspaces(state: State<'_, AppState>) -> Result<Vec<Workspace>, String>
 }
 
 #[tauri::command]
+fn workspace_usage(state: State<'_, AppState>) -> Result<Vec<store::WorkspaceUsage>, String> {
+    state.store.workspace_usage()
+}
+
+#[tauri::command]
 fn register_workspace(state: State<'_, AppState>, path: String) -> Result<Workspace, String> {
     let mut workspace = git_workspace::resolve_workspace(&path)?;
     let stored = state
@@ -1649,6 +1654,7 @@ pub fn run() {
                 app.handle().clone(),
                 diagnostics.clone(),
                 project_skill,
+                store.clone(),
             ));
             let terminal = Arc::new(terminal::TerminalManager::new(diagnostics.clone()));
             let management_app = app.handle().clone();
@@ -1776,6 +1782,7 @@ pub fn run() {
             install_codex_update,
             skip_codex_update,
             list_workspaces,
+            workspace_usage,
             register_workspace,
             workspace_delivery_context,
             git_changed_files,

@@ -1,7 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WorkspacePicker } from './WorkspacePicker'
+import { runtime } from '../../core/runtime/bridge'
+
+vi.mock('../../core/runtime/bridge', () => ({ runtime: { workspaceUsage: vi.fn() } }))
+beforeEach(() => { vi.mocked(runtime.workspaceUsage).mockReset().mockResolvedValue([]) })
 
 afterEach(cleanup)
 
@@ -21,6 +25,40 @@ function setup(overrides: Partial<Parameters<typeof WorkspacePicker>[0]> = {}) {
 function option(name: string) { return screen.getByRole('option', { name: new RegExp(name) }) }
 
 describe('new session workspace search', () => {
+  it('uses refreshed counts on the next opening without reordering an open menu', async () => {
+    vi.mocked(runtime.workspaceUsage).mockResolvedValueOnce([{ root: '/repo/dns', turns: 10 }])
+    const { input } = setup()
+    await act(async () => {})
+    fireEvent.focus(input)
+    expect(screen.getAllByRole('option')[1].textContent).toContain('域名服务')
+    vi.mocked(runtime.workspaceUsage).mockResolvedValueOnce([{ root: '/repo/tools', turns: 20 }])
+    expect(screen.getAllByRole('option')[1].textContent).toContain('域名服务')
+    fireEvent.keyDown(input, { key: 'Escape' })
+    await act(async () => {})
+    fireEvent.click(input)
+    expect(screen.getAllByRole('option')[1].textContent).toContain('Tools')
+    fireEvent.change(input, { target: { value: '/repo/' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('retains the catalog order when the metric is unavailable', async () => {
+    vi.mocked(runtime.workspaceUsage).mockRejectedValueOnce(new Error('unavailable'))
+    const { input } = setup()
+    await act(async () => {})
+    fireEvent.focus(input)
+    await waitFor(() => expect(screen.getAllByRole('option')[1].textContent).toContain('Codex Harness'))
+  })
+
+  it('ignores a late metric response after the user has opened the menu', async () => {
+    let resolve!: (usage: Array<{ root: string; turns: number }>) => void
+    vi.mocked(runtime.workspaceUsage).mockReturnValueOnce(new Promise((done) => { resolve = done }))
+    const { input } = setup()
+    fireEvent.focus(input)
+    await act(async () => { resolve([{ root: '/repo/tools', turns: 100 }]) })
+    expect(screen.getAllByRole('option')[1].textContent).toContain('Codex Harness')
+  })
+
   it('keeps every workspace selectable in a large catalog', () => {
     const catalog = Array.from({ length: 40 }, (_, index) => ({ ...workspaces[0], name: `Workspace ${index + 1}`, root: `/repo/workspace-${index + 1}` }))
     const { input, props } = setup({ workspaces: catalog })

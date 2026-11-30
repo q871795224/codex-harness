@@ -2,6 +2,8 @@ mod router;
 pub(crate) use router::{RouterSummary, SummaryClaim};
 mod teams;
 mod turn_ownership;
+mod workspace_usage;
+pub(crate) use workspace_usage::{counts_turn_source, record_turn_usage, WorkspaceUsage};
 pub use teams::TeamDocument;
 mod memory;
 pub use memory::{MemoryCatalog, MemoryDomainSettings, MemorySaveInput, SavedMemory};
@@ -249,6 +251,7 @@ impl HarnessStore {
         memory::initialize(&connection)?;
         teams::initialize(&mut connection)?;
         turn_ownership::initialize(&connection)?;
+        workspace_usage::initialize(&connection)?;
         Ok(Self {
             root,
             connection: Mutex::new(connection),
@@ -1026,10 +1029,10 @@ mod tests {
 
     static NEXT_TEST_DIR: AtomicUsize = AtomicUsize::new(0);
 
-    struct TestDir(PathBuf);
+    pub(super) struct TestDir(pub(super) PathBuf);
 
     impl TestDir {
-        fn new() -> Self {
+        pub(super) fn new() -> Self {
             let suffix = NEXT_TEST_DIR.fetch_add(1, Ordering::Relaxed);
             Self(env::temp_dir().join(format!(
                 "codex-harness-store-test-{}-{suffix}",
