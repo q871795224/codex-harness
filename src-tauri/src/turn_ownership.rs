@@ -14,6 +14,14 @@ pub(crate) struct TurnOwnership {
     _instance_lock: File,
 }
 
+impl Drop for TurnOwnership {
+    fn drop(&mut self) {
+        // A concurrent fork can keep the open file description alive until exec.
+        // Unlock when the owner ends, even if an inherited descriptor still exists.
+        unsafe { libc::flock(self._instance_lock.as_raw_fd(), libc::LOCK_UN); }
+    }
+}
+
 fn try_lock(file: &File) -> Result<bool, String> {
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
         return Ok(true);
@@ -163,6 +171,26 @@ mod tests {
             json!({"turnId":"turn","owned":true,"canTakeOver":false})
         );
         second.check("thread", "turn").unwrap();
+    }
+
+    #[test]
+    fn dropping_an_instance_releases_ownership_with_an_inherited_lock_handle() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(HarnessStore::open_at(dir.path().into()).unwrap());
+        let first = TurnOwnership::new(store.clone()).unwrap();
+        first.record("thread", "turn").unwrap();
+        // A concurrently spawned process can retain a duplicate until exec closes it.
+        let inherited = first._instance_lock.try_clone().unwrap();
+        let second = TurnOwnership::new(store).unwrap();
+        drop(first);
+        let mut resumed = response("turn", "inProgress");
+        second.annotate_resume(&mut resumed, None).unwrap();
+        assert_eq!(
+            resumed["harnessOwnership"],
+            json!({"turnId":"turn","owned":true,"canTakeOver":false})
+        );
+        second.check("thread", "turn").unwrap();
+        drop(inherited);
     }
 
     #[test]
