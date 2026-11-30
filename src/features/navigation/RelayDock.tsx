@@ -1,6 +1,5 @@
-import { CornerUpLeft, Network } from 'lucide-react'
+import { ArrowLeft } from 'lucide-react'
 import type { Thread, ThreadUiState } from '../../core/domain/codex'
-import { truncate } from '../../core/domain/format'
 import { StatusDot } from './Sidebar'
 import { relayNeighbors } from './relayTree'
 import { resolveThreadBadge } from './threadBadge'
@@ -25,20 +24,22 @@ export function RelayDock({ current, threads, threadStates, workingThreadIds, wa
   return (
     <nav className="relay-dock" aria-label={parent ? '所属路由会话' : '子会话'}>
       {parent ? (
-        <button type="button" className="relay-dock-chip" onClick={() => onOpen(parent.id)} title={`返回路由会话：${titleOf(parent)}`}>
-          <CornerUpLeft size={13} aria-hidden />
-          <StatusDot badge={badgeOf(parent)} />
-          <span>{truncate(titleOf(parent), 24)}</span>
+        <button type="button" className="relay-dock-entry relay-dock-back" onClick={() => onOpen(parent.id)} title={`返回路由会话：${titleOf(parent)}`}>
+          <ArrowLeft size={14} aria-hidden />
+          <span className="relay-dock-back-text">
+            <small>返回路由会话</small>
+            <span className="relay-dock-parent-title"><StatusDot badge={badgeOf(parent)} /><span className="relay-dock-title">{titleOf(parent)}</span></span>
+          </span>
         </button>
       ) : (
         <>
-          <span className="relay-dock-label"><Network size={12} aria-hidden />子会话 {children.length}</span>
-          {children.map((child) => (
-            <button key={child.id} type="button" className="relay-dock-chip" onClick={() => onOpen(child.id)} title={titleOf(child)}>
-              <StatusDot badge={badgeOf(child)} />
-              <span>{truncate(titleOf(child), 24)}</span>
+          <span className="relay-dock-label">子会话 {children.length}</span>
+          <div className="relay-dock-entries">{children.map((child) => (
+            <button key={child.id} type="button" className="relay-dock-entry" onClick={() => onOpen(child.id)} title={titleOf(child)}>
+              <span className="relay-dock-status"><StatusDot badge={badgeOf(child)} /></span>
+              <span className="relay-dock-title">{titleOf(child)}</span>
             </button>
-          ))}
+          ))}</div>
         </>
       )}
     </nav>
