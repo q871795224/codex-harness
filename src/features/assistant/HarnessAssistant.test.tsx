@@ -14,6 +14,7 @@ vi.mock('./sessionAssistant', async importOriginal => ({
 }))
 vi.mock('../../core/runtime/bridge', () => ({
   runtime: {
+    recordClientDiagnostic: vi.fn().mockResolvedValue(undefined),
     getAppState: vi.fn().mockResolvedValue(null),
     chooseComposerFiles: vi.fn().mockResolvedValue(['/example.txt']),
   },

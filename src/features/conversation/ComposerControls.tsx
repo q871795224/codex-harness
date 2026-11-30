@@ -2,17 +2,20 @@ import { Send } from 'lucide-react'
 import { forwardRef, useLayoutEffect, type ComponentPropsWithoutRef, type RefObject } from 'react'
 import type { SendShortcut } from '../../core/domain/codex'
 import { matchesSendShortcut } from './composerInput'
+import { useComposerDiagnostics } from './useComposerDiagnostics'
 
 interface ComposerTextareaProps extends ComponentPropsWithoutRef<'textarea'> {
   textareaRef: RefObject<HTMLTextAreaElement>
   highlightRef?: RefObject<HTMLDivElement>
   composing?: boolean
+  diagnosticThreadId?: string
   sendShortcut: SendShortcut
   onSendShortcut(): void
 }
 
-export function ComposerTextarea({ textareaRef, highlightRef, composing, sendShortcut, onSendShortcut, onKeyDown, ...props }: ComposerTextareaProps) {
+export function ComposerTextarea({ textareaRef, highlightRef, composing, diagnosticThreadId, sendShortcut, onSendShortcut, onKeyDown, ...props }: ComposerTextareaProps) {
   const { value } = props
+  useComposerDiagnostics(textareaRef, value, diagnosticThreadId)
   useLayoutEffect(() => {
     const textarea = textareaRef.current
     if (!textarea || composing) return

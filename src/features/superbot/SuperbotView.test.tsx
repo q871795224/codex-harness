@@ -7,7 +7,7 @@ import { runtime } from '../../core/runtime/bridge'
 import { DEFAULT_SUPERBOT_CONFIG, type SuperbotSnapshot } from '../../core/superbot/types'
 import { SuperbotView } from './SuperbotView'
 import type { useSuperbotHarness } from './useSuperbotHarness'
-vi.mock('../../core/runtime/bridge', () => ({ runtime: { getAppState: vi.fn().mockResolvedValue(null), setAppState: vi.fn().mockResolvedValue(undefined), pasteComposerImage: vi.fn(), chooseComposerFiles: vi.fn(), openExternalUrl: vi.fn().mockResolvedValue(undefined), readMarkdownImage: vi.fn(), validateComposerImage: vi.fn().mockResolvedValue(undefined) } }))
+vi.mock('../../core/runtime/bridge', () => ({ runtime: { recordClientDiagnostic: vi.fn().mockResolvedValue(undefined), getAppState: vi.fn().mockResolvedValue(null), setAppState: vi.fn().mockResolvedValue(undefined), pasteComposerImage: vi.fn(), chooseComposerFiles: vi.fn(), openExternalUrl: vi.fn().mockResolvedValue(undefined), readMarkdownImage: vi.fn(), validateComposerImage: vi.fn().mockResolvedValue(undefined) } }))
 const session = { id: 'remote', title: 'Test Superbot', status: 'active', read_only: false, runtime_id: 'cloud', run_config: {}, created_at: '2026-11-17T08:00:00Z', updated_at: '2026-11-17T08:00:00Z' }
 const snapshot: SuperbotSnapshot = { session, page: { messages: [], has_more: false, next_cursor: null }, pending: {}, events: [] }
 let service: ReturnType<typeof useSuperbotHarness>
