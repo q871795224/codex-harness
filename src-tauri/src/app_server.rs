@@ -518,6 +518,8 @@ impl AppServerManager {
             None
         };
         let started = Instant::now();
+        let usage_cwd = (method == "turn/start" && crate::store::counts_turn_source(params["turnTrigger"].as_str()))
+            .then(|| params["cwd"].as_str().filter(|cwd| !cwd.is_empty()).map(str::to_owned)).flatten();
         let request_context = request_context(&params);
         let pending_turn = match method.as_str() {
             "turn/start" => self.analytics.prepare_turn(&params),
@@ -594,6 +596,9 @@ impl AppServerManager {
             }
         }
         if let Ok(response) = &result {
+            if let (Some(cwd), Some(turn_id)) = (usage_cwd, response.pointer("/turn/id").and_then(Value::as_str)) {
+                crate::store::record_turn_usage(self.state.clone(), self.diagnostics.clone(), "codex", turn_id.to_owned(), cwd);
+            }
             self.analytics
                 .record_response(&method, &analytics_settings, response);
         }

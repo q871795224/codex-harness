@@ -38,6 +38,7 @@ struct ClaudeConnection {
 }
 
 pub struct ClaudeRuntime {
+    state: Arc<crate::store::HarnessStore>,
     app: AppHandle,
     diagnostics: Arc<DiagnosticLog>,
     project_skill: Arc<crate::project_doc_skill::ProjectDocSkill>,
@@ -64,8 +65,10 @@ impl ClaudeRuntime {
         app: AppHandle,
         diagnostics: Arc<DiagnosticLog>,
         project_skill: Arc<crate::project_doc_skill::ProjectDocSkill>,
+        state: Arc<crate::store::HarnessStore>,
     ) -> Self {
         let runtime = Self {
+            state,
             app,
             diagnostics: diagnostics.clone(),
             project_skill,
@@ -136,8 +139,14 @@ impl ClaudeRuntime {
         };
         let connection = self.connection().await?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let usage = (method == "turn/start").then(|| {
+            Some((params["turnId"].as_str()?.to_owned(), params["cwd"].as_str()?.to_owned()))
+        }).flatten();
         let result = send_request(&connection, id, method, params).await;
         if result.as_ref().is_ok_and(|value| value["accepted"] == true) {
+            if let Some((turn_id, cwd)) = usage {
+                crate::store::record_turn_usage(self.state.clone(), self.diagnostics.clone(), "claude", turn_id, cwd);
+            }
             if let Some(load) = load.as_ref().filter(|load| load.refresh) {
                 if self.project_skill.accepted(load).is_err() {
                     self.diagnostics.record("error", "project-doc", "skill.marker_failed", json!({}));

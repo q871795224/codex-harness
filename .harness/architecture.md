@@ -24,6 +24,12 @@
 - 官方费用通过 `account/usage/read({ threadId })` 查询会话累计估算。模型额度图仅在整个会话落入所选日期、各模型 Token 与采集账本一致时展示 credits；任一记录不可核对时显示不可用，不按 Token 比例分摊累计费用。会话详情可独立查看整个会话累计估算，美元金额允许缺失。
 - Codex Radar 从官网 `/data/codex-four-task-results.json` 读取当前四项测试，按 60/45/22.5/22.5 权重计算 150 分总分，费用和耗时均为同轮四项合计；不再读取旧 64 题 Bench 均值。请求由 Rust 固定域名客户端完成并缓存，内置会话启动器只能通过 `harness.codexRadar` 读取整理后的指标。原生层保留全部有效模型指标，不按分数截断；会话启动器固定显示 7 档：参考模型为 6.1 Sol medium/high、6.2 Sol medium、6.1 Terra max，AGI 为 6.2 Astra medium、6 Astra medium，简单任务为 6 Luna max。默认只比较三个 Sol 档位，优先分数，前两名相差不超过 2 分时选择费用更低的一项；Terra 仅作对照，AGI 和简单任务不参与默认推荐。以 App Server 目录核对每档能力，不可用档位保留置灰；缺少指标时保留空值。没有可用且有足够测评覆盖的 Sol 时保留当前设置，仍允许手动选择可用档位。自动加载使用 30 分钟缓存；手动刷新必须绕过缓存并重新请求，失败时明确提示，不能把旧缓存当作刷新成功。部分模型请求失败时保留成功结果并提示数据不完整。
 
+## 工作区使用频次
+
+- 新会话工作区下拉框按近 30 天成功发起的对话轮次降序排列；次数相同保留目录原顺序，零记录工作区继续展示。该排序不改变侧栏顺序或 Router 候选范围。
+- Codex 与 Claude 在原生 Provider 收到接受回包后异步记录，按 Provider 和 turn ID 去重；工作目录经 Git 解析归到主工作区，worktree 合并计数。Codex 的命名、Router、记忆、快捷 Agent 等后台来源不计入；中断后的已接受轮次仍计一次，失败发送不计。采集从启用版本开始，不导入历史日志或会话正文。
+- [store/workspace_usage.rs](../src-tauri/src/store/workspace_usage.rs) 只持久化 Provider、turn ID、工作区路径及接受时间；`workspace_usage` IPC 查询滚动 30 天内的次数。下拉框关闭时初次读取并每分钟刷新，打开期间保持顺序稳定；指标读取失败保留已有顺序。
+
 ## 工作区 Router
 
 - 新 Codex 会话默认未选工作区，空白 thread 使用 `~/.codex-harness/workspaces/general`，不继承其他会话或 daemon 的 cwd；手动选工作区后跳过 Router，重置会话保留当前 cwd。
