@@ -32,7 +32,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useM
 import { Bell, Bot, ChevronLeft, ChevronRight, ChevronUp, Clock3, GitBranch, MessageSquareText, PanelLeftClose, RotateCw } from 'lucide-react'
 import { useAgentRunService } from './core/agent-runs/react'
 import type { AgentRunService } from './core/agent-runs/types'
-import { DEFAULT_FONT_SIZES, threadTitle, type CodexConfig, type HarnessActionId, type ThreadCreditUsage, type MessageReference, type UserInput } from './core/domain/codex'
+import { DEFAULT_FONT_SIZES, threadTitle, type CodexConfig, type HarnessActionId, type MessageReference, type UserInput } from './core/domain/codex'
 import type { LocalConnectorService } from './core/local-connectors/types'
 import type { CodexRadarService } from './core/codex-radar/types'
 import type { ConversationService } from './core/conversations/types'
@@ -53,6 +53,7 @@ import { insertComposerPrompt } from './features/conversation/composerInput'
 import { composerDraftHasContent, ComposerDraftWriter, restoreComposerDrafts, sameComposerDraft } from './features/conversation/composerDraftStorage'
 import { useHandover } from './features/handover/useHandover'
 import { ConversationStats, turnStartedAtMilliseconds } from './features/conversation/ConversationStats'
+import { useThreadCreditUsage } from './features/conversation/useThreadCreditUsage'
 import { RetainedTab } from './features/conversation/RetainedTab'
 import { ConversationHeader, ConversationView } from './features/conversation/ConversationView'
 import { QueueDock } from './features/conversation/QueueDock'
@@ -418,7 +419,6 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   const [composerFocusRequest, setComposerFocusRequest] = useState(0)
   const [conversationFocusRequest, setConversationFocusRequest] = useState(0)
   const [focusTarget, setFocusTarget] = useState<'composer' | 'conversation'>('composer')
-  const [threadCreditUsages, setThreadCreditUsages] = useState<Record<string, ThreadCreditUsage>>({})
   const [quickActionBottom, setQuickActionBottom] = useState<number | undefined>(undefined)
   const [scrollToLatestRequest, setScrollToLatestRequest] = useState<{ threadId: string; sequence: number } | null>(null)
   const scrollRequestSequence = useRef(0)
@@ -560,6 +560,13 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   )
   const ctrlPressed = useModifierKey('Control')
   const latestTurn = harness.currentDetail?.turns.at(-1) ?? null
+  const threadCost = useThreadCreditUsage({
+    threadId: harness.selectedThreadId,
+    enabled: codexConversation && harness.phase === 'ready',
+    working: harness.isCurrentWorking,
+    turnId: latestTurn?.id ?? null,
+    completedAt: latestTurn?.completedAt ?? null,
+  })
   const syncedThreadSettingsRef = useRef(new Map<string, string>())
 
   useEffect(() => {
@@ -571,18 +578,6 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     syncedThreadSettingsRef.current.set(threadId, signature)
     codex.syncThreadSettings(threadId, threadSettings)
   }, [codex.syncThreadSettings, codexConversation, harness.currentDetail?.threadSettings, harness.selectedThreadId])
-
-  useEffect(() => {
-    const threadId = harness.selectedThreadId
-    if (!codexConversation || !threadId) return undefined
-    let disposed = false
-    void runtime.readThreadCreditUsage(threadId)
-      .then((usage) => {
-        if (!disposed && usage) setThreadCreditUsages((current) => ({ ...current, [threadId]: usage }))
-      })
-      .catch(() => undefined)
-    return () => { disposed = true }
-  }, [codexConversation, harness.selectedThreadId, latestTurn?.completedAt, latestTurn?.id])
 
   useLayoutEffect(() => {
     const column = inputColumnRef.current
@@ -1294,7 +1289,9 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                   items={harness.currentDetail?.items ?? []}
                   tokenUsage={harness.currentTokenUsage}
                   costUsd={harness.currentCostUsd}
-                  creditUsage={harness.selectedThreadId ? threadCreditUsages[harness.selectedThreadId] ?? null : null}
+                  creditUsage={threadCost.usage}
+                  costStatus={threadCost.status}
+                  costUpdatedAt={threadCost.updatedAt}
                   thread={harness.currentThread}
                   workspace={workspace}
                   taskPlan={harness.currentTaskPlan}
@@ -1359,7 +1356,9 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
             items: harness.currentDetail?.items ?? [],
             tokenUsage: harness.currentTokenUsage,
             costUsd: harness.currentCostUsd,
-            creditUsage: harness.selectedThreadId ? threadCreditUsages[harness.selectedThreadId] ?? null : null,
+            creditUsage: threadCost.usage,
+            costStatus: threadCost.status,
+            costUpdatedAt: threadCost.updatedAt,
             thread: harness.currentThread,
             workspace,
             taskPlan: harness.currentTaskPlan,

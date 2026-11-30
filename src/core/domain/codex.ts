@@ -431,23 +431,28 @@ export interface TurnPlanStep {
 }
 
 export interface ThreadCreditUsage {
-  creditsMicros: number
+  creditsMicros: number | null
   usdMicros: number | null
   nativeUsdMicros: number | null
 }
+
+export type ThreadCreditUsageStatus = 'loading' | 'ready' | 'unavailable' | 'error'
 
 export function parseThreadCreditUsage(value: unknown): ThreadCreditUsage | null {
   if (!value || typeof value !== 'object') return null
   const threadUsage = (value as JsonObject).threadUsage
   if (!threadUsage || typeof threadUsage !== 'object') return null
   const raw = threadUsage as JsonObject
-  const creditsMicros = finiteNumber(raw.estimatedUsageCreditsMicros)
-  if (creditsMicros === null) return null
-  return {
-    creditsMicros: Math.max(0, creditsMicros),
-    usdMicros: finiteNumber(raw.estimatedUsageUsdMicros),
-    nativeUsdMicros: finiteNumber(raw.nativeUsageUsdMicros),
+  const amount = (value: unknown) => {
+    const number = finiteNumber(value)
+    return number !== null && number >= 0 ? number : null
   }
+  const usage = {
+    creditsMicros: amount(raw.estimatedUsageCreditsMicros),
+    usdMicros: amount(raw.estimatedUsageUsdMicros),
+    nativeUsdMicros: amount(raw.nativeUsageUsdMicros),
+  }
+  return Object.values(usage).some(value => value !== null) ? usage : null
 }
 
 function finiteNumber(value: unknown): number | null {
