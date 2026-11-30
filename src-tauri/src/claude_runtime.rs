@@ -529,6 +529,7 @@ fn ensure_launch_agent(app: &AppHandle) -> Result<&'static str, String> {
     let claude = find_claude_binary()?;
     let source_daemon = find_daemon(app)?;
     let source_sdk = find_sdk(app)?;
+    let source_zod = find_zod(app)?;
     let state_root = home.join(".codex-harness");
     let state_dir = state_root.join("claude-provider");
     let log_dir = state_root.join("logs");
@@ -542,11 +543,9 @@ fn ensure_launch_agent(app: &AppHandle) -> Result<&'static str, String> {
     set_owner_only_directory(&state_dir)?;
     set_owner_only_directory(&log_dir)?;
     let installed_daemon = state_dir.join("daemon.mjs");
-    let installed_sdk = state_dir.join("sdk.mjs");
     // Never kill a running daemon after updating these files: it may own active
     // turns. `connection()` compares runtime ids and asks it to restart when idle.
-    install_runtime_file(&source_daemon, &installed_daemon)?;
-    install_runtime_file(&source_sdk, &installed_sdk)?;
+    install_runtime_files(&source_daemon, &source_sdk, &source_zod, &state_dir)?;
 
     let launch_agents_dir = home.join("Library/LaunchAgents");
     fs::create_dir_all(&launch_agents_dir)
@@ -653,6 +652,44 @@ fn kickstart_launch_agent(_restart: bool) -> Result<(), String> {
 #[cfg(target_os = "macos")]
 fn launch_agent_domain() -> String {
     format!("gui/{}", unsafe { libc::getuid() })
+}
+
+#[cfg(target_os = "macos")]
+fn install_runtime_files(
+    daemon: &Path,
+    sdk: &Path,
+    zod: &Path,
+    destination: &Path,
+) -> Result<(), String> {
+    // launchd runs the copy outside the app bundle, so Node cannot resolve the
+    // bundle's node_modules. Install dependencies before publishing the daemon.
+    install_runtime_tree(zod, &destination.join("node_modules/zod"))?;
+    install_runtime_file(daemon, &destination.join("daemon.mjs"))?;
+    install_runtime_file(sdk, &destination.join("sdk.mjs"))?;
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+fn install_runtime_tree(source: &Path, destination: &Path) -> Result<(), String> {
+    let entries = fs::read_dir(source).map_err(|error| {
+        format!(
+            "无法读取 Claude Provider resource {}: {error}",
+            source.display()
+        )
+    })?;
+    fs::create_dir_all(destination)
+        .map_err(|error| format!("无法创建 Claude Provider runtime 目录: {error}"))?;
+    set_owner_only_directory(destination)?;
+    for entry in entries {
+        let entry = entry.map_err(|error| format!("无法读取 Claude Provider resource: {error}"))?;
+        let target = destination.join(entry.file_name());
+        if entry.path().is_dir() {
+            install_runtime_tree(&entry.path(), &target)?;
+        } else {
+            install_runtime_file(&entry.path(), &target)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(target_os = "macos")]
@@ -811,6 +848,21 @@ fn find_sdk(app: &AppHandle) -> Result<PathBuf, String> {
     Err("找不到 Claude Agent SDK resource。".to_string())
 }
 
+#[cfg(target_os = "macos")]
+fn find_zod(app: &AppHandle) -> Result<PathBuf, String> {
+    let development = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../node_modules/zod");
+    if cfg!(debug_assertions) && development.is_dir() {
+        return Ok(development);
+    }
+    if let Ok(resources) = app.path().resource_dir() {
+        let bundled = resources.join("claude-adapter/node_modules/zod");
+        if bundled.is_dir() {
+            return Ok(bundled);
+        }
+    }
+    Err("找不到 Claude Provider zod resource。".to_string())
+}
+
 fn find_node_binary() -> Result<PathBuf, String> {
     let path = find_binary(
         "CODEX_HARNESS_NODE_PATH",
@@ -895,6 +947,126 @@ fn set_owner_only_directory(_path: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn installed_runtime_starts_without_source_dependencies() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::os::unix::net::UnixStream;
+        use std::process::{Child, Command};
+        use std::time::{Duration, Instant};
+
+        struct Daemon(Child);
+        impl Drop for Daemon {
+            fn drop(&mut self) {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let bundle = dir.path().join("bundle");
+        let runtime = dir.path().join("runtime");
+        fs::create_dir(&bundle).unwrap();
+        fs::create_dir(&runtime).unwrap();
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+        fs::copy(
+            manifest.join("claude-adapter/daemon.mjs"),
+            bundle.join("daemon.mjs"),
+        )
+        .unwrap();
+        // No SDK queries or real credentials are needed to initialize the daemon.
+        fs::write(bundle.join("sdk.mjs"), "export {};\n").unwrap();
+        // Model the app's bundled node_modules, separate from the installed runtime.
+        std::os::unix::fs::symlink(
+            manifest.join("../node_modules"),
+            bundle.join("node_modules"),
+        )
+        .unwrap();
+        install_runtime_files(
+            &bundle.join("daemon.mjs"),
+            &bundle.join("sdk.mjs"),
+            &bundle.join("node_modules/zod"),
+            &runtime,
+        )
+        .unwrap();
+        fs::remove_dir_all(&bundle).unwrap();
+
+        let socket = dir.path().join("daemon.sock");
+        let mut daemon = Daemon(
+            Command::new(find_node_binary().unwrap())
+                .arg(runtime.join("daemon.mjs"))
+                .current_dir(&runtime)
+                .env_clear()
+                .env("HOME", dir.path())
+                .env("CODEX_HARNESS_CLAUDE_SOCKET", &socket)
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut stream = loop {
+            if let Ok(stream) = UnixStream::connect(&socket) {
+                break stream;
+            }
+            if daemon.0.try_wait().unwrap().is_some() {
+                let error = std::io::read_to_string(daemon.0.stderr.take().unwrap()).unwrap();
+                panic!("installed daemon exited before listening: {error}");
+            }
+            assert!(Instant::now() < deadline, "installed daemon did not start");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        writeln!(stream, "{}", json!({"id":1,"method":"initialize"})).unwrap();
+        let mut line = String::new();
+        BufReader::new(stream).read_line(&mut line).unwrap();
+        let response: Value = serde_json::from_str(&line).unwrap();
+        assert_eq!(response["result"]["protocolVersion"], PROTOCOL_VERSION);
+        assert!(response["error"].is_null(), "{response}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn runtime_dependencies_are_repaired_and_updated_on_reinstall() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("zod");
+        let destination = dir.path().join("runtime/node_modules/zod");
+        fs::create_dir_all(source.join("v4/core")).unwrap();
+        fs::write(source.join("package.json"), r#"{"type":"module"}"#).unwrap();
+        fs::write(source.join("v4/core/index.js"), "export const version = 1").unwrap();
+        install_runtime_tree(&source, &destination).unwrap();
+        fs::remove_file(destination.join("package.json")).unwrap();
+        fs::write(destination.join("v4/core/index.js"), "broken").unwrap();
+        fs::write(source.join("v4/core/index.js"), "export const version = 2").unwrap();
+
+        install_runtime_tree(&source, &destination).unwrap();
+        install_runtime_tree(&source, &destination).unwrap();
+        assert_eq!(
+            fs::read(destination.join("package.json")).unwrap(),
+            fs::read(source.join("package.json")).unwrap()
+        );
+        assert_eq!(
+            fs::read_to_string(destination.join("v4/core/index.js")).unwrap(),
+            "export const version = 2"
+        );
+        assert_eq!(
+            fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert_eq!(
+            fs::metadata(destination.join("v4/core/index.js"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+    }
 
     #[test]
     fn runtime_id_matches_daemon_format_and_tracks_file_changes() {
