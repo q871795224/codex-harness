@@ -105,6 +105,18 @@ rg --no-filename '"area":"codex-usage"' ~/.codex-harness/logs/harness-*.jsonl | 
 `resultMeta.turnId`，可和 `usage.updated.fields.turnId` 关联，避免只按时间猜测
 某个 turn 的来源。
 
+会话费用诊断使用 `area=codex-cost`：`read.started` / `read.completed` / `read.failed`
+通过 `threadId` 与 `attemptId` 关联一次查询，记录触发来源、耗时和分类错误。
+`read.completed.context` 只投影 `threadUsage` 的形状，以及三个已知金额字段
+（`estimatedUsageCreditsMicros`、`estimatedUsageUsdMicros`、`nativeUsageUsdMicros`）
+的类型与有限数值；区分缺失、null、无效值和零，不保存原始字符串或完整回包。
+`source` 与 `selectedUsdMicros` 记录最终选择，`reason` 区分无会话用量、无有效数值和无美元金额。
+`refresh.applied` / `refresh.discarded` 表示查询结果是否应用到当前会话视图，失败后保留的金额在界面标记待更新。
+
+```bash
+rg --no-filename '"area":"codex-cost"' ~/.codex-harness/logs/harness-*.jsonl | tail -30
+```
+
 长期分析数据由 `src-tauri/src/codex_analytics.rs` 及子模块写入 `state.sqlite`，与轮转诊断日志分开。测试覆盖：重复累计签名不重复累加、相同 `last` 不同累计值正常计入、回退/缺口标记不完整、未登记轮次隔离、启动应答/子 Agent 的事件顺序、Skill 选择与读取分离、MCP call ID 幂等、模型覆盖、按事件时间过滤、全范围汇总与分页。测试数据库及 WAL 不得出现正文或完整 Skill 路径，所有测试使用临时目录或内存数据库。
 
 默认计数器不调用模型或网络，使用 `tiktoken-rs` 的 `o200k_base` 在后台线程本地分词；超过 64 KiB 或缺失的单项内容保留事件并标记未计数，不按整文件猜测部分读取体积。可选官方模式调用 `/responses/input_tokens`，必须使用有界队列、单并发和短超时，缺少密钥、限流或网络失败时保留本地结果。官方 usage 与细分计数只并列分析，不能相加后冒充实际 Token。

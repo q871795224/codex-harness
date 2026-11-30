@@ -126,6 +126,23 @@ describe('thread runtime context', () => {
 })
 
 describe('thread credit usage', () => {
+  it.each([
+    [{ nativeUsageUsdMicros: '1030000' }, { creditsMicros: null, usdMicros: null, nativeUsdMicros: 1_030_000 }],
+    [{ estimatedUsageUsdMicros: 1030000 }, { creditsMicros: null, usdMicros: 1_030_000, nativeUsdMicros: null }],
+    [{ estimatedUsageCreditsMicros: 'invalid', nativeUsageUsdMicros: 0 }, { creditsMicros: null, usdMicros: null, nativeUsdMicros: 0 }],
+  ])('retains dollar amounts independently of missing or invalid credits: %j', (threadUsage, expected) => {
+    expect(parseThreadCreditUsage({ threadUsage })).toEqual(expected)
+  })
+
+  it('rejects invalid monetary values without fabricating zero', () => {
+    expect(parseThreadCreditUsage({ threadUsage: {
+      estimatedUsageCreditsMicros: null, nativeUsageUsdMicros: -1, estimatedUsageUsdMicros: 'not a number',
+    } })).toBeNull()
+    expect(parseThreadCreditUsage({ threadUsage: {
+      estimatedUsageCreditsMicros: 0, nativeUsageUsdMicros: -1, estimatedUsageUsdMicros: Infinity,
+    } })).toEqual({ creditsMicros: 0, usdMicros: null, nativeUsdMicros: null })
+  })
+
   it('reads numeric and serialized micro-credit values from account usage', () => {
     expect(parseThreadCreditUsage({
       threadUsage: { estimatedUsageCreditsMicros: '1250000', estimatedUsageUsdMicros: 42000 },

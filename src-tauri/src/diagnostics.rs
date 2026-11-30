@@ -401,6 +401,33 @@ mod tests {
     }
 
     #[test]
+    fn persists_cost_field_evidence_and_selection_without_redaction() {
+        let directory = TestDir::new();
+        let log = DiagnosticLog::open_at(directory.0.clone()).expect("opens log");
+        let fields = json!({
+            "threadId": "thread-fixture",
+            "attemptId": "cost-read-fixture",
+            "trigger": "running_poll",
+            "context": {
+                "replyShape": "object",
+                "usageShape": "object",
+                "fields": {
+                    "estimatedUsageCreditsMicros": { "kind": "missing", "value": null },
+                    "estimatedUsageUsdMicros": { "kind": "string", "value": 1030000 },
+                    "nativeUsageUsdMicros": { "kind": "number", "value": 0 }
+                },
+                "parsed": true,
+                "source": "native",
+                "selectedUsdMicros": 0,
+                "reason": "dollars_available"
+            }
+        });
+        log.record("info", "codex-cost", "read.completed", fields.clone());
+        let persisted: Value = serde_json::from_str(directory.contents().trim()).unwrap();
+        assert_eq!(persisted["fields"], fields);
+    }
+
+    #[test]
     fn rotation_retains_every_segment_and_legacy_logs() {
         let directory = TestDir::new();
         for name in ["harness.jsonl", "harness.previous.jsonl"] {

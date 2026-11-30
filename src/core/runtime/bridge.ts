@@ -28,6 +28,7 @@ import {
   type Workspace,
 } from '../domain/codex'
 import { parseThreadCreditUsage } from '../domain/codex'
+import { threadCreditUsageDiagnostic } from './threadCreditUsage'
 import type { AgentRun, ThreadInspection } from '../agent-runs/types'
 import type { LocalConnectorHealth, LocalConnectorMessage, LocalConnectorSendInput } from '../local-connectors/types'
 import type { JevRequest, JevResponse, JevStatus } from '../domain/jev'
@@ -277,9 +278,21 @@ export const runtime = {
     return listen<ClaudeTransportEvent>('claude:transport', (event) => handler(event.payload))
   },
 
-  async readThreadCreditUsage(threadId: string): Promise<ThreadCreditUsage | null> {
-    const response = await this.request<unknown>('account/usage/read', { threadId })
-    return parseThreadCreditUsage(response)
+  async readThreadCreditUsage(threadId: string, trace?: { attemptId: string; trigger: string }): Promise<ThreadCreditUsage | null> {
+    const started = performance.now()
+    const diagnostic = { area: 'codex-cost', method: 'account/usage/read', threadId, ...trace }
+    const log = (entry: ClientDiagnostic) => { void this.recordClientDiagnostic(entry).catch(() => undefined) }
+    log({ ...diagnostic, level: 'info', event: 'read.started' })
+    try {
+      const response = await this.request<unknown>('account/usage/read', { threadId })
+      const usage = parseThreadCreditUsage(response)
+      log({ ...diagnostic, level: 'info', event: 'read.completed', durationMs: Math.round(performance.now() - started),
+        context: threadCreditUsageDiagnostic(response, usage) })
+      return usage
+    } catch (error) {
+      log({ ...diagnostic, level: 'error', event: 'read.failed', durationMs: Math.round(performance.now() - started), errorCode: diagnosticErrorCode(error) })
+      throw error
+    }
   },
 
   respond(id: string | number, result: JsonObject, request: { threadId: string; turnId?: string; method: string }): Promise<void> {

@@ -1,4 +1,4 @@
-import type { Thread, ThreadCreditUsage, ThreadItemEntry, ThreadTokenUsage, Turn, TurnPlanStep, Workspace } from '../../core/domain/codex'
+import type { Thread, ThreadCreditUsage, ThreadCreditUsageStatus, ThreadItemEntry, ThreadTokenUsage, Turn, TurnPlanStep, Workspace } from '../../core/domain/codex'
 import { formatDuration } from '../../core/domain/format'
 
 export type ConversationStatId =
@@ -35,6 +35,8 @@ export interface ConversationStatsData {
   tokenUsage: ThreadTokenUsage | null
   costUsd?: number | null
   creditUsage: ThreadCreditUsage | null
+  costStatus?: ThreadCreditUsageStatus
+  costUpdatedAt?: number | null
   thread: Thread | null
   workspace: Workspace | null
   taskPlan: TurnPlanStep[] | null
@@ -181,10 +183,17 @@ export function conversationStatSegments(preferences: ConversationStatsPreferenc
       }
       case 'usedTokens':
         return total && total.totalTokens > 0 ? [{ id: preference.id, text: `已用 ${formatTokens(total.totalTokens)} tok` }] : []
-      case 'usd':
-        return costUsd !== null
-          ? [{ id: preference.id, text: formatUsdDollars(costUsd), title: '会话累计美元费用' }]
-          : []
+      case 'usd': {
+        if (costUsd !== null) {
+          const suffix = data.costStatus === 'error' ? '（待更新）' : data.costStatus === 'loading' ? '（更新中）' : ''
+          const source = data.costUsd != null || data.creditUsage?.nativeUsdMicros != null ? '原生金额' : '服务端估算'
+          const checked = data.costUpdatedAt ? `；上次查询 ${new Date(data.costUpdatedAt).toLocaleTimeString()}` : ''
+          return [{ id: preference.id, text: `${formatUsdDollars(costUsd)}${suffix}`, title: `会话累计美元费用 · ${source}${checked}` }]
+        }
+        if (!data.costStatus) return []
+        const text = data.costStatus === 'loading' ? '费用查询中…' : data.costStatus === 'error' ? '费用查询失败' : '费用暂不可用'
+        return [{ id: preference.id, text, title: '暂未取得会话美元费用' }]
+      }
     }
   })
 }

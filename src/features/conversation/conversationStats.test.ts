@@ -137,6 +137,29 @@ describe('conversation stats preferences', () => {
   })
 
   it.each([
+    ['loading', '费用查询中…'],
+    ['unavailable', '费用暂不可用'],
+    ['error', '费用查询失败'],
+  ] as const)('makes %s cost visible instead of silently omitting it', (costStatus, text) => {
+    const segments = conversationStatSegments(defaultConversationStatsPreferences(), {
+      turns: [turn], items: [], tokenUsage, creditUsage: null, costStatus,
+      thread, workspace, taskPlan: null,
+    })
+    expect(segments.find(segment => segment.id === 'usd')?.text).toBe(text)
+  })
+
+  it('marks retained amounts as stale when a refresh fails', () => {
+    const segments = conversationStatSegments(defaultConversationStatsPreferences(), {
+      turns: [turn], items: [], tokenUsage,
+      creditUsage: { creditsMicros: 0, usdMicros: null, nativeUsdMicros: 1_030_000 },
+      costStatus: 'error', costUpdatedAt: 1_000,
+      thread, workspace, taskPlan: null,
+    })
+    expect(segments.find(segment => segment.id === 'usd')?.text).toBe('$1.03（待更新）')
+    expect(segments.find(segment => segment.id === 'usd')?.title).toContain('上次查询')
+  })
+
+  it.each([
     [0, '$0.00'],
     [1, '<$0.01'],
     [4_200, '<$0.01'],
