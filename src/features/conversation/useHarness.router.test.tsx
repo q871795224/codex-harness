@@ -188,9 +188,9 @@ it('preserves project bindings and retargets their marker before sending in the 
   const { result } = await ready()
   await act(async () => { await result.current.createThread() })
   vi.mocked(runtime.projectDocThreadBinding).mockResolvedValue({ projectId: 'project', phase: 'pending' })
-  await act(async () => { await result.current.sendMessage([textInput('<!-- project-doc: project_id=project thread_id=draft -->\nDo work')], 'queue') })
+  await act(async () => { await result.current.sendMessage([textInput('Read project then do work')], 'queue') })
   expect(runtime.projectDocBindThread).toHaveBeenCalledWith('routed', 'project')
-  expect(appServer.startTurn).toHaveBeenLastCalledWith(expect.objectContaining({ threadId: 'routed', input: expect.arrayContaining([textInput('<!-- project-doc: project_id=project thread_id=routed -->\nDo work')]) }))
+  expect(appServer.startTurn).toHaveBeenLastCalledWith(expect.objectContaining({ threadId: 'routed', input: expect.arrayContaining([textInput('Read project then do work')]) }))
   expect(runtime.projectDocLockThreadBinding).toHaveBeenCalledWith('routed')
 })
 it('notifies the UI of draft migration before changing selection, and keeps that identity on a first-send failure', async () => {

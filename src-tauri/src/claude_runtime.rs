@@ -25,7 +25,7 @@ use tokio::{
     time::{sleep, timeout, Duration},
 };
 
-const PROTOCOL_VERSION: u64 = 4;
+const PROTOCOL_VERSION: u64 = 5;
 const CONNECT_ATTEMPTS: usize = 50;
 const LAUNCH_AGENT_LABEL: &str = "com.local.codex-harness.claude-provider";
 
@@ -41,7 +41,7 @@ pub struct ClaudeRuntime {
     state: Arc<crate::store::HarnessStore>,
     app: AppHandle,
     diagnostics: Arc<DiagnosticLog>,
-    project_skill: Arc<crate::project_doc_skill::ProjectDocSkill>,
+    project_tools: Arc<crate::project_tools::ProjectTools>,
     connection: Mutex<Option<Arc<ClaudeConnection>>>,
     next_id: AtomicU64,
     latest_event_seq: Arc<AtomicU64>,
@@ -64,14 +64,14 @@ impl ClaudeRuntime {
     pub fn new(
         app: AppHandle,
         diagnostics: Arc<DiagnosticLog>,
-        project_skill: Arc<crate::project_doc_skill::ProjectDocSkill>,
+        project_tools: Arc<crate::project_tools::ProjectTools>,
         state: Arc<crate::store::HarnessStore>,
     ) -> Self {
         let runtime = Self {
             state,
             app,
             diagnostics: diagnostics.clone(),
-            project_skill,
+            project_tools,
             connection: Mutex::new(None),
             next_id: AtomicU64::new(1),
             latest_event_seq: Arc::new(AtomicU64::new(0)),
@@ -118,39 +118,26 @@ impl ClaudeRuntime {
     }
 
     pub async fn request(&self, method: &str, mut params: Value) -> Result<Value, String> {
-        if matches!(method, "provider/skills" | "session/context") {
-            params["projectDocSkill"] = json!({"pluginRoot":self.project_skill.plugin_root()?,"invoke":false});
+        if method == "turn/start" {
+            params["projectTools"] = crate::project_tools::definitions();
         }
-        let load = if method == "turn/start" {
-            // Native core derives this from the persisted binding, never from UI input.
-            if let Some(object) = params.as_object_mut() {
-                object.remove("projectDocSkill");
-            }
-            let load = match params["sessionId"].as_str() {
-                Some(thread) => self.project_skill.prepare("claude", thread)?,
-                None => None,
-            };
-            if let Some(load) = &load {
-                params["projectDocSkill"] = load.claude_params();
-            }
-            load
-        } else {
-            None
-        };
         let connection = self.connection().await?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let project_thread = (method == "turn/start")
+            .then(|| params["sessionId"].as_str().map(str::to_owned))
+            .flatten();
         let usage = (method == "turn/start").then(|| {
             Some((params["turnId"].as_str()?.to_owned(), params["cwd"].as_str()?.to_owned()))
         }).flatten();
         let result = send_request(&connection, id, method, params).await;
         if result.as_ref().is_ok_and(|value| value["accepted"] == true) {
+            if let Some(thread) = project_thread {
+                if self.project_tools.accepted_turn(&thread).is_err() {
+                    self.diagnostics.record("error", "project-doc", "binding.lock_failed", json!({}));
+                }
+            }
             if let Some((turn_id, cwd)) = usage {
                 crate::store::record_turn_usage(self.state.clone(), self.diagnostics.clone(), "claude", turn_id, cwd);
-            }
-            if let Some(load) = load.as_ref().filter(|load| load.refresh) {
-                if self.project_skill.accepted(load).is_err() {
-                    self.diagnostics.record("error", "project-doc", "skill.marker_failed", json!({}));
-                }
             }
         }
         result
@@ -288,6 +275,8 @@ impl ClaudeRuntime {
         let app = self.app.clone();
         let diagnostics = self.diagnostics.clone();
         let latest_event_seq = self.latest_event_seq.clone();
+        let project_tools = self.project_tools.clone();
+        let tool_connection = connection.clone();
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {
@@ -300,6 +289,19 @@ impl ClaudeRuntime {
                     );
                     continue;
                 };
+                if message["method"] == "project/toolCall" {
+                    let tools = project_tools.clone();
+                    let connection = tool_connection.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let request_id = message["id"].clone();
+                        let result = tauri::async_runtime::spawn_blocking(move || tools.execute_claude(&message["params"]))
+                            .await.unwrap_or_else(|_| json!({"success":false,"contentItems":[{"type":"inputText","text":"项目工具执行失败，请读取文档核对结果"}]}));
+                        let _ = connection.writer.lock().await.write_all(
+                            format!("{}\n", json!({"id":request_id,"result":result})).as_bytes()
+                        ).await;
+                    });
+                    continue;
+                }
                 if let Some(id) = message.get("id").and_then(Value::as_u64) {
                     if let Some(sender) = pending.lock().await.remove(&id) {
                         let response = if let Some(error) = message.get("error") {

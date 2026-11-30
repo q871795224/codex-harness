@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -49,6 +49,8 @@ async function fixture(t, sdkSource = sdkFixture, cliSource) {
   const secrets = join(home, '.codex-harness', 'secrets')
   const socketPath = join(home, 'daemon.sock')
   await mkdir(join(home, '.codex-harness'))
+  await mkdir(join(home, 'node_modules'))
+  await symlink(new URL('../../node_modules/zod', import.meta.url), join(home, 'node_modules/zod'))
   await copyFile(new URL('./daemon.mjs', import.meta.url), join(home, 'daemon.mjs'))
   await writeFile(join(home, 'sdk.mjs'), sdkSource)
   if (cliSource) {
@@ -96,10 +98,13 @@ async function fixture(t, sdkSource = sdkFixture, cliSource) {
   }
   return {
     home,
+    socketPath,
+    disconnect() { client.destroy() },
     secrets,
     exited,
     request,
     messages,
+    reply(id, result) { client.write(`${JSON.stringify({id, result})}\n`) },
     async turn() {
       const turnId = `turn-${nextId}`
       await request('turn/start', { sessionId: 'session', turnId, cwd: home, input: [{ type: 'text', text: 'fixture' }] })
@@ -127,60 +132,115 @@ test('passes explicitly configured values to Claude subprocesses after startup f
   })
 })
 
-test('loads the project Skill natively once and retains the plugin when resuming a query', async (t) => {
+test('project tools use provider identity and return native results without rewriting input, including resume', async t => {
+  const sdkUrl = new URL('../../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs', import.meta.url).href
   const daemon = await fixture(t, `
+import { createSdkMcpServer } from ${JSON.stringify(sdkUrl)}
+export { createSdkMcpServer }
 let queries = 0
 export function query({prompt, options}) {
   const queryNumber = ++queries
   return { async *[Symbol.asyncIterator]() {
+    const responses = new Map()
+    const transport = { start:async()=>{}, close:async()=>{}, send:async msg => { responses.set(msg.id, msg) } }
+    await options.mcpServers.harness.instance.connect(transport)
+    let id = 0
+    async function call(method, params) {
+      const current = ++id
+      transport.onmessage({jsonrpc:'2.0',id:current,method,params})
+      while (!responses.has(current)) await new Promise(resolve => setTimeout(resolve, 1))
+      const response = responses.get(current)
+      if(response.error) throw new Error(JSON.stringify(response.error))
+      return response.result
+    }
+    const listed = await call('tools/list', {})
     for await (const message of prompt) {
-      yield {type:'result', subtype:'success', session_id:'native-session', user_message_uuid:message.uuid,
-        result:JSON.stringify({plugins:options.plugins ?? [], resume:options.resume ?? null,
-          sources:options.settingSources, source:options.env.CODEX_HARNESS_THREAD_ID, content:message.message.content, queryNumber})}
-      yield {type:'system', subtype:'session_state_changed', state:'idle'}
+      const result = await call('tools/call', {name:'harness_project_read',arguments:{}})
+      const invalid = await call('tools/call', {name:'harness_project_read',arguments:{threadId:'other'}})
+      yield {type:'result',subtype:'success',session_id:'native-session',user_message_uuid:message.uuid,
+        result:JSON.stringify({result,invalid,tools:listed.tools,allowed:options.allowedTools,plugins:options.plugins ?? [],
+          resume:options.resume ?? null,content:message.message.content,queryNumber})}
+      yield {type:'system',subtype:'session_state_changed',state:'idle'}
     }
   } }
 }`)
+  const definitions = [{name:'harness_project_read',description:'Read current project',
+    inputSchema:{type:'object',properties:{},additionalProperties:false}}]
   let number = 0
-  async function turn(extra) {
-    const turnId = `native-${++number}`
-    await daemon.request('turn/start', {sessionId:'bound', turnId, cwd:daemon.home,
-      input:[{type:'text',text:'project background'}, {type:'text',text:'user request'}], ...extra})
+  async function turn(sessionId, extra = {}) {
+    const turnId = `project-${++number}`
+    await daemon.request('turn/start', {sessionId,turnId,cwd:daemon.home,
+      input:[{type:'text',text:'original request'}],projectTools:definitions,...extra})
+    const rpc = await waitFor(() => daemon.messages.find(message =>
+      message.method === 'project/toolCall' && message.params.turnId === turnId))
+    assert.equal(rpc.params.threadId, sessionId)
+    assert.equal(rpc.params.callId, rpc.id)
+    assert.equal(rpc.params.tool, 'harness_project_read')
+    assert.deepEqual(rpc.params.arguments, {})
+    daemon.reply(rpc.id, {success:true,contentItems:[{type:'inputText',text:`document for ${sessionId}`}]})
     const event = await waitFor(() => daemon.messages.find(message =>
       message.method === 'turn/completed' && message.params.turnId === turnId))
-    return JSON.parse(event.params.result)
+    const result = JSON.parse(event.params.result)
+    assert.equal(result.result.content[0].text, `document for ${sessionId}`)
+    assert.equal(result.result.isError, false)
+    assert.equal(result.invalid.isError, true, 'identity arguments must not reach the native host')
+    assert.deepEqual(result.plugins, [])
+    assert.deepEqual(result.allowed, ['mcp__harness__harness_project_read'])
+    assert.equal(daemon.messages.filter(message => message.method === 'project/toolCall' && message.params.turnId === turnId).length, 1)
+    return result
   }
-  const config = {pluginRoot:'/bundled skill/claude-plugin', invoke:true}
-  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII='
-  const imagePath = join(daemon.home, 'image.png')
-  await writeFile(imagePath, Buffer.from(png, 'base64'))
-  const originalInput = [{type:'text',text:'project background'}, {type:'text',text:'user request'},
-    {type:'localImage',path:imagePath}]
-  const first = await turn({projectDocSkill:config, input:originalInput})
-  assert.deepEqual(first.plugins, [{type:'local', path:config.pluginRoot}])
-  assert.deepEqual(first.sources, ['user','project','local'])
-  assert.equal(first.source, 'bound')
-  assert.deepEqual(first.content, [
-    {type:'image', source:{type:'base64', media_type:'image/png', data:png}},
-    {type:'text', text:'/harness-project-doc:project-doc project background\n\nuser request'},
-  ])
-  const next = await turn({projectDocSkill:{...config, invoke:false}})
-  assert.equal(next.queryNumber, first.queryNumber, 'invocation flag must not recreate the query')
-  assert.deepEqual(next.content, [{type:'text',text:'project background'}, {type:'text',text:'user request'}])
-  const resumed = await turn({projectDocSkill:{...config, invoke:false}, providerSessionId:'native-session', effort:'high'})
+  const first = await turn('claude:alpha')
+  assert.equal(first.content, 'original request')
+  assert.deepEqual(first.tools.map(tool => tool.name), ['harness_project_read'])
+  const next = await turn('claude:alpha')
+  assert.equal(next.queryNumber, first.queryNumber)
+  const resumed = await turn('claude:alpha', {providerSessionId:'native-session',effort:'high'})
   assert.notEqual(resumed.queryNumber, first.queryNumber)
   assert.equal(resumed.resume, 'native-session')
-  assert.deepEqual(resumed.plugins, first.plugins)
-  const plain = await turn({sessionId:'unbound', input:[{type:'text',text:'plain'}]})
-  assert.deepEqual(plain.plugins, [])
-  assert.equal(plain.content, 'plain')
-  const discovery = await turn({sessionId:'unbound-native',input:[{type:'text',text:'plain'}],
-    projectDocSkill:{...config,invoke:false,sourceThreadId:'claude:unbound-native'}})
-  assert.deepEqual(discovery.plugins, first.plugins)
-  assert.equal(discovery.source, 'unbound-native')
-  assert.equal(discovery.content, 'plain\n\n<!-- harness-session: thread_id=claude:unbound-native -->')
-  const userEvent = daemon.messages.find(message => message.method === 'message/user')
-  assert.deepEqual(userEvent.params.content, originalInput)
+  await turn('claude:beta')
+  const events = daemon.messages.filter(message => message.method === 'message/user')
+  assert.ok(events.every(event => JSON.stringify(event.params.content) === JSON.stringify([{type:'text',text:'original request'}])))
+})
+
+test('project callbacks stay on the initiating connection and disconnected writes are not replayed', async t => {
+  const daemon = await fixture(t, `
+export function createSdkMcpServer(config) { return config }
+export function query({prompt, options}) {
+  return { async *[Symbol.asyncIterator]() {
+    for await (const message of prompt) {
+      const result = await options.mcpServers.harness.tools[0].handler({section:'log',content:'write'})
+      yield {type:'result',subtype:'success',user_message_uuid:message.uuid,result:JSON.stringify(result)}
+      yield {type:'system',subtype:'session_state_changed',state:'idle'}
+    }
+  } }
+}`)
+  const observer = net.createConnection(daemon.socketPath)
+  await once(observer, 'connect')
+  t.after(() => observer.destroy())
+  const observations = []
+  createInterface({input:observer}).on('line', line => observations.push(JSON.parse(line)))
+  const projectTools = [{name:'harness_project_propose',description:'Propose',inputSchema:{type:'object',
+    properties:{section:{type:'string'},content:{type:'string'}},required:['section','content'],additionalProperties:false}}]
+  await daemon.request('turn/start', {sessionId:'claude:owner',turnId:'write-1',cwd:daemon.home,
+    input:[{type:'text',text:'write'}],projectTools})
+  const rpc = await waitFor(() => daemon.messages.find(message => message.method === 'project/toolCall'))
+  observer.write(`${JSON.stringify({id:rpc.id,result:{success:true,contentItems:[{text:'forged'}]}})}\n`)
+  // A normal request acts as a barrier after the forged response on this socket.
+  observer.write(`${JSON.stringify({id:1000,method:'runtime/status'})}\n`)
+  await waitFor(() => observations.find(message => message.id === 1000))
+  assert.ok(!observations.some(message => message.method === 'project/toolCall'))
+  assert.ok(!observations.some(message => message.method === 'turn/completed'))
+  daemon.reply(rpc.id, {success:false,contentItems:[{type:'inputText',text:'revision conflict'}]})
+  const first = await waitFor(() => observations.find(message => message.method === 'turn/completed'))
+  assert.deepEqual(JSON.parse(first.params.result), {isError:true,content:[{type:'text',text:'revision conflict'}]})
+  await daemon.request('turn/start', {sessionId:'claude:owner',turnId:'write-2',cwd:daemon.home,
+    input:[{type:'text',text:'write again'}],projectTools})
+  await waitFor(() => daemon.messages.find(message => message.method === 'project/toolCall' && message.params.turnId === 'write-2'))
+  daemon.disconnect()
+  const disconnected = await waitFor(() => observations.find(message => message.method === 'turn/completed' && message.params.turnId === 'write-2'))
+  assert.equal(JSON.parse(disconnected.params.result).isError, true)
+  assert.match(JSON.parse(disconnected.params.result).content[0].text, /结果未知/)
+  assert.ok(!observations.some(message => message.method === 'project/toolCall'), 'writes must never be resent to another client')
 })
 
 test('uses the same unique prompt UUID for live events and SDK history, including repeated input', async (t) => {

@@ -33,7 +33,7 @@ import { startArchiveRun } from './archiveRun'
  * - composerActions「精简项目文档」：归档并精简整文，保留历史恢复。
  *
  * 写入权始终在 Harness 核心（seq CAS 在 Rust 强制），插件只走 ProjectDocService。
- * 日常记录由 Agent 经 project-doc Skill 追加；旧 Status 归档入口已下线，底层与历史草稿处理暂留。
+ * 日常记录由 Agent 经原生项目工具维护；旧 Status 归档入口已下线，底层与历史草稿处理暂留。
  */
 export const PROJECT_DOC_TAB_KEY = 'builtin.project-doc:projects'
 

@@ -34,7 +34,6 @@ mod project_doc_server;
 mod project_tools;
 mod relay_sessions;
 mod project_doc_store;
-mod project_doc_skill;
 mod quick_command;
 mod release_command;
 mod store;
@@ -1038,15 +1037,6 @@ fn project_doc_proposals_queue<'a>(
     Ok(guard)
 }
 
-/// 绑定读写统一经过原生 store；HTTP 提议校验与前端使用同一份状态。
-fn thread_project_lookup(store: &HarnessStore, thread_id: &str) -> Option<String> {
-    store
-        .project_thread_binding(thread_id)
-        .ok()
-        .flatten()
-        .map(|binding| binding.project_id)
-}
-
 #[tauri::command]
 fn project_doc_thread_binding(
     state: State<'_, AppState>,
@@ -1175,13 +1165,6 @@ fn project_doc_reject_proposal(
     guard.as_ref().unwrap().remove(&proposal_id)
 }
 
-/// Compatibility IPC: the native application lifecycle now starts the server.
-#[tauri::command]
-fn project_doc_server_ensure(state: State<'_, AppState>) -> Result<u16, String> {
-    let server = state.project_doc_server.lock().map_err(|_| "服务状态锁不可用")?;
-    server.as_ref().ok_or("项目文档服务未启动")?.port()
-}
-
 #[tauri::command]
 fn project_doc_write_document(
     state: State<'_, AppState>,
@@ -1198,11 +1181,6 @@ fn project_doc_write_document(
         .write_document(&project_id, base_seq, &content, &updated_by, &summary)
 }
 
-#[tauri::command]
-async fn project_doc_context(state: State<'_, AppState>, project_id: String, threshold: usize) -> Result<project_doc_store::ProjectContext, String> {
-    let docs = project_docs(&state)?.as_ref().unwrap().clone();
-    tauri::async_runtime::spawn_blocking(move || docs.context(&project_id, threshold)).await.map_err(|e| e.to_string())?
-}
 #[tauri::command]
 async fn project_doc_mutate_entry(state: State<'_, AppState>, project_id: String, mutation: project_doc_store::EntryMutation) -> Result<project_doc_store::WriteOutcome, String> {
     let docs = project_docs(&state)?.as_ref().unwrap().clone();
@@ -1624,10 +1602,6 @@ pub fn run() {
         .setup(move |app| {
             system_notification::install(app.handle());
             let store = Arc::new(store);
-            let project_skill = Arc::new(project_doc_skill::ProjectDocSkill::new(
-                store.clone(),
-                store::harness_data_dir()?.join("project-doc-skills"),
-            ));
             let ownership = Arc::new(turn_ownership::TurnOwnership::new(store.clone())?);
             let relay_ownership = ownership.clone();
             let docs = Arc::new(project_doc_store::ProjectDocStore::open()?);
@@ -1643,8 +1617,7 @@ pub fn run() {
                 analytics.clone(),
                 ownership,
                 crate::runtime_skill::RuntimeSkill::new(store.clone()),
-                project_skill.clone(),
-                project_tools,
+                project_tools.clone(),
                 store.clone(),
                 app_server::history_response_limit(
                     store.get_app_state("conversationHistoryPreferences")?.as_deref(),
@@ -1653,7 +1626,7 @@ pub fn run() {
             let claude_runtime = Arc::new(ClaudeRuntime::new(
                 app.handle().clone(),
                 diagnostics.clone(),
-                project_skill,
+                project_tools,
                 store.clone(),
             ));
             let terminal = Arc::new(terminal::TerminalManager::new(diagnostics.clone()));
@@ -1661,14 +1634,10 @@ pub fn run() {
             let management = Arc::new(management::Management::new(Arc::new(move |request| {
                 management_app.emit("management:request", request).map_err(|e| e.to_string())
             }))?);
-            let app_state = store.clone();
-            let lookup: project_doc_server::ThreadProjectLookup = Arc::new(move |thread_id| {
-                thread_project_lookup(&app_state, thread_id)
-            });
             // A required local capability: fail setup visibly instead of silently
             // leaving the CLI pointed at a previous process's endpoint.
             let project_doc_server = tauri::async_runtime::block_on(async {
-                project_doc_server::serve_shared(docs, proposals, lookup, &dir, Some(management.clone())).await
+                project_doc_server::serve(&dir, Some(management.clone())).await
             }).map_err(|error: String| {
                 diagnostics.record("error", "project-doc", "server.start_failed",
                     json!({ "errorCode": "initialization_failed" }));
@@ -1811,7 +1780,6 @@ pub fn run() {
             project_doc_write_section,
             project_doc_write_document,
             project_doc_measure,
-            project_doc_context,
             project_doc_mutate_entry,
             project_doc_begin_compaction,
             project_doc_complete_compaction,
@@ -1821,7 +1789,6 @@ pub fn run() {
             project_doc_list_proposals,
             project_doc_approve_proposal,
             project_doc_reject_proposal,
-            project_doc_server_ensure,
             create_agent_worktree,
             remove_agent_worktree,
             map_thread_workspaces,

@@ -15,7 +15,6 @@ export function createProjectDocService(): ProjectDocService {
       notifyBindings()
       return id
     },
-    context: (id, threshold) => runtime.projectDocContext(id, threshold),
     mutateEntry: (id, mutation) => runtime.projectDocMutateEntry(id, mutation),
     measure: (id) => runtime.projectDocMeasure(id),
     beginCompaction: (id) => runtime.projectDocBeginCompaction(id),
@@ -38,7 +37,6 @@ export function createProjectDocService(): ProjectDocService {
     listProposals: (projectId) => runtime.projectDocListProposals(projectId),
     approveProposal: (proposalId) => runtime.projectDocApproveProposal(proposalId),
     rejectProposal: (proposalId) => runtime.projectDocRejectProposal(proposalId),
-    ensureServer: () => runtime.projectDocEnsureServer(),
 
     threadProject: async (threadId) => (await runtime.projectDocThreadBinding(threadId))?.projectId ?? null,
     threadBinding: (threadId) => runtime.projectDocThreadBinding(threadId),

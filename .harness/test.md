@@ -15,7 +15,7 @@
 
 | 检查 | 自动验证 | 未覆盖部分 |
 | --- | --- | --- |
-| [`test-and-build`](../.github/workflows/ci.yml)（当前必需） | Node / Vitest、发布与运行时 CLI、异步检查器、项目文档 Python 测试、前端构建 | 不编译 Rust，不验证原生窗口 |
+| [`test-and-build`](../.github/workflows/ci.yml)（当前必需） | Node / Vitest、发布与运行时 CLI、异步检查器、前端构建 | 不编译 Rust，不验证原生窗口 |
 | [`linux-deb`](../.github/workflows/linux.yml) | Ubuntu 上构建 `.deb` 并执行 `cargo test --locked` | `cfg(target_os = "macos")` 分支不参与编译或测试；不验证 WSLg 实机行为 |
 | macOS 本地检查 | 按改动运行 Rust 测试、前端构建及必要的图形验收 | 当前没有对应的 macOS CI 门禁，不能用 Linux CI 代替 |
 
@@ -71,9 +71,9 @@ Harness 与 CLI 的核对要区分两个层次：
 `text_elements[].byteRange` 是 UTF-8 字节范围，不是 JavaScript 字符下标。位置参数里直接写 `@README.md`
 则仍然只是普通文本，不能代替在交互 Composer 中实际选中文件建议项。该次 CLI 0.151.0 的交互式文件选择也捕获到：选中后 `turn/start.input` 是不带 `@` 的路径文本，未带结构化 `mention`。2026-09-16 已确认按 CLI 行为对齐：Harness 选中文件后把路径写回输入框文本随消息发出（App Server 不会把结构化 `mention` 放进模型上下文，此前 @ 文件后模型收不到路径即由此产生）；文件选择器/旧草稿残留的文件附件也在 `composerInputs` 兜底内联为路径文本。上述版本是验证时的快照，升级后按实际版本 schema 与隔离对照复验。
 
-## 项目文档原生 Skill 加载
+## Claude 项目工具
 
-迁移 Skill 分发或自动加载入口前，可显式运行隔离的原生黑箱检查。方法、版本与边界见 [原生 Skill 加载验证](../docs/project-doc-native-skill-validation.md)；检查模型请求中的随机正文标记，不能以接口成功或列表可见替代正文已加载的验证。该检查不连接日常 daemon，不加入常规 CI。
+`node --test src-tauri/claude-adapter/daemon.test.mjs` 在临时 HOME 和 socket 中使用真实 SDK MCP server 验证工具发现、身份字段拒绝、工具结果进入回答、query 复用及恢复。共享业务规则由 `cargo test project_tools --lib` 验证；`cargo test project_doc_server --lib` 验证管理入口认证与旧项目 CLI 路径关闭。测试不调用真实模型或读写真实项目。
 
 ## Token 埋点
 

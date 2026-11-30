@@ -44,7 +44,6 @@ export interface EntryMutation {
   reason: string
   baseSeq?: number
 }
-export interface ProjectContext { content: string; seq: number; tokens: number; omittedEntries: number }
 
 export interface ProjectDocSnapshot {
   entries?: ProjectEntry[]

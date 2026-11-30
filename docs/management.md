@@ -77,7 +77,7 @@ scope 为 `{kind:"global"}`、`{kind:"workspace",workspaceRoot}` 或 `{kind:"thr
 | --- | --- | --- |
 | 工作区Router | settings/router、router子命令、自动会话创建 | 缓存、检查、Prompt、反馈、纠正齐全；刷新可能消耗模型，切换不回滚旧任务 |
 | 项目文档精简 | plugins/read、configure的compactionThreshold、archiveModel、archiveEffort | 仅配置；整文精简由用户在界面发起 |
-| 项目决定与待办 | harness-project-doc自带CLI | 继续使用共享文档的版本、回执与条目生命周期，不复制接口 |
+| 项目决定与待办 | Codex / Claude 项目工具 | 宿主解析当前会话和项目，复用共享文档的版本、回执与条目生命周期 |
 | 会话中途建立项目 | projects申请及状态；项目元数据修改 | 绑定/整理仍走原有确认流程，真实来源thread不以当前选中会话代替 |
 | 后台异步等待 | async-waits全套命令 | 已有只读检查器与续跑授权规则不变 |
 | SeaTalk远程续聊 | seatalk诊断，相关插件配置 | 核心通道与旧草稿插件独立，凭据由Bridge保管 |

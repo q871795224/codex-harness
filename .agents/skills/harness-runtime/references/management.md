@@ -41,7 +41,7 @@ Codex默认设置仍用`config read`、`config set model MODEL`、`config set mo
 
 新建/加入项目仅由用户在 Harness 界面选择并确认，管理 API 和 CLI 不提供接入申请或申请状态入口。确认后由 Harness 整理历史、保存文档并完成绑定。旧版本遗留申请恢复为手动确认，不执行旧倒计时。
 
-项目正文及条目操作优先使用会话已有的原生项目工具；旧会话与 Claude 使用 `harness-project-doc` Skill。项目归属锁定、日常 Status 审批和人工精简规则保持原样。
+项目正文及条目操作统一使用会话已有的项目工具；Claude 工具名称带 `mcp__harness__` 前缀。项目归属锁定、日常 Status 审批和人工精简规则保持原样。
 
 ## 插件、SeaTalk与通知
 

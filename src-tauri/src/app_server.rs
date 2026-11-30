@@ -117,7 +117,6 @@ pub struct AppServerManager {
     analytics: CodexAnalytics,
     ownership: Arc<TurnOwnership>,
     runtime_skill: crate::runtime_skill::RuntimeSkill,
-    project_skill: Arc<crate::project_doc_skill::ProjectDocSkill>,
     project_tools: Arc<crate::project_tools::ProjectTools>,
     state: Arc<crate::store::HarnessStore>,
     connection: Mutex<Option<Connection>>,
@@ -199,7 +198,6 @@ impl AppServerManager {
         analytics: CodexAnalytics,
         ownership: Arc<TurnOwnership>,
         runtime_skill: crate::runtime_skill::RuntimeSkill,
-        project_skill: Arc<crate::project_doc_skill::ProjectDocSkill>,
         project_tools: Arc<crate::project_tools::ProjectTools>,
         state: Arc<crate::store::HarnessStore>,
         max_response_bytes: usize,
@@ -210,7 +208,6 @@ impl AppServerManager {
             analytics,
             ownership,
             runtime_skill,
-            project_skill,
             project_tools,
             state,
             connection: Mutex::new(None),
@@ -483,40 +480,6 @@ impl AppServerManager {
             }
             load
         } else { None };
-        let skill_load = if method == "turn/start" && !native_project {
-            let load = match params["threadId"].as_str() {
-                Some(thread) => self.project_skill.prepare("codex", thread)?,
-                None => None,
-            };
-            if let Some(load) = load.as_ref().filter(|load| load.refresh) {
-                let path = load.register_codex(&resolved_codex_home()?)?;
-                let connection = self.connection().await?;
-                let cwd = if let Some(cwd) = params["cwd"].as_str() {
-                    cwd.to_string()
-                } else {
-                    let thread = self.send_request(
-                        &connection, "thread/read".into(),
-                        json!({"threadId":params["threadId"],"includeTurns":false}),
-                    ).await?;
-                    thread["thread"]["cwd"].as_str()
-                        .ok_or("Codex 会话缺少 cwd")?.to_string()
-                };
-                let listing = self.send_request(
-                    &connection, "skills/list".into(),
-                    json!({"cwds":[cwd],"forceReload":true}),
-                ).await?;
-                if load.needed {
-                    let skill = crate::project_doc_skill::discovered_skill(&listing, &path)?;
-                    crate::project_doc_skill::add_codex_input(&mut params, skill)?;
-                }
-                if let Some(input) = params["input"].as_array_mut() {
-                    input.push(json!({"type":"text","text":format!("<!-- harness-session: thread_id={} -->",load.thread),"text_elements":[]}));
-                }
-            }
-            load
-        } else {
-            None
-        };
         let started = Instant::now();
         let usage_cwd = (method == "turn/start" && crate::store::counts_turn_source(params["turnTrigger"].as_str()))
             .then(|| params["cwd"].as_str().filter(|cwd| !cwd.is_empty()).map(str::to_owned)).flatten();
@@ -578,14 +541,6 @@ impl AppServerManager {
         if method == "thread/resume" {
             if let Ok(response) = &mut result {
                 self.ownership.annotate_resume(response, None)?;
-            }
-        }
-        if result.is_ok() {
-            if let Some(load) = skill_load.as_ref().filter(|load| load.refresh) {
-                if self.project_skill.accepted(load).is_err() {
-                    // A successful send must not become a failed send in the UI.
-                    self.diagnostics.record("error", "project-doc", "skill.marker_failed", json!({}));
-                }
             }
         }
         let duration_ms = started.elapsed().as_millis() as u64;
