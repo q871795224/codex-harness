@@ -761,11 +761,12 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         threadCwd,
         workspaceRoot: workspace?.root ?? null,
         isNewThread: Boolean(harness.currentDetail && harness.currentDetail.turns.length === 0 && harness.currentDetail.items.length === 0),
+        allowAutomaticModelSelection: codex.overrideRadarModel === false,
         models: codex.models,
         settings: codex.settingsForThread(harness.selectedThreadId),
         disabled: codex.loading || !harness.selectedThreadId || !canMutate,
         onSettingsChange: (patch) => harness.selectedThreadId
-          ? codex.updateThreadSettings(harness.selectedThreadId, patch)
+          ? codex.updateThreadSettings(harness.selectedThreadId, patch, false)
           : undefined,
         onWorkspaceChange: (workspaceRoot) => harness.selectedThreadId
           ? void harness.changeThreadWorkspace(harness.selectedThreadId, workspaceRoot)

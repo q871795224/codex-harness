@@ -72,7 +72,7 @@ export const sessionLauncherDefaultInstance: PluginInstanceRecord = {
   updatedAt: 0,
 }
 
-export function SessionLauncher({ radar, storage, notifications, threadId, workspaceRoot, isNewThread, models, settings, disabled, onSettingsChange }: NewThreadPanelProps & { radar: CodexRadarService; storage: PluginStorage; notifications: NotificationService }) {
+export function SessionLauncher({ radar, storage, notifications, threadId, workspaceRoot, isNewThread, allowAutomaticModelSelection = true, models, settings, disabled, onSettingsChange }: NewThreadPanelProps & { radar: CodexRadarService; storage: PluginStorage; notifications: NotificationService }) {
   const [remoteRows, setRemoteRows] = useState<PickerRow[] | null>(null)
   const [fetchedAt, setFetchedAt] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
@@ -124,7 +124,7 @@ export function SessionLauncher({ radar, storage, notifications, threadId, works
   }, [disabled, onSettingsChange, settings, threadId])
 
   useEffect(() => {
-    if (!threadId || loadedDefaultThread !== threadId || !isNewThread || disabled || loading || models.length === 0 || !defaultRow || defaultInitializedThreads.has(threadId)) return
+    if (!allowAutomaticModelSelection || !threadId || loadedDefaultThread !== threadId || !isNewThread || disabled || loading || models.length === 0 || !defaultRow || defaultInitializedThreads.has(threadId)) return
     defaultInitializedThreads.add(threadId)
     setSaving(true)
     void Promise.resolve().then(() => onSettingsChange({ model: defaultRow.model, effort: defaultRow.effort }))
@@ -138,7 +138,7 @@ export function SessionLauncher({ radar, storage, notifications, threadId, works
           threadId, workspaceRoot,
         })
       }).finally(() => setSaving(false))
-  }, [defaultRow, disabled, isNewThread, loading, loadedDefaultThread, models.length, notifications, onSettingsChange, storage, threadId, workspaceRoot])
+  }, [allowAutomaticModelSelection, defaultRow, disabled, isNewThread, loading, loadedDefaultThread, models.length, notifications, onSettingsChange, storage, threadId, workspaceRoot])
 
   const apply = async (patch: Partial<ThreadCodexSettings>) => {
     if (disabled || saving) return

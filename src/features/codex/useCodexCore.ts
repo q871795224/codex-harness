@@ -13,6 +13,7 @@ interface McpStartupUpdate {
 }
 
 const FALLBACK_APPROVAL: ApprovalPolicy = 'never'
+const OVERRIDE_RADAR_MODEL_KEY = 'codex.overrideRadarModel'
 
 export function useCodexCore() {
   const [models, setModels] = useState<CodexModel[]>([])
@@ -24,17 +25,21 @@ export function useCodexCore() {
   const [mcpError, setMcpError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [overrideRadarModel, setOverrideRadarModel] = useState<boolean | null>(null)
+  const [savingRadarOverride, setSavingRadarOverride] = useState(false)
 
   const reload = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      const [modelResult, configResult] = await Promise.all([
+      const [modelResult, configResult, radarOverride] = await Promise.all([
         appServer.listModels(),
         appServer.readConfig(),
+        runtime.getAppState(OVERRIDE_RADAR_MODEL_KEY),
       ])
       setModels(modelResult.data.filter((model) => !model.hidden))
       setConfig(configResult.config)
+      setOverrideRadarModel(radarOverride === 'true')
     } catch (nextError) {
       setError(messageOf(nextError))
     } finally {
@@ -158,12 +163,25 @@ export function useCodexCore() {
     }
   }, [config.service_tier, models])
 
+  const updateRadarOverride = useCallback(async (enabled: boolean) => {
+    setSavingRadarOverride(true)
+    setError(null)
+    try {
+      await runtime.setAppState(OVERRIDE_RADAR_MODEL_KEY, String(enabled))
+      setOverrideRadarModel(enabled)
+    } catch (nextError) {
+      setError(messageOf(nextError))
+    } finally {
+      setSavingRadarOverride(false)
+    }
+  }, [])
+
   const displayedMcpServers = useMemo(() => mcpServers.map((server) => {
     const update = mcpStartupUpdates[server.name]
     return update ? { ...server, runtimeStatus: update.runtimeStatus, startupError: update.error } : server
   }), [mcpServers, mcpStartupUpdates])
 
-  return { models, config, defaults, loading, error, reload, settingsForThread, syncThreadSettings, updateThreadSettings, updateDefault, mcpServers: displayedMcpServers, mcpLoading, mcpError, reloadMcp, refreshMcp }
+  return { models, config, defaults, loading, error, reload, settingsForThread, syncThreadSettings, updateThreadSettings, updateDefault, overrideRadarModel, savingRadarOverride, updateRadarOverride, mcpServers: displayedMcpServers, mcpLoading, mcpError, reloadMcp, refreshMcp }
 }
 
 function resolveDefaults(models: CodexModel[], config: CodexConfig): ThreadCodexSettings {
