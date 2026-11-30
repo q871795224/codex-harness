@@ -480,8 +480,8 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .fresh-workspace-select svg { position: absolute; right: 6px; color: var(--fresh-control-icon); pointer-events: none; }
 .fresh-workspace-select select:disabled + svg { display: none; }
 .workspace-picker { --workspace-menu-bg: #fff; --workspace-option-text: #303641; --workspace-muted-text: #858d99; }
-.workspace-picker input { width: 200px; min-width: 0; height: 28px; padding: 0 25px 0 9px; border: 1px solid var(--fresh-control-border); border-radius: 6px; outline: 0; background: transparent; color: var(--fresh-control-text); font: inherit; font-weight: 600; text-overflow: ellipsis; }
-.workspace-picker input:hover:not(:disabled), .workspace-picker input:focus { background: var(--fresh-control-hover); }
+.workspace-picker input { width: 200px; min-width: 0; height: 28px; padding: 0 25px 0 9px; border: 1px solid transparent; border-radius: 6px; outline: 0; background: transparent; color: var(--fresh-control-text); font: inherit; font-weight: 600; text-overflow: ellipsis; }
+.workspace-picker input:hover:not(:disabled), .workspace-picker input:focus { border-color: var(--fresh-control-border); background: var(--fresh-control-hover); }
 .workspace-picker input::placeholder { color: var(--workspace-muted-text); font-weight: 400; }
 .workspace-picker input:disabled { cursor: wait; opacity: .6; }
 .workspace-picker-menu { position: absolute; z-index: 30; top: calc(100% + 5px); left: 0; display: block; width: max-content; min-width: 280px; max-width: min(460px, calc(100vw - 64px)); padding: 5px; border: 1px solid var(--fresh-control-border); border-radius: 8px; background: var(--workspace-menu-bg); box-shadow: 0 8px 24px #0002; text-align: left; }
