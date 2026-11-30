@@ -24,3 +24,21 @@ it('lists children with unread state in a relay and jumps back from a child', ()
   rerender(<RelayDock current={threads[2]} threads={threads} threadStates={{}} workingThreadIds={{}} onOpen={onOpen} />)
   expect(container.querySelector('.relay-dock')).toBeNull()
 })
+
+it('keeps full long titles and the parent status when navigating back', () => {
+  const parentTitle = '发布协调：这是一个超过二十四个字符的父会话标题，悬停仍应显示全名'
+  const childTitle = '子任务：这是一个超过二十四个字符的子会话标题，悬停仍应显示全名'
+  const relay = make('relay', { name: parentTitle, harnessRelay: true })
+  const child = make('child', { name: childTitle, harnessRelayParent: relay.id })
+  const props = { threads: [relay, child], threadStates: {}, workingThreadIds: { relay: true }, onOpen: vi.fn() }
+  const { rerender } = render(<RelayDock {...props} current={relay} />)
+  expect(screen.getByTitle(childTitle).textContent).toContain(childTitle)
+  fireEvent.click(screen.getByTitle(childTitle))
+  expect(props.onOpen).toHaveBeenLastCalledWith(child.id)
+  rerender(<RelayDock {...props} current={child} />)
+  expect(screen.getByText('返回路由会话')).toBeTruthy()
+  expect(screen.getByLabelText('运行中')).toBeTruthy()
+  expect(screen.getByTitle(`返回路由会话：${parentTitle}`).textContent).toContain(parentTitle)
+  fireEvent.click(screen.getByTitle(`返回路由会话：${parentTitle}`))
+  expect(props.onOpen).toHaveBeenLastCalledWith(relay.id)
+})

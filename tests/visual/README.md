@@ -25,3 +25,9 @@ CHOKIDAR_USEPOLLING=1 pnpm exec vite --host 127.0.0.1 --port 1435 --strictPort
 启动 `pnpm exec vite --host 127.0.0.1 --port 1439 --strictPort`，打开 `/tests/visual/router-context.html`。
 该页用真实 RouterSettings 和 RouterFeedbackCard，加内存数据替代 native 调用，不访问真实缓存或模型。
 用独立 Playwright session 执行 `run-code --filename tests/visual/verify-router-context.js`，检查精简标题行、状态颜色与倒计时位置、立即更新、Decision 2B默认激活与其他API禁用、反馈引用规则保存、最终 Prompt 自动只读展示与逐条反馈、深浅主题和640px窄窗口。使用 `?scenario=correction` 仍可手工复查原纠正卡片。截图在 `docs/review/workspace-router/`；不代表原生应用和真实模型端到端验收。
+
+## 路由会话跳转栏
+
+启动 `pnpm exec vite --host 127.0.0.1 --port 1451 --strictPort`，打开 `/tests/visual/relay-dock.html`。
+此页渲染真实 `RelayDock` 和 `Composer`，使用隔离示例数据和侧栏布局占位，不访问原生运行时或真实会话。
+用独立 Playwright session 执行 `run-code --filename tests/visual/verify-relay-dock.js`，检查深浅主题、1440px 与 980px 窗口、子会话虚线分隔、长标题边界、返回入口与父会话运行状态，以及团队视图和 tab 聚焦模式隐藏后释放空间。截图输出到 `output/playwright/relay-dock-*.png`。
