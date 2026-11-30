@@ -21,6 +21,43 @@ function setup(overrides: Partial<Parameters<typeof WorkspacePicker>[0]> = {}) {
 function option(name: string) { return screen.getByRole('option', { name: new RegExp(name) }) }
 
 describe('new session workspace search', () => {
+  it('keeps every workspace selectable in a large catalog', () => {
+    const catalog = Array.from({ length: 40 }, (_, index) => ({ ...workspaces[0], name: `Workspace ${index + 1}`, root: `/repo/workspace-${index + 1}` }))
+    const { input, props } = setup({ workspaces: catalog })
+    fireEvent.focus(input)
+    expect(screen.getAllByRole('option')).toHaveLength(42)
+    fireEvent.change(input, { target: { value: 'workspace-40' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(props.onChange).toHaveBeenCalledExactlyOnceWith('/repo/workspace-40')
+  })
+
+  it('pages down with the overflow hint and hides it at the end of the list', () => {
+    const { input, props } = setup()
+    fireEvent.focus(input)
+    const list = screen.getByRole('listbox')
+    Object.defineProperties(list, { clientHeight: { value: 100 }, scrollHeight: { value: 300 } })
+    list.scrollBy = vi.fn()
+    fireEvent.scroll(list)
+    fireEvent.click(screen.getByRole('button', { name: '显示更多工作区' }))
+    const movement = vi.mocked(list.scrollBy).mock.calls[0][0] as ScrollToOptions
+    expect(movement.top).toBeGreaterThan(0)
+    expect(movement.top).toBeLessThanOrEqual(list.clientHeight)
+    expect(screen.getByRole('listbox')).toBe(list)
+    expect(props.onChange).not.toHaveBeenCalled()
+    list.scrollTop = 200
+    fireEvent.scroll(list)
+    expect(screen.queryByRole('button', { name: '显示更多工作区' })).toBeNull()
+    list.scrollTop = 0
+    fireEvent.scroll(list)
+    expect(screen.getByRole('button', { name: '显示更多工作区' })).toBeTruthy()
+  })
+
+  it('does not show an overflow hint when all options fit', () => {
+    const { input } = setup()
+    fireEvent.focus(input)
+    expect(screen.queryByRole('button', { name: '显示更多工作区' })).toBeNull()
+  })
+
   it('matches name substrings, paths and Chinese text while retaining unmatched options in gray', () => {
     const { input, props } = setup()
     fireEvent.focus(input)

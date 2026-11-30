@@ -15,6 +15,7 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [activeValue, setActiveValue] = useState<string | null>(null)
+  const [hasMoreBelow, setHasMoreBelow] = useState(false)
   const listId = useId()
   const listRef = useRef<HTMLSpanElement>(null)
   const keyword = query.trim().toLocaleLowerCase()
@@ -40,6 +41,20 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
   useEffect(() => {
     if (open && activeIndex >= 0) listRef.current?.children[activeIndex]?.scrollIntoView?.({ block: 'nearest' })
   }, [open, activeIndex, query])
+
+  function updateScrollHint() {
+    const list = listRef.current
+    setHasMoreBelow(Boolean(list && list.scrollHeight - list.clientHeight - list.scrollTop > 1))
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const list = listRef.current
+    updateScrollHint()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateScrollHint)
+    if (list) observer?.observe(list)
+    return () => observer?.disconnect()
+  }, [open, workspaces.length])
 
   function showOptions() {
     if (disabled || open) return
@@ -105,7 +120,7 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
       <ChevronDown size={14} aria-hidden />
       {open && <span className="workspace-picker-menu">
         {keyword && !options.some((option) => option.path && option.matches) && <span className="workspace-picker-empty" role="status">没有匹配的工作区</span>}
-        <span id={listId} role="listbox" aria-label="工作区" ref={listRef} className="workspace-picker-options">
+        <span id={listId} role="listbox" aria-label="工作区" ref={listRef} className="workspace-picker-options" onScroll={updateScrollHint}>
           {options.map((option, index) => <span
             key={option.value}
             id={`${listId}-${index}`}
@@ -122,6 +137,17 @@ export function WorkspacePicker({ value, workspaces, allowAutomatic, disabled, o
             {option.path && <small>{option.path}</small>}
           </span>)}
         </span>
+        {hasMoreBelow && <button
+          type="button"
+          className="workspace-picker-more"
+          aria-label="显示更多工作区"
+          title="显示更多工作区"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            const list = listRef.current
+            if (list) list.scrollBy({ top: list.clientHeight * 0.8, behavior: 'smooth' })
+          }}
+        >···</button>}
       </span>}
     </span>
   )
