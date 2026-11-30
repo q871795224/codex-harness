@@ -117,6 +117,12 @@ class CLITest(unittest.TestCase):
             (['seatalk', 'bindings'], 'seatalk.bindings', {}),
             (['models', 'list'], 'models.list', {'provider': 'codex'}),
             (['sessions', 'create'], 'sessions.create', {'provider': 'codex'}),
+            (['sessions', 'search', '安全整改', '--provider', 'claude', '--archived', '--cwd', '/work tree', '--limit', '5', '--cursor', 'next'],
+             'sessions.search', {'query': '安全整改', 'provider': 'claude', 'archived': True, 'cwd': '/work tree', 'limit': 5, 'cursor': 'next'}),
+            (['sessions', 'search'], 'sessions.search', {'query': '', 'provider': 'codex', 'archived': False, 'limit': 20}),
+            (['sessions', 'history', 'claude:old'], 'sessions.history', {'id': 'claude:old', 'limit': 20, 'direction': 'asc', 'maxMessageChars': 5000}),
+            (['sessions', 'history', 'codex-id', '--direction', 'desc', '--limit', '2', '--max-message-chars', '10000', '--cursor', 'opaque'],
+             'sessions.history', {'id': 'codex-id', 'limit': 2, 'direction': 'desc', 'maxMessageChars': 10000, 'cursor': 'opaque'}),
         ]
         for args, method, params in cases:
             with self.subTest(args=args):
@@ -129,6 +135,12 @@ class CLITest(unittest.TestCase):
             with self.subTest(action=action), self.assertRaises(SystemExit) as error:
                 self.run_cli('projects', action)
             self.assertEqual(error.exception.code, 2)
+        self.assertEqual(self.calls, [])
+
+    def test_history_and_search_limits_are_rejected_before_http(self):
+        for args in [('sessions', 'history', 'one', '--limit', '0'), ('sessions', 'history', 'one', '--limit', '51'),
+                     ('sessions', 'history', 'one', '--max-message-chars', '10001'), ('sessions', 'search', '--limit', '101')]:
+            self.assertEqual(self.run_cli(*args)[0], 1)
         self.assertEqual(self.calls, [])
 
     def test_ambiguous_bulk_commands_are_rejected_before_http(self):

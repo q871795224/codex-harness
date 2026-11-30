@@ -34,6 +34,8 @@ export const managementMethods = {
   'workspaces.hide': true,
   'workspaces.show': true,
   'sessions.list': false,
+  'sessions.search': false,
+  'sessions.history': false,
   'messages.get': false,
   'sessions.create': true,
   'sessions.select': true,

@@ -109,7 +109,7 @@ def parser():
     inputs.add_argument("--params-file", type=Path)
     for group, actions in {
         "workspaces": ["list", "add", "hide", "show"],
-        "sessions": ["list", "create", "select", "rename", "archive", "restore"],
+        "sessions": ["list", "search", "history", "create", "select", "rename", "archive", "restore"],
         "plugins": ["list", "read", "create", "enable", "disable", "configure", "delete"],
         "skills": ["list", "enable", "disable"], "mcp": ["list", "reload"], "config": ["read", "set"],
     }.items():
@@ -119,6 +119,18 @@ def parser():
             if group == "workspaces" and action != "list": command.add_argument("path")
             if group == "sessions" and action in {"select", "rename", "archive", "restore"}: command.add_argument("id")
             if group == "sessions" and action == "rename": command.add_argument("name")
+            if group == "sessions" and action in {"search", "history"}:
+                command.add_argument("--cursor")
+                command.add_argument("--limit", type=int, default=20)
+                if action == "search":
+                    command.add_argument("query", nargs="?", default="")
+                    command.add_argument("--provider", choices=["codex", "claude"], default="codex")
+                    command.add_argument("--cwd")
+                    command.add_argument("--archived", action="store_true")
+                else:
+                    command.add_argument("id")
+                    command.add_argument("--direction", choices=["asc", "desc"], default="asc")
+                    command.add_argument("--max-message-chars", type=int, default=5000)
             if group == "skills" or (group == "sessions" and action == "create"):
                 if group == "skills" or action == "create": command.add_argument("--cwd", required=group == "skills")
                 command.add_argument("--provider", choices=["codex", "claude"], default="codex")
@@ -236,6 +248,17 @@ def operation(args):
     params = {}
     if group == "workspaces" and action != "list": params["root" if action == "hide" else "path"] = args.path
     if group == "sessions":
+        if action in {"search", "history"}:
+            maximum = 100 if action == "search" else 50
+            if not 1 <= args.limit <= maximum: raise ClientError(f"limit 须为 1–{maximum} 的整数")
+            params["limit"] = args.limit
+            if args.cursor: params["cursor"] = args.cursor
+            if action == "search":
+                params.update(query=args.query, provider=args.provider, archived=args.archived)
+                if args.cwd: params["cwd"] = args.cwd
+            else:
+                if not 2 <= args.max_message_chars <= 10000: raise ClientError("max-message-chars 须为 2–10000 的整数")
+                params.update(id=args.id, direction=args.direction, maxMessageChars=args.max_message_chars)
         if action in {"select", "rename", "archive", "restore"}: params["id"] = args.id
         if action == "rename": params["name"] = args.name
         if action == "create":
