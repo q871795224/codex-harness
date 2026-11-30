@@ -1016,7 +1016,7 @@ function FileChangeItem({ item, cwd }: { item: ThreadItemEntry['item']; cwd: str
           {changes.length ? changes.map((change, index) => {
             const path = String(change.path ?? '')
             return path ? (
-              <button key={`${path}:${index}`} type="button" onClick={() => void runtime.openWorkspacePath('goland', cwd, path).catch(() => undefined)} title="在 GoLand 中打开">
+              <button key={`${path}:${index}`} type="button" onClick={() => void runtime.openWorkspacePath('goland', cwd, path).catch(() => undefined)} title="打开文件">
                 <code>{path}</code>
               </button>
             ) : <code key={`unknown:${index}`}>未知文件</code>
