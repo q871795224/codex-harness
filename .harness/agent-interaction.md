@@ -177,7 +177,7 @@
 
 路由会话是用户主动新建的一类 Codex 会话：用户只跟它说话，它把事情拆给若干子会话去做，并整理子会话结果。参考 DeepSeek Super-agent 的 Router / Worker 分层，Router 只路由、不干活、不轮询。
 
-- 入口：侧栏「新会话」旁的路由会话按钮。会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
+- 入口：侧栏「新会话」旁的路由会话按钮，或 `harnessctl sessions create --relay`。二者使用同一创建流程，会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
 - 能力只在创建时注入：原生层在 `thread/start` 识别该目录，注册 `harness_session_spawn / send / read / list` 四个 dynamicTools，并写入固定 `developerInstructions`。`developerInstructions` 只在一次加载内有效，路由会话每次 `thread/resume` 由原生层补传。子会话和普通会话不注册这组工具，因此不会再开孙会话。
 - 子会话是普通会话，只记录父子关系（`relayParent:` / `relayChildren:`），沿用父会话保存的审批与沙箱设置；派发正文由核心加上来源说明和汇报格式提示。
 - 回调：只有路由会话经 spawn/send 发出的那一轮会回调。核心登记内部异步等待 `Target::Session`，子会话 `turn/completed` 后立即检查，父会话忙时排队、不插话，多个子会话同时完成合并为一轮。IPC/CLI 不能创建该类型。用户直接在子会话里的对话不回调，路由会话用 read 查看。

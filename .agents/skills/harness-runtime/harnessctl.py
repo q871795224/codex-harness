@@ -134,6 +134,8 @@ def parser():
             if group == "skills" or (group == "sessions" and action == "create"):
                 if group == "skills" or action == "create": command.add_argument("--cwd", required=group == "skills")
                 command.add_argument("--provider", choices=["codex", "claude"], default="codex")
+            if group == "sessions" and action == "create":
+                command.add_argument("--relay", action="store_true", help="创建空的 Codex 路由会话，使用 Harness 专用目录")
             if group == "skills" and action != "list": command.add_argument("path")
             if group == "plugins":
                 if action in {"read", "enable", "disable", "configure", "delete"}: command.add_argument("instance_id")
@@ -262,6 +264,10 @@ def operation(args):
         if action in {"select", "rename", "archive", "restore"}: params["id"] = args.id
         if action == "rename": params["name"] = args.name
         if action == "create":
+            if args.relay:
+                if args.cwd is not None or args.provider != "codex":
+                    raise ClientError("--relay 使用固定目录，仅支持 Codex，请移除 --cwd 或 --provider claude")
+                return "sessions.createRelay", {}
             params["provider"] = args.provider
             if args.cwd: params["cwd"] = args.cwd
     if group == "skills":

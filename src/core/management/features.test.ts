@@ -142,6 +142,26 @@ it('creates an automatic Codex blank session through the core without invoking a
   expect(await call('sessions.create')).toEqual({ id: 'new-thread', cwd: '/general', provider: 'codex', automaticWorkspace: true })
   expect(context.harness.createThread).toHaveBeenCalledExactlyOnceWith('codex')
 })
+it('creates an empty Codex relay through the sidebar flow and confirms the relay marker', async () => {
+  const { context, call } = fixture()
+  context.harness.createThread = vi.fn()
+  context.harness.createRelayThread = vi.fn(async () => {
+    context.harness.threads = [{ id: 'relay-thread', cwd: '/harness/workspaces/relay', harnessRelay: true }] as never
+    return 'relay-thread'
+  })
+  expect(await call('sessions.createRelay')).toEqual({
+    id: 'relay-thread', cwd: '/harness/workspaces/relay', provider: 'codex', relay: true,
+  })
+  expect(context.harness.createRelayThread).toHaveBeenCalledExactlyOnceWith()
+  expect(context.harness.createThread).not.toHaveBeenCalled()
+})
+it('rejects overrides for the dedicated relay session before creating anything', async () => {
+  const { context, call } = fixture()
+  context.harness.createRelayThread = vi.fn()
+  await expect(call('sessions.createRelay', { cwd: '/a' })).rejects.toThrow('cwd')
+  await expect(call('sessions.createRelay', { provider: 'claude' })).rejects.toThrow('provider')
+  expect(context.harness.createRelayThread).not.toHaveBeenCalled()
+})
 it('confirms a general workspace correction against the project parent directory', async () => {
   const { context, call } = fixture()
   context.harness.threads = [{ id: 'thread', cwd: '/old' }] as never
