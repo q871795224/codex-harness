@@ -117,6 +117,8 @@ class CLITest(unittest.TestCase):
             (['seatalk', 'bindings'], 'seatalk.bindings', {}),
             (['models', 'list'], 'models.list', {'provider': 'codex'}),
             (['sessions', 'create'], 'sessions.create', {'provider': 'codex'}),
+            (['sessions', 'create', '--relay'], 'sessions.createRelay', {}),
+            (['sessions', 'create', '--relay', '--provider', 'codex'], 'sessions.createRelay', {}),
             (['sessions', 'search', '安全整改', '--provider', 'claude', '--archived', '--cwd', '/work tree', '--limit', '5', '--cursor', 'next'],
              'sessions.search', {'query': '安全整改', 'provider': 'claude', 'archived': True, 'cwd': '/work tree', 'limit': 5, 'cursor': 'next'}),
             (['sessions', 'search'], 'sessions.search', {'query': '', 'provider': 'codex', 'archived': False, 'limit': 20}),
@@ -129,6 +131,14 @@ class CLITest(unittest.TestCase):
                 self.assertEqual(self.run_cli(*args)[0], 0)
                 self.assertEqual(self.calls[-1]['method'], method)
                 self.assertEqual(self.calls[-1]['params'], params)
+
+    def test_relay_session_rejects_cwd_and_claude_before_http(self):
+        for option, value in [('--cwd', '/a'), ('--provider', 'claude')]:
+            with self.subTest(option=option):
+                code, _, err = self.run_cli('sessions', 'create', '--relay', option, value)
+                self.assertEqual(code, 1)
+                self.assertIn('--relay', err)
+        self.assertEqual(self.calls, [])
 
     def test_project_onboarding_commands_are_not_available(self):
         for action in ('request-create', 'request-join', 'request-status'):

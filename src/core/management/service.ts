@@ -282,6 +282,16 @@ export function createManagementHandler(get: () => ManagementContext) {
         return waitFor(() => get().harness.threads.find((thread) => thread.id === id)
           ? { id, cwd: mappings[cwd]!.checkoutRoot, provider: provider(p) } : undefined)
       }
+      case 'sessions.createRelay': {
+        keys(p, [])
+        const id = await h.createRelayThread()
+        if (!id) throw new Error('路由会话创建失败，请查看 Harness 通知详情')
+        return waitFor(() => {
+          const thread = get().harness.threads.find((item) => item.id === id)
+          if (thread?.harnessRelay !== true) return undefined
+          return { id, cwd: thread.cwd, provider: 'codex', relay: true }
+        })
+      }
       case 'sessions.select': {
         const id = text(p, 'id')
         await h.openThread(id)

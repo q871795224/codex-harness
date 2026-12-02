@@ -57,6 +57,8 @@ Codex默认设置仍用`config read`、`config set model MODEL`、`config set mo
 
 `workspaces list/add/hide/show`读取合并目录并沿原有流程登记/隐藏；隐藏不删除目录或会话。`sessions list`只覆盖已加载视图，不读取消息正文。`sessions create --provider codex`建立自动选择工作区的空会话；显式传`--cwd PATH`绑定checkout。创建本身不发模型轮次。select/rename/archive/restore沿用原有命令与运行状态检查。
 
+`sessions create --relay`创建并选中空的 Codex 路由会话。运行实例须在 `capabilities` 中列出 `sessions.createRelay`。会话使用 Harness 专用目录并注册派发子会话的工具，因此不能同时指定 `--cwd` 或 `--provider claude`。回包包含会话 ID 和 `relay: true`。用户可在输入区发送首条消息。
+
 查未加载会话用 `sessions search '标题关键词' --provider codex|claude`，归档另加 `--archived`，可按 `--cwd PATH` 过滤；按返回 ID 用 `sessions history ID` 分页读正文，无需用户复制消息引用。已有引用时用 `messages get REF` 精确回查。参数、分页、截断和覆盖范围见[会话历史与消息定位](messages.md)，均不切换会话或触发模型。
 
 `async-waits list/get/create/check/pause/resume/cancel/acknowledge`完整流程见[异步等待](async-waits.md)。具体业务就绪条件与continuation由Agent写清楚；注册后移交Harness，等待结果时不持续空转轮次。

@@ -40,6 +40,7 @@ Agent 使用原生 Skill 返回路径旁的 CLI：`python3 /absolute/path/harnes
 | `sessions.history` | `{id,cursor?,limit?,direction?,maxMessageChars?}` | 按 ID 自动区分 Codex / Claude，分页返回已持久化的用户文字和 Agent 回答及原生消息引用；支持归档、未加载会话，不选择或续跑；limit 1–50、默认20，direction asc（默认）/desc，单条文字默认5000、可设2–10000字符，截断显式标记 |
 | `messages.get` | `{reference}` | 按 `harness-message://codex/THREAD/TURN/ITEM` 或 `harness-message://claude/THREAD/USER_UUID/MESSAGE_UUID` 只读回查消息；支持未加载历史，Claude 另返回原生 `nativeMessage`；不切换或续跑会话 |
 | `sessions.create` | `{provider?,cwd?}` | 创建空会话；Codex省略cwd时沿用自动Router，显式cwd优先；不发送模型轮次 |
+| `sessions.createRelay` | `{}` | 复用侧栏流程创建并选中空的 Codex 路由会话，返回 `{id,cwd,provider,relay:true}`；首条消息由用户发送 |
 | `sessions.select` | `{id}` | 使用已有 openThread 流程打开会话 |
 | `sessions.rename` | `{id,name}` | 重命名当前视图已加载的会话 |
 | `sessions.archive` | `{id}` | 归档当前活动视图的闲置会话；未发送草稿和空白会话沿原有规则处理 |

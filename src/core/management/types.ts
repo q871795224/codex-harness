@@ -38,6 +38,7 @@ export const managementMethods = {
   'sessions.history': false,
   'messages.get': false,
   'sessions.create': true,
+  'sessions.createRelay': true,
   'sessions.select': true,
   'sessions.rename': true,
   'sessions.archive': true,
