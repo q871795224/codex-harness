@@ -202,6 +202,57 @@ export function query({prompt, options}) {
   assert.ok(events.every(event => JSON.stringify(event.params.content) === JSON.stringify([{type:'text',text:'original request'}])))
 })
 
+test('Claude relays expose only the configured routing tools and use the current turn for callbacks', async t => {
+  const sdkUrl = new URL('../../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs', import.meta.url).href
+  const daemon = await fixture(t, `
+export { createSdkMcpServer } from ${JSON.stringify(sdkUrl)}
+export function query({prompt, options}) {
+  return { async *[Symbol.asyncIterator]() {
+    const responses = new Map()
+    const transport = { start:async()=>{}, close:async()=>{}, send:async msg => { responses.set(msg.id, msg) } }
+    await options.mcpServers.harness.instance.connect(transport)
+    let id = 0
+    for await (const message of prompt) {
+      const current = ++id
+      transport.onmessage({jsonrpc:'2.0',id:current,method:'tools/call',
+        params:{name:'harness_session_spawn',arguments:{task:message.message.content}}})
+      while (!responses.has(current)) await new Promise(resolve => setTimeout(resolve, 1))
+      yield {type:'result',subtype:'success',session_id:'native-relay',user_message_uuid:message.uuid,
+        result:JSON.stringify({toolResult:responses.get(current).result, tools:options.tools,
+          allowed:options.allowedTools, instructions:options.systemPrompt, resume:options.resume ?? null})}
+      yield {type:'system',subtype:'session_state_changed',state:'idle'}
+    }
+  } }
+}`)
+  assert.equal((await daemon.request('initialize')).relaySessions, true)
+  const projectTools = [{name:'harness_session_spawn',description:'Delegate',inputSchema:{type:'object',
+    properties:{task:{type:'string'}},required:['task'],additionalProperties:false}}]
+  for (const [turnId, text, extra] of [
+    ['turn-1', 'Original user request', {}],
+    ['turn-2', 'Harness 路由回调：子会话已完成', {providerSessionId:'native-relay',effort:'high'}],
+  ]) {
+    await daemon.request('turn/start', {sessionId:'claude:relay',turnId,cwd:daemon.home,
+      input:[{type:'text',text}],projectTools,relayInstructions:'Use harness_session_spawn.',...extra})
+    const rpc = await waitFor(() => daemon.messages.find(event => event.method === 'relay/toolCall' && event.params.turnId === turnId))
+    assert.deepEqual(rpc.params, {threadId:'claude:relay',turnId,callId:rpc.id,tool:'harness_session_spawn',arguments:{task:text}})
+    if (turnId === 'turn-1') {
+      assert.deepEqual(await daemon.request('turn/start', {sessionId:'claude:relay',turnId:'busy-callback',cwd:daemon.home,
+        input:[{type:'text',text:'defer'}],projectTools,relayInstructions:'Use harness_session_spawn.',relayContinuation:true}),
+      {accepted:false,reason:'busy'})
+      assert.ok(!daemon.messages.some(event => event.params?.turnId === 'busy-callback'))
+    }
+    daemon.reply(rpc.id, {success:true,contentItems:[{type:'inputText',text:'Codex child dispatched'}]})
+    const event = await waitFor(() => daemon.messages.find(event => event.method === 'turn/completed' && event.params.turnId === turnId))
+    const result = JSON.parse(event.params.result)
+    assert.deepEqual(result.tools, [])
+    assert.deepEqual(result.allowed, ['mcp__harness__harness_session_spawn'])
+    assert.equal(result.instructions, 'Use mcp__harness__harness_session_spawn.')
+    assert.equal(result.resume, extra.providerSessionId ?? null)
+    assert.equal(result.toolResult.content[0].text, 'Codex child dispatched')
+  }
+  assert.ok(!daemon.messages.some(event => event.method === 'project/toolCall'))
+})
+
 test('project callbacks stay on the initiating connection and disconnected writes are not replayed', async t => {
   const daemon = await fixture(t, `
 export function createSdkMcpServer(config) { return config }

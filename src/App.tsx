@@ -883,7 +883,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         onSelectWorkspace={harness.setSelectedWorkspaceRoot}
         onArchiveOldThreads={() => void harness.archiveOldThreads()}
         onNewThread={(provider) => { setNotificationsOpen(false); void harness.createThread(provider) }}
-        onNewRelayThread={() => { setNotificationsOpen(false); void harness.createRelayThread() }}
+        onNewRelayThread={(provider) => { setNotificationsOpen(false); void harness.createRelayThread(provider) }}
         newThreadProvider={harness.newThreadProvider}
         onToggleNewThreadProvider={harness.toggleNewThreadProvider}
         claudeStatus={harness.claudeStatus}

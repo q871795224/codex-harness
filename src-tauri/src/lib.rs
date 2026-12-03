@@ -219,6 +219,14 @@ async fn claude_runtime_request(
     method: String,
     params: Value,
 ) -> Result<Value, String> {
+    if method == "turn/start" {
+        if let Some(id) = params["sessionId"].as_str() {
+            if relay_sessions::is_relay(&state.store, id)? {
+                let _gate = state.async_waits.gate.lock().await;
+                return state.claude_runtime.request(&method, params).await;
+            }
+        }
+    }
     state.claude_runtime.request(&method, params).await
 }
 
@@ -233,20 +241,34 @@ fn list_claude_sessions(
 #[tauri::command]
 fn upsert_claude_session(
     state: State<'_, AppState>,
-    input: ClaudeSessionInput,
+    mut input: ClaudeSessionInput,
 ) -> Result<ClaudeSession, String> {
+    if input.relay {
+        if !input.id.strip_prefix("claude:").is_some_and(|id| !id.is_empty())
+            || input.provider_session_id.is_some()
+        {
+            return Err("创建 Claude 路由会话需要新的会话 ID".into());
+        }
+        input.cwd = relay_sessions::directory_at(&store::harness_data_dir()?)?;
+    }
     state.store.upsert_claude_session(&input)
 }
 
 #[tauri::command]
-fn set_claude_session_archived(
+async fn set_claude_session_archived(
     state: State<'_, AppState>,
     session_id: String,
     archived: bool,
 ) -> Result<(), String> {
-    state
-        .store
-        .set_claude_session_archived(&session_id, archived)
+    if relay_sessions::is_relay(&state.store, &session_id)? {
+        let _gate = state.async_waits.gate.lock().await;
+        state.store.set_claude_session_archived(&session_id, archived)?;
+        if archived {
+            state.async_waits.pause_thread(&session_id, false)?;
+        }
+        return Ok(());
+    }
+    state.store.set_claude_session_archived(&session_id, archived)
 }
 
 #[tauri::command]
@@ -1645,9 +1667,8 @@ pub fn run() {
             })?;
             let async_waits = async_waits::AsyncWaits::new(
                 store::harness_data_dir()?.join("async-waits"), store.clone(),
-                manager.clone(), app.handle().clone(),
+                manager.clone(), claude_runtime.clone(), app.handle().clone(),
             )?;
-            async_waits.spawn();
             let relay_dir = relay_sessions::directory_at(&store::harness_data_dir()?)
                 .ok()
                 .map(std::path::PathBuf::from);
@@ -1656,7 +1677,7 @@ pub fn run() {
             )));
             app.manage(AppState {
                 app_server: manager,
-                async_waits,
+                async_waits: async_waits.clone(),
                 claude_runtime,
                 superbot: superbot::SuperbotClient::new()?,
                 diagnostics: diagnostics.clone(),
@@ -1681,6 +1702,7 @@ pub fn run() {
                 usage_refresh: tokio::sync::Mutex::new(()),
                 workspace_cache: Arc::new(Mutex::new(HashMap::new())),
             });
+            async_waits.spawn();
             Ok(())
         })
         .on_window_event(desktop_pet::handle_window_event);

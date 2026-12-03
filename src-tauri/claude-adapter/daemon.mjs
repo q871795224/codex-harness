@@ -79,7 +79,7 @@ const QUERY_IDLE_MS = 5 * 60_000
 const LEGACY_RESULT_GRACE_MS = 1_000
 const INTERRUPT_GRACE_MS = 1_000
 const pendingApprovals = new Map()
-const pendingProjectCalls = new Map()
+const pendingHarnessCalls = new Map()
 const sessionStates = new Map()
 const modelCache = new Map()
 const clients = new Set()
@@ -580,39 +580,40 @@ async function consumeSessionQuery(runtime) {
 
 // This is a host RPC, not model-visible input. Only the client that started the
 // turn receives it. Never broadcast/replay a write to another Harness instance.
-function projectToolCall(runtime, tool, args) {
+function harnessToolCall(runtime, tool, args) {
   const active = activeTurns.get(runtime.sessionId)
   const client = runtime.projectClient
+  const relay = runtime.relay
   if (!active || active.runtime !== runtime || runtime.closing || active.interrupted || !client || client.destroyed) {
-    return Promise.reject(new Error('项目工具的来源会话未在运行或 Harness 已断开，请重新读取项目文档后继续。'))
+    return Promise.reject(new Error(relay ? '路由工具的来源会话未在运行或 Harness 已断开。' : '项目工具的来源会话未在运行或 Harness 已断开，请重新读取项目文档后继续。'))
   }
-  const id = `project:${randomUUID()}`
+  const id = `${relay ? 'relay' : 'project'}:${randomUUID()}`
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
-      pendingProjectCalls.delete(id)
-      reject(new Error('项目工具回包超时，结果未知；请先读取项目文档核对，不要重复写入。'))
+      pendingHarnessCalls.delete(id)
+      reject(new Error(relay ? '路由工具回包超时，结果未知；请用列表工具核对。' : '项目工具回包超时，结果未知；请先读取项目文档核对，不要重复写入。'))
     }, 20_000)
     const finish = (error, value) => {
       clearTimeout(timer)
-      pendingProjectCalls.delete(id)
+      pendingHarnessCalls.delete(id)
       if (error) reject(error)
       else resolve(value)
     }
-    pendingProjectCalls.set(id, { client, sessionId: runtime.sessionId, finish })
-    send(client, { id, method: 'project/toolCall', params: {
+    pendingHarnessCalls.set(id, { client, sessionId: runtime.sessionId, relay, finish })
+    send(client, { id, method: relay ? 'relay/toolCall' : 'project/toolCall', params: {
       threadId: runtime.sessionId, turnId: active.turnId, callId: id, tool, arguments: args,
     } })
   })
 }
 
-function projectServer(runtime, definitions) {
+function harnessServer(runtime, definitions) {
   return createSdkMcpServer({ name: 'harness', alwaysLoad: true,
     tools: definitions.map(definition => {
       const schema = z.fromJSONSchema(definition.inputSchema)
       return { name: definition.name, description: definition.description, inputSchema: schema,
         handler: async args => {
           try {
-            const result = await projectToolCall(runtime, definition.name, schema.parse(args))
+            const result = await harnessToolCall(runtime, definition.name, schema.parse(args))
             return { isError: !result.success, content: result.contentItems.map(item => ({ type: 'text', text: item.text })) }
           } catch (error) {
             return { isError: true, content: [{ type: 'text', text: errorMessage(error) }] }
@@ -635,7 +636,7 @@ async function startTurn(params, client) {
     const permissionMode = params.permissionMode ?? 'default'
     const settings = { cwd: params.cwd, model: params.model ?? null, effort: params.effort ?? null,
       permissionMode, maxTurns: params.maxTurns ?? DEFAULT_MAX_TURNS,
-      projectTools: params.projectTools ?? [] }
+      projectTools: params.projectTools ?? [], relayInstructions: params.relayInstructions ?? null }
     const key = createHash('sha256').update(JSON.stringify([settings,
       Object.keys(env).sort().map(key => [key, env[key]])])).digest('hex')
     let runtime = sessionQueries.get(sessionId)
@@ -654,16 +655,20 @@ async function startTurn(params, client) {
     if (!runtime) {
       const abortController = new AbortController()
       runtime = { sessionId, key, input: inputQueue(), abortController,
-        backgroundTasks: new Map(), costBase: state.totalCostUsd, closing: false, projectClient: client }
+        relay: Boolean(settings.relayInstructions), backgroundTasks: new Map(), costBase: state.totalCostUsd, closing: false, projectClient: client }
       runtime.query = query({ prompt: runtime.input, options: {
         cwd: params.cwd,
         ...(state.providerSessionId ? { resume: state.providerSessionId } : {}),
         ...(params.model ? { model: params.model } : {}),
         ...(params.effort ? { effort: params.effort } : {}),
         ...(claudePath ? { pathToClaudeCodeExecutable: claudePath } : {}),
-        settingSources: ['user', 'project', 'local'], permissionMode,
+        settingSources: runtime.relay ? [] : ['user', 'project', 'local'], permissionMode,
+        ...(runtime.relay ? {
+          tools: [],
+          systemPrompt: settings.relayInstructions.replaceAll('harness_session_', 'mcp__harness__harness_session_'),
+        } : {}),
         ...(settings.projectTools.length ? {
-          mcpServers: { harness: projectServer(runtime, settings.projectTools) },
+          mcpServers: { harness: harnessServer(runtime, settings.projectTools) },
           allowedTools: settings.projectTools.map(tool => `mcp__harness__${tool.name}`),
         } : {}),
         ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true }
@@ -847,7 +852,7 @@ async function handle(client, request) {
   const { id, method, params = {} } = request
   if (method === 'initialize') {
     const lastEventSeq = Number.isSafeInteger(params.lastEventSeq) ? params.lastEventSeq : 0
-    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', runtimeId, ...runtimeSnapshot() })
+    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', relaySessions: true, runtimeId, ...runtimeSnapshot() })
     for (const event of replayEvents) {
       if (event.seq > lastEventSeq) send(client, { ...event, replayed: true })
     }
@@ -884,7 +889,13 @@ async function handle(client, request) {
     return
   }
   if (method === 'turn/start') {
-    if (activeTurns.has(params.sessionId)) throw new Error('该 Claude 会话已有运行中的 turn')
+    if (activeTurns.has(params.sessionId)) {
+      if (params.relayContinuation === true && params.relayInstructions) {
+        respond(client, id, { accepted: false, reason: 'busy' })
+        return
+      }
+      throw new Error('该 Claude 会话已有运行中的 turn')
+    }
     await startTurn(params, client)
     respond(client, id, { accepted: true })
     return
@@ -1011,8 +1022,10 @@ const server = net.createServer((client) => {
   clients.add(client)
   client.on('close', () => {
     clients.delete(client)
-    for (const pending of pendingProjectCalls.values()) {
-      if (pending.client === client) pending.finish(new Error('Harness 已断开，项目写入结果未知；重新连接后请先读取文档核对。'))
+    for (const pending of pendingHarnessCalls.values()) {
+      if (pending.client === client) pending.finish(new Error(pending.relay
+        ? 'Harness 已断开，路由工具调用结果未知；重新连接后请用列表工具核对。'
+        : 'Harness 已断开，项目写入结果未知；重新连接后请先读取文档核对。'))
     }
   })
   const lines = createInterface({ input: client, crlfDelay: Infinity })
@@ -1026,7 +1039,7 @@ const server = net.createServer((client) => {
       return
     }
     if (typeof request.id === 'string' && !request.method) {
-      const pending = pendingProjectCalls.get(request.id)
+      const pending = pendingHarnessCalls.get(request.id)
       if (pending?.client === client) pending.finish(request.error ? new Error(errorMessage(request.error.message)) : null, request.result)
       return
     }

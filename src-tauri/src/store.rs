@@ -10,7 +10,7 @@ pub use memory::{MemoryCatalog, MemoryDomainSettings, MemorySaveInput, SavedMemo
 pub mod project_bindings;
 pub mod onboarding_requests;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -58,6 +58,8 @@ pub struct ComposerDraftRecord {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeSessionInput {
+    #[serde(default)]
+    pub relay: bool,
     pub id: String,
     pub provider_session_id: Option<String>,
     pub cwd: String,
@@ -67,6 +69,7 @@ pub struct ClaudeSessionInput {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeSession {
+    pub harness_relay: bool,
     pub id: String,
     pub provider_session_id: Option<String>,
     pub cwd: String,
@@ -360,6 +363,22 @@ impl HarnessStore {
             .map_err(|error| format!("无法读取会话显示状态: {error}"))
     }
 
+    pub fn claude_session(&self, id: &str) -> Result<Option<ClaudeSession>, String> {
+        let connection = self.connection.lock().map_err(|_| "本地状态库锁不可用")?;
+        read_claude_session(&connection, id)
+    }
+
+    pub fn save_claude_relay_provider_id(&self, id: &str, provider_id: &str) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|_| "本地状态库锁不可用")?;
+        connection.execute(
+            "UPDATE claude_sessions SET provider_session_id = ?2, updated_at = ?3 WHERE session_id = ?1
+             AND (provider_session_id IS NULL OR provider_session_id <> ?2)
+             AND EXISTS (SELECT 1 FROM app_state WHERE state_key = 'relaySession:' || ?1 AND state_value = '1')",
+            params![id, provider_id, now_ms()],
+        ).map_err(|error| format!("无法保存 Claude 路由会话 ID: {error}"))?;
+        Ok(())
+    }
+
     pub fn list_claude_sessions(&self, archived: bool) -> Result<Vec<ClaudeSession>, String> {
         let connection = self
             .connection
@@ -367,7 +386,7 @@ impl HarnessStore {
             .map_err(|_| "本地状态库锁不可用".to_string())?;
         let mut statement = connection
             .prepare(
-                "SELECT session_id, provider_session_id, cwd, title, archived, created_at, updated_at FROM claude_sessions WHERE archived = ?1 ORDER BY updated_at DESC",
+                &format!("{CLAUDE_SESSION_SELECT} WHERE archived = ?1 ORDER BY updated_at DESC"),
             )
             .map_err(|error| format!("无法读取 Claude 会话索引: {error}"))?;
         let rows = statement
@@ -385,11 +404,24 @@ impl HarnessStore {
             return Err("Claude session id 和 cwd 不能为空".to_string());
         }
         let now = now_ms();
-        let connection = self
+        let mut connection = self
             .connection
             .lock()
             .map_err(|_| "本地状态库锁不可用".to_string())?;
-        connection
+        let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| format!("无法保存 Claude 会话索引: {error}"))?;
+        let existing = read_claude_session(&transaction, &input.id)?;
+        let existing_relay = existing.as_ref().filter(|session| session.harness_relay);
+        if input.relay {
+            if existing.is_some() {
+                return Err("只能在新建 Claude 会话时指定路由模式".into());
+            }
+            transaction.execute(
+                "INSERT INTO app_state (state_key, state_value, updated_at) VALUES (?1, '1', ?2)",
+                params![crate::relay_sessions::relay_key(&input.id), now],
+            ).map_err(|error| format!("无法保存 Claude 路由会话标记: {error}"))?;
+        }
+        transaction
             .execute(
                 r#"
                 INSERT INTO claude_sessions (
@@ -399,25 +431,23 @@ impl HarnessStore {
                   provider_session_id = COALESCE(excluded.provider_session_id, claude_sessions.provider_session_id),
                   cwd = excluded.cwd,
                   title = excluded.title,
-                  archived = 0,
+                  archived = ?6,
                   updated_at = excluded.updated_at
                 "#,
                 params![
                     input.id,
-                    input.provider_session_id,
-                    input.cwd,
+                    if existing_relay.is_some() { None } else { input.provider_session_id.as_deref() },
+                    existing_relay.map_or(input.cwd.as_str(), |session| &session.cwd),
                     input.title.trim(),
                     now,
+                    existing_relay.is_some_and(|session| session.archived),
                 ],
             )
             .map_err(|error| format!("无法保存 Claude 会话索引: {error}"))?;
-        connection
-            .query_row(
-                "SELECT session_id, provider_session_id, cwd, title, archived, created_at, updated_at FROM claude_sessions WHERE session_id = ?1",
-                [&input.id],
-                claude_session_from_row,
-            )
-            .map_err(|error| format!("无法读取已保存的 Claude 会话索引: {error}"))
+        let session = read_claude_session(&transaction, &input.id)?
+            .ok_or("无法读取已保存的 Claude 会话索引")?;
+        transaction.commit().map_err(|e| e.to_string())?;
+        Ok(session)
     }
 
     pub fn set_claude_session_archived(&self, id: &str, archived: bool) -> Result<(), String> {
@@ -991,6 +1021,16 @@ fn plugin_run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PluginRun> {
     })
 }
 
+const CLAUDE_SESSION_SELECT: &str = "SELECT session_id, provider_session_id, cwd, title, archived, created_at, updated_at,
+    EXISTS (SELECT 1 FROM app_state WHERE state_key = 'relaySession:' || session_id AND state_value = '1')
+    FROM claude_sessions";
+
+fn read_claude_session(connection: &Connection, id: &str) -> Result<Option<ClaudeSession>, String> {
+    connection.query_row(
+        &format!("{CLAUDE_SESSION_SELECT} WHERE session_id = ?1"), [id], claude_session_from_row,
+    ).optional().map_err(|error| format!("无法读取 Claude 会话索引: {error}"))
+}
+
 fn claude_session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ClaudeSession> {
     Ok(ClaudeSession {
         id: row.get(0)?,
@@ -1000,6 +1040,7 @@ fn claude_session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ClaudeSe
         archived: row.get(4)?,
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
+        harness_relay: row.get(7)?,
     })
 }
 
@@ -1085,6 +1126,7 @@ mod tests {
         let store = HarnessStore::open_at(directory.0.clone()).expect("opens isolated store");
         let session = store
             .upsert_claude_session(&ClaudeSessionInput {
+                relay: false,
                 id: "claude-local-1".to_string(),
                 provider_session_id: None,
                 cwd: "/workspace/project".to_string(),
@@ -1095,6 +1137,7 @@ mod tests {
 
         let updated = store
             .upsert_claude_session(&ClaudeSessionInput {
+                relay: false,
                 id: session.id.clone(),
                 provider_session_id: Some("provider-1".to_string()),
                 cwd: session.cwd.clone(),
@@ -1109,6 +1152,46 @@ mod tests {
             .expect("archives Claude session");
         assert!(store.list_claude_sessions(false).unwrap().is_empty());
         assert_eq!(store.list_claude_sessions(true).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn claude_relay_identity_and_resume_id_survive_rename_and_archive() {
+        let directory = TestDir::new();
+        let id = "claude:relay";
+        let mut input = ClaudeSessionInput {
+            id: id.into(),
+            provider_session_id: None,
+            cwd: "/workspaces/relay".into(),
+            title: "Claude 会话".into(),
+            relay: true,
+        };
+        {
+            let store = HarnessStore::open_at(directory.0.clone()).unwrap();
+            let session = store.upsert_claude_session(&input).unwrap();
+            assert!(session.harness_relay);
+            assert!(crate::relay_sessions::is_relay(&store, id).unwrap());
+            store.save_claude_relay_provider_id(id, "native-session").unwrap();
+            store.set_claude_session_archived(id, true).unwrap();
+        }
+
+        let store = HarnessStore::open_at(directory.0.clone()).unwrap();
+        input.relay = false;
+        input.title = "协调任务".into();
+        input.cwd = "/other".into();
+        input.provider_session_id = Some("different-session".into());
+        store.upsert_claude_session(&input).unwrap();
+        assert!(store.list_claude_sessions(false).unwrap().is_empty());
+        let archived = store.list_claude_sessions(true).unwrap();
+        assert_eq!(archived[0].title, "协调任务");
+        assert_eq!(archived[0].cwd, "/workspaces/relay");
+        assert_eq!(archived[0].provider_session_id.as_deref(), Some("native-session"));
+        assert!(archived[0].harness_relay);
+
+        input.id = "claude:ordinary".into();
+        input.cwd = "/workspaces/relay".into();
+        assert!(!store.upsert_claude_session(&input).unwrap().harness_relay);
+        input.relay = true;
+        assert!(store.upsert_claude_session(&input).is_err());
     }
 
     #[test]

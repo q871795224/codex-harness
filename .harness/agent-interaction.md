@@ -175,11 +175,11 @@
 
 ## 十、路由会话（relay）
 
-路由会话是用户主动新建的一类 Codex 会话：用户只跟它说话，它把事情拆给若干子会话去做，并整理子会话结果。参考 DeepSeek Super-agent 的 Router / Worker 分层，Router 只路由、不干活、不轮询。
+路由会话是用户主动新建的一类 Codex 或 Claude 会话：用户只跟它说话，它把事情拆给若干子会话去做，并整理子会话结果。参考 DeepSeek Super-agent 的 Router / Worker 分层，Router 只路由、不干活、不轮询。
 
-- 入口：侧栏「新会话」旁的路由会话按钮，或 `harnessctl sessions create --relay`。二者使用同一创建流程，会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
-- 能力只在创建时注入：原生层在 `thread/start` 识别该目录，注册 `harness_session_spawn / send / read / list` 四个 dynamicTools，并写入固定 `developerInstructions`。`developerInstructions` 只在一次加载内有效，路由会话每次 `thread/resume` 由原生层补传。子会话和普通会话不注册这组工具，因此不会再开孙会话。
-- 子会话是普通会话，只记录父子关系（`relayParent:` / `relayChildren:`），沿用父会话保存的审批与沙箱设置；派发正文由核心加上来源说明和汇报格式提示。
+- 入口：侧栏中间的路由会话按钮跟随右侧所选 Provider。选中 Superbot 时提示暂不支持。`harnessctl sessions create --relay` 创建 Codex 路由会话。会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
+- Codex 路由能力：原生层在 `thread/start` 识别该目录，注册 `harness_session_spawn / send / read / list` 四个 dynamicTools，并写入固定 `developerInstructions`。`developerInstructions` 只在一次加载内有效，路由会话每次 `thread/resume` 由原生层补传。Claude 路由会话由原生层按持久化会话标记配置同一组 SDK MCP 工具和固定系统指令。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话均没有这组工具。
+- 子会话是普通 Codex 会话，记录父子关系（`relayParent:` / `relayChildren:`）。Codex 父会话沿用已保存的审批和沙箱设置，Claude 父会话按其权限模式设置子会话的 Codex 审批和沙箱。派发正文由核心加上来源说明和汇报格式提示。
 - 回调：只有路由会话经 spawn/send 发出的那一轮会回调。核心登记内部异步等待 `Target::Session`，子会话 `turn/completed` 后立即检查，父会话忙时排队、不插话，多个子会话同时完成合并为一轮。IPC/CLI 不能创建该类型。用户直接在子会话里的对话不回调，路由会话用 read 查看。
 - read 由核心记录已读位置：默认返回未读轮次（含用户直接对话），每轮只有请求和最终回复，`all=true` 查看最近历史；回调送达的轮次视为已读。
 - 界面：侧栏把子会话挂在路由会话行下（跨工作区）；主面板右侧 `RelayDock` 在路由会话里列子会话及状态点，在子会话里提供返回入口，样式约束见 [frontend-style.md](frontend-style.md#右侧路由会话跳转栏)。
@@ -187,5 +187,4 @@
 
 待办：
 
-- Claude Provider 尚无 dynamicTools，下一期补路由会话：工具改走 runtime Skill + harnessctl 子命令，回调复用同一 `Target::Session`。
 - 子会话汇报格式（`relay_sessions::REPORT_FORMAT`）和回调内容截断长度先用宽松版本，需按实际使用效果专门调整一次。
