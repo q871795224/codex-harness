@@ -38,7 +38,7 @@ describe('sidebar conversation controls', () => {
   })
 
   it('switches providers with the icon button and creates the currently selected type', () => {
-    const base = props()
+    const base = { ...props(), onNewRelayThread: vi.fn() }
     function Controlled() {
       const [provider, choose] = useState<ConversationProvider>('codex')
       return <Sidebar {...base} newThreadProvider={provider} claudeStatus={{available:true} as NonNullable<ComponentProps<typeof Sidebar>['claudeStatus']>} onToggleNewThreadProvider={() => choose(p => nextConversationProvider(p, true))} />
@@ -46,12 +46,19 @@ describe('sidebar conversation controls', () => {
     render(<Controlled />)
     expect(screen.queryByRole('combobox', { name:'新会话类型' })).toBeNull()
     expect(screen.getByAltText('Codex')).toBeTruthy()
+    const relayButton = screen.getByRole('button', { name:'新建路由会话' })
+    fireEvent.click(relayButton)
+    expect(base.onNewRelayThread).toHaveBeenLastCalledWith('codex')
     fireEvent.click(screen.getByRole('button', { name:'切换到 Claude 新会话' }))
     fireEvent.click(screen.getByRole('button', { name:'新会话' }))
     expect(base.onNewThread).toHaveBeenLastCalledWith('claude')
+    fireEvent.click(relayButton)
+    expect(base.onNewRelayThread).toHaveBeenLastCalledWith('claude')
     fireEvent.click(screen.getByRole('button', { name:'切换到 Superbot 新会话' }))
     fireEvent.click(screen.getByRole('button', { name:'新会话' }))
     expect(base.onNewThread).toHaveBeenLastCalledWith('superbot')
+    fireEvent.click(relayButton)
+    expect(base.onNewRelayThread).toHaveBeenLastCalledWith('superbot')
     fireEvent.click(screen.getByRole('button', { name:'切换到 Codex 新会话' }))
     expect(screen.getByAltText('Codex')).toBeTruthy()
   })
@@ -68,12 +75,12 @@ describe('sidebar conversation controls', () => {
     const base = props()
     const make = (id: string, extra: Partial<Thread>): Thread => ({ id, name: id, preview:'', cwd:'/repo', createdAt:1, updatedAt:1, recencyAt:1,
       status:{ type:'idle' }, ephemeral:false, canAcceptDirectInput:false, ...extra })
-    const threads = [make('child', { harnessRelayParent:'relay', cwd:'/other' }), make('plain', {}), make('relay', { harnessRelay:true })]
+    const threads = [make('child', { harnessRelayParent:'claude:relay', cwd:'/other' }), make('plain', {}), make('claude:relay', { provider:'claude', harnessRelay:true })]
     const { container } = render(<Sidebar {...base} threads={threads} />)
     const rows = [...container.querySelectorAll('[data-thread-sort-id]')]
-    expect(rows.map(row => row.getAttribute('data-thread-sort-id'))).toEqual(['plain', 'relay', 'child'])
+    expect(rows.map(row => row.getAttribute('data-thread-sort-id'))).toEqual(['plain', 'claude:relay', 'child'])
     expect(rows[2].classList.contains('relay-child')).toBe(true)
-    expect(base.onVisibleThreadOrder).toHaveBeenLastCalledWith(['plain', 'relay', 'child'])
+    expect(base.onVisibleThreadOrder).toHaveBeenLastCalledWith(['plain', 'claude:relay', 'child'])
   })
   it('keeps the short Superbot group label and identifies SeaTalk sessions', () => {
     const base = props()

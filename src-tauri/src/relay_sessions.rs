@@ -2,7 +2,7 @@
 //!
 //! 只有在专用目录创建的 Codex 会话会注册派活工具并写入固定指令；子会话是普通会话，
 //! 只记录父子关系。父会话派出的轮次结束后，经异步等待的 `Target::Session` 自动回调父会话。
-//! 身份只来自 App Server 回调信封，工具参数不接受父会话 ID。
+//! 身份来自 Provider 回调信封，工具参数不接受父会话 ID。
 use crate::{
     app_server::{AppServerManager, WaitThreadState},
     async_waits::{AsyncWaits, CreateWait, Target},
@@ -82,7 +82,7 @@ pub fn definitions() -> Value {
     ])
 }
 
-fn relay_key(thread: &str) -> String {
+pub(crate) fn relay_key(thread: &str) -> String {
     format!("relaySession:{thread}")
 }
 fn children_key(parent: &str) -> String {
@@ -444,7 +444,14 @@ impl RelaySessions {
         if !is_relay(&self.store, thread)? {
             return Err("只有路由会话可以使用会话工具".into());
         }
-        self.ownership.check(thread, turn)?;
+        if thread.starts_with("claude:") {
+            // The daemon sends the active turn's callback only to its owning connection.
+            if !self.store.claude_session(thread)?.is_some_and(|session| !session.archived) {
+                return Err("Claude 路由会话已归档或不存在".into());
+            }
+        } else {
+            self.ownership.check(thread, turn)?;
+        }
         if params.get("namespace").is_some_and(|v| !v.is_null()) {
             return Err("未知会话工具 namespace".into());
         }
@@ -573,7 +580,18 @@ impl RelaySessions {
                 "已有 {MAX_RUNNING} 个子会话在执行，等回调后再派新任务"
             ));
         }
-        let prefs = permission_prefs(&self.store, parent)?;
+        let prefs = if parent.starts_with("claude:") {
+            let settings = crate::claude_runtime::session_settings(&self.store, parent)?;
+            let (approval, sandbox) = match settings["permissionMode"].as_str() {
+                Some("bypassPermissions") => ("never", "danger-full-access"),
+                Some("plan") => ("never", "read-only"),
+                Some("dontAsk") => ("never", "workspace-write"),
+                _ => ("on-request", "workspace-write"),
+            };
+            Some(json!({"approvalPolicy":approval,"approvalsReviewer":"user","sandbox":sandbox}))
+        } else {
+            permission_prefs(&self.store, parent)?
+        };
         let mut start = json!({"cwd":cwd,"runtimeWorkspaceRoots":[cwd]});
         if let Some(prefs) = &prefs {
             for (key, value) in prefs.as_object().into_iter().flatten() {

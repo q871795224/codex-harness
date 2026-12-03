@@ -209,7 +209,8 @@ export function useClaudeHarness() {
     const current = sessionsRef.current.find((session) => session.id === sessionId)
     if (!current || current.providerSessionId === providerSessionId) return
     historyLoadedRef.current.delete(sessionId)
-    const saved = await runtime.upsertClaudeSession({
+    // Native persistence for relay sessions also works without an open conversation.
+    const saved = current.harnessRelay ? { ...current, providerSessionId } : await runtime.upsertClaudeSession({
       id: current.id,
       providerSessionId,
       cwd: current.cwd,
@@ -663,7 +664,7 @@ export function useClaudeHarness() {
     void loadSessionHistory(sessionId)
   }, [loadSessionHistory])
 
-  const createSession = useCallback(async (cwd: string) => {
+  const createSession = useCallback(async (cwd: string, relay = false) => {
     setBusy((current) => ({ ...current, createThread: true }))
     try {
       const runtimeStatus = await runtime.claudeRuntimeStatus()
@@ -682,6 +683,7 @@ export function useClaudeHarness() {
         providerSessionId: null,
         cwd,
         title: DEFAULT_CLAUDE_SESSION_TITLE,
+        ...(relay ? { relay: true } : {}),
       })
       setSessions((current) => {
         const next = [session, ...current.filter((candidate) => candidate.id !== session.id)]
@@ -692,13 +694,10 @@ export function useClaudeHarness() {
       await saveSessionSettings(session.id, { ...initial, model,
         modelOption: selected?.value ?? null, modelDisplayName: selected?.displayName ?? null })
       return session.id
-    } catch (error) {
-      notify(`无法创建 Claude 会话`, 'error', error)
-      throw error
     } finally {
       setBusy((current) => ({ ...current, createThread: false }))
     }
-  }, [notify, saveSessionSettings])
+  }, [saveSessionSettings])
 
   const stopTurn = useCallback(async (sessionId: string, propagateError = false) => {
     if (!activeTurnIdsRef.current[sessionId] && !isClaudeSessionWorking(sessionActivitiesRef.current[sessionId])) return
@@ -768,7 +767,7 @@ export function useClaudeHarness() {
 
   const changeSessionWorkspace = useCallback(async (sessionId: string, workspaceRoot: string) => {
     const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!workspaceRoot || !session) return
+    if (!workspaceRoot || !session || session.harnessRelay) return
     if (activeTurnIdsRef.current[sessionId] || isClaudeSessionWorking(sessionActivitiesRef.current[sessionId])) {
       notify('请先停止或等待当前轮完成，再切换工作目录。', 'warning')
       return
@@ -857,6 +856,7 @@ function sessionThread(session: ClaudeSessionRecord, active = false): Thread {
   return {
     id: session.id,
     provider: 'claude',
+    harnessRelay: session.harnessRelay,
     preview: '',
     cwd: session.cwd,
     name: session.title,

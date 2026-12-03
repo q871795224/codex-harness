@@ -293,17 +293,15 @@ export function useUnifiedHarness() {
 
   const openThread = useCallback((threadId: string) => selectThread(threadId, 'open-thread'), [selectThread])
 
-  const createRelayThread = useCallback(async () => {
-    restoredSelection.current = true
-    ++selectionRequestRef.current
-    return codex.createRelayThread()
-  }, [codex])
-
-  const createThread = useCallback(async (provider: ConversationProvider = 'codex', explicitCwd?: string) => {
+  const createThread = useCallback(async (provider: ConversationProvider = 'codex', explicitCwd?: string, relay = false) => {
+    if (relay && provider === 'superbot') {
+      codex.notify('Superbot 暂不支持路由会话', 'info')
+      return undefined
+    }
     restoredSelection.current = true
     const requestId = ++selectionRequestRef.current
     if (provider === 'codex') {
-      return codex.createThread(explicitCwd)
+      return relay ? codex.createRelayThread() : codex.createThread(explicitCwd)
     }
     if (provider === 'superbot') {
       codex.setViewMode('active')
@@ -316,25 +314,30 @@ export function useUnifiedHarness() {
         return id
       } catch (error) { codex.notify('无法创建 Superbot 会话', 'error', error); return undefined }
     }
-    let cwd: string | undefined = explicitCwd ?? (currentThread?.cwd || undefined)
-      ?? codex.workspaces.find((workspace) => workspace.root === codex.selectedWorkspaceRoot)?.checkoutRoot
-      ?? codex.workspaces[0]?.checkoutRoot
-    if (!cwd) cwd = (await codex.chooseWorkspace())?.checkoutRoot
-    if (!cwd) return undefined
-    const sessionCwd = cwd
     try {
-      const id = await claude.createSession(sessionCwd)
+      let cwd: string | undefined = relay ? await runtime.relayWorkspaceDirectory() : explicitCwd
+        ?? (currentThread?.harnessRelay ? undefined : currentThread?.cwd || undefined)
+        ?? codex.workspaces.find((workspace) => workspace.root === codex.selectedWorkspaceRoot)?.checkoutRoot
+        ?? codex.workspaces[0]?.checkoutRoot
+      if (!cwd) cwd = (await codex.chooseWorkspace())?.checkoutRoot
+      if (!cwd) return undefined
+      const id = await claude.createSession(cwd, relay)
       if (selectionRequestRef.current !== requestId) return undefined
+      if (relay) codex.setViewMode('active')
       claude.selectSession(id)
       selectedThreadIdRef.current = id
       setSelectedThreadId(id)
       void runtime.setAppState(SELECTED_CONVERSATION_KEY, id).catch(() => undefined)
       return id
-    } catch {
-      // useClaudeHarness surfaces the actionable runtime error.
+    } catch (error) {
+      codex.notify(relay ? '无法创建 Claude 路由会话' : '无法创建 Claude 会话', 'error', error)
       return undefined
     }
-  }, [claude, codex, currentThread?.cwd, superbot.create])
+  }, [claude, codex, currentThread, superbot.create])
+
+  const createRelayThread = useCallback((provider: ConversationProvider = 'codex') => (
+    createThread(provider, undefined, true)
+  ), [createThread])
 
   const sendMessage = useCallback(async (input: UserInput[], mode: 'interject' | 'queue', references: MessageReference[] = [], titleSource?: string, targetThreadId?: string) => {
     const threadId = targetThreadId ?? selectedThreadId

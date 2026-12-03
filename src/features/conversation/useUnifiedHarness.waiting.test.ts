@@ -5,6 +5,7 @@ import type { Thread } from '../../core/domain/codex'
 import { runtime } from '../../core/runtime/bridge'
 import { appServer } from '../../core/runtime/appServerClient'
 import { useUnifiedHarness } from './useUnifiedHarness'
+import { notifications } from '../../core/notifications/service'
 
 vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ listen: vi.fn().mockResolvedValue(() => {}) }),
@@ -19,6 +20,9 @@ vi.mock('../../core/runtime/bridge', () => ({
     listenClaudeTransport: vi.fn().mockResolvedValue(() => {}),
     claudeRuntimeStatus: vi.fn().mockResolvedValue({ available: false }),
     listClaudeSessions: vi.fn(),
+    relayWorkspaceDirectory: vi.fn(),
+    listClaudeModels: vi.fn(),
+    upsertClaudeSession: vi.fn(),
     listWorkspaces: vi.fn().mockResolvedValue([]),
     listThreadStates: vi.fn().mockResolvedValue([]),
     getAppState: vi.fn().mockImplementation(async key => key === 'claude.sessionSettings'
@@ -75,6 +79,48 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('waiting indicators', () => {
+  it('creates a relay in the selected provider and shows feedback for Superbot', async () => {
+    const cwd = '/data/workspaces/relay'
+    vi.mocked(runtime.relayWorkspaceDirectory).mockResolvedValue(cwd)
+    vi.mocked(runtime.claudeRuntimeStatus).mockResolvedValue({ available: true } as Awaited<ReturnType<typeof runtime.claudeRuntimeStatus>>)
+    vi.mocked(runtime.listClaudeModels).mockResolvedValue({ models: [{
+      value: 'default', resolvedModel: 'fixture-model', displayName: 'Fixture', description: '',
+      supportsEffort: false, supportedEffortLevels: [], supportsAdaptiveThinking: false,
+      supportsFastMode: false, supportsAutoMode: false,
+    }] })
+    vi.mocked(runtime.upsertClaudeSession).mockImplementation(async input => ({
+      id: input.id, cwd: input.cwd, title: input.title, providerSessionId: null, harnessRelay: input.relay,
+      archived: false, createdAt: 1, updatedAt: 1,
+    }))
+    vi.mocked(appServer.startThread).mockResolvedValue({
+      ...resumeResponse('codex-relay'), thread: { ...thread('codex-relay'), cwd, harnessRelay: true },
+    })
+    const { result } = await ready()
+
+    await act(async () => { await result.current.createRelayThread('codex') })
+    expect(appServer.startThread).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd }))
+    expect(result.current.currentThread).toMatchObject({ id: 'codex-relay', harnessRelay: true })
+
+    await act(async () => { await result.current.createRelayThread('claude') })
+    expect(result.current.selectedProvider).toBe('claude')
+    expect(result.current.currentThread).toMatchObject({ cwd, harnessRelay: true })
+    expect(runtime.upsertClaudeSession).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ cwd, relay: true }))
+
+    const previousId = result.current.selectedThreadId
+    const feedback = vi.spyOn(notifications, 'showFeedback')
+    try {
+      await act(async () => { await result.current.createRelayThread('superbot') })
+      expect(feedback).toHaveBeenCalledWith(expect.objectContaining({ title: 'Superbot 暂不支持路由会话', level: 'info' }))
+      expect(result.current.selectedThreadId).toBe(previousId)
+      expect(appServer.startThread).toHaveBeenCalledTimes(1)
+      expect(runtime.upsertClaudeSession).toHaveBeenCalledTimes(1)
+      expect(runtime.superbotRequest).not.toHaveBeenCalledWith({ type: 'create' })
+    } finally {
+      feedback.mockRestore()
+      vi.mocked(runtime.claudeRuntimeStatus).mockResolvedValue({ available: false } as Awaited<ReturnType<typeof runtime.claudeRuntimeStatus>>)
+    }
+  })
+
   it('opens and creates cloud sessions without routing them into Codex or Claude', async () => {
     const remote = { id: 'remote', title: 'Superbot', status: 'active', read_only: false, run_config: {}, runtime_id: 'cloud', created_at: '2026-11-17T08:00:00Z', updated_at: '2026-11-17T08:00:00Z' }
     vi.mocked(runtime.superbotRequest).mockImplementation(async request => {

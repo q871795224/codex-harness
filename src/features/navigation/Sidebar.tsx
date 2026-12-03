@@ -82,7 +82,7 @@ interface SidebarProps {
   onSelectWorkspace: (root: string) => void
   onArchiveOldThreads: () => void
   onNewThread: (provider?: ConversationProvider) => void
-  onNewRelayThread?: () => void
+  onNewRelayThread?: (provider: ConversationProvider) => void
   newThreadProvider: ConversationProvider
   onToggleNewThreadProvider: () => void
   claudeStatus?: ClaudeRuntimeStatus | null
@@ -492,8 +492,10 @@ export function Sidebar({
           新会话
         </button>
         {onNewRelayThread && (
-          <button className="new-chat-provider new-chat-relay" type="button" onClick={onNewRelayThread} disabled={creatingThread}
-            aria-label="新建路由会话" title="新建路由会话：把事情交给它，由它开子会话去做">
+          <button className="new-chat-provider new-chat-relay" type="button" onClick={() => onNewRelayThread(newThreadProvider)} disabled={creatingThread}
+            aria-label="新建路由会话" title={newThreadProvider === 'superbot'
+              ? 'Superbot 暂不支持路由会话'
+              : `新建 ${conversationProviderLabels[newThreadProvider]} 路由会话`}>
             <Network size={16} aria-hidden />
           </button>
         )}

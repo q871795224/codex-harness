@@ -184,14 +184,16 @@ impl WaitStore {
     pub fn create(&self, input: CreateWait, cwd: String, now: u64) -> Result<WaitTask, String> {
         let _guard = self.writer()?;
         let path = self.path(&input.id)?;
+        if input.thread_id.starts_with("claude:") && !matches!(input.target, Target::Session { .. }) {
+            return Err("Claude 路由会话只支持子会话自动回调".into());
+        }
         if input.thread_id.is_empty()
-            || input.thread_id.starts_with("claude:")
             || input.title.trim().is_empty()
             || input.title.len() > 200
             || input.continuation.trim().is_empty()
             || input.continuation.len() > 8000
         {
-            return Err("需要 Codex 来源会话、标题和后续动作".into());
+            return Err("需要来源会话、标题和后续动作".into());
         }
         if !path.exists() {
             input.target.validate(now)?;

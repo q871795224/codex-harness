@@ -47,6 +47,7 @@ export function isClaudeSessionWorking(activity: ClaudeSessionActivity | undefin
 }
 
 export interface ClaudeSessionRecord {
+  harnessRelay?: boolean
   id: string
   providerSessionId: string | null
   cwd: string
@@ -119,6 +120,7 @@ export interface ClaudeContextUsage {
 }
 
 export interface ClaudeSessionInput {
+  relay?: boolean
   id: string
   providerSessionId: string | null
   cwd: string

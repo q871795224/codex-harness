@@ -3,6 +3,7 @@ mod store;
 mod target;
 use crate::{
     app_server::{AppServerManager, WaitThreadState},
+    claude_runtime::ClaudeRuntime,
     store::HarnessStore,
 };
 use serde::{Deserialize, Serialize};
@@ -212,26 +213,44 @@ trait WaitTransport: Send + Sync {
         id: &'a str,
         message: &'a str,
         context: Value,
-    ) -> futures_util::future::BoxFuture<'a, Result<String, String>>;
+    ) -> futures_util::future::BoxFuture<'a, Result<Option<String>, String>>;
     fn turn_report<'a>(
         &'a self,
         thread: &'a str,
         turn: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<Option<crate::relay_sessions::TurnReport>, String>>;
 }
-impl WaitTransport for AppServerManager {
+struct ProviderWaitTransport {
+    codex: Arc<AppServerManager>,
+    claude: Arc<ClaudeRuntime>,
+    store: Arc<HarnessStore>,
+}
+
+impl WaitTransport for ProviderWaitTransport {
     fn cwd<'a>(
         &'a self,
         thread: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<String, String>> {
-        Box::pin(self.wait_thread_cwd(thread))
+        Box::pin(async move {
+            if thread.starts_with("claude:") {
+                return self.store.claude_session(thread)?
+                    .filter(|session| session.harness_relay && !session.archived)
+                    .map(|session| session.cwd)
+                    .ok_or("Claude 路由会话已归档或不存在".into());
+            }
+            self.codex.wait_thread_cwd(thread).await
+        })
     }
     fn prepare<'a>(
         &'a self,
         thread: &'a str,
         preferences: Option<&'a str>,
     ) -> futures_util::future::BoxFuture<'a, Result<WaitThreadState, String>> {
-        Box::pin(self.prepare_wait_continuation(thread, preferences))
+        if thread.starts_with("claude:") {
+            Box::pin(self.claude.prepare_relay_continuation(thread))
+        } else {
+            Box::pin(self.codex.prepare_wait_continuation(thread, preferences))
+        }
     }
     fn start<'a>(
         &'a self,
@@ -239,15 +258,21 @@ impl WaitTransport for AppServerManager {
         id: &'a str,
         message: &'a str,
         context: Value,
-    ) -> futures_util::future::BoxFuture<'a, Result<String, String>> {
-        Box::pin(self.start_wait_continuation(thread, id, message, context))
+    ) -> futures_util::future::BoxFuture<'a, Result<Option<String>, String>> {
+        if thread.starts_with("claude:") {
+            Box::pin(self.claude.start_relay_continuation(thread, id, message, context))
+        } else {
+            Box::pin(async move {
+                self.codex.start_wait_continuation(thread, id, message, context).await.map(Some)
+            })
+        }
     }
     fn turn_report<'a>(
         &'a self,
         thread: &'a str,
         turn: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<Option<crate::relay_sessions::TurnReport>, String>> {
-        Box::pin(crate::relay_sessions::finished_turn(self, thread, turn))
+        Box::pin(crate::relay_sessions::finished_turn(&self.codex, thread, turn))
     }
 }
 
@@ -265,9 +290,11 @@ impl AsyncWaits {
         root: PathBuf,
         harness_store: Arc<HarnessStore>,
         server: Arc<AppServerManager>,
+        claude: Arc<ClaudeRuntime>,
         app: tauri::AppHandle,
     ) -> Result<Arc<Self>, String> {
         let events = app.clone();
+        let server = Arc::new(ProviderWaitTransport { codex: server, claude, store: harness_store.clone() });
         let this = Arc::new(Self {
             store: WaitStore::open(root)?,
             settings: Arc::new(move |thread| {
@@ -483,6 +510,8 @@ impl AsyncWaits {
         Ok(())
     }
     async fn deliver(&self, thread: &str, tasks: Vec<WaitTask>) -> Result<(), String> {
+        // Serialize Claude readiness and submit with user sends and archive.
+        let claude_gate = if thread.starts_with("claude:") { Some(self.gate.lock().await) } else { None };
         let preferences = (self.settings)(thread)?;
         let state = match self.server.prepare(thread, preferences.as_deref()).await {
             Ok(state) => state,
@@ -542,7 +571,10 @@ impl AsyncWaits {
             }
             fresh.push(task);
         }
-        let _gate = self.gate.lock().await;
+        let _gate = match claude_gate {
+            Some(gate) => gate,
+            None => self.gate.lock().await,
+        };
         let mut ready = Vec::new();
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(|e| e.to_string())?;
@@ -569,10 +601,15 @@ impl AsyncWaits {
             .await;
         for mut task in ready {
             match &result {
-                Ok(turn) => {
+                Ok(Some(turn)) => {
                     task.status = "delivered".into();
                     task.turn_id = Some(turn.clone());
                     task.summary = "结果已送回原会话，已启动继续处理".into();
+                }
+                Ok(None) => {
+                    // The provider confirmed it never accepted the message.
+                    task.status = "ready".into();
+                    task.delivery_id = None;
                 }
                 Err(_) => {
                     task.status = "uncertain".into();
@@ -665,6 +702,7 @@ mod tests {
         fail: AtomicBool,
         unavailable: AtomicBool,
         prepare_fail: AtomicBool,
+        busy_on_submit: AtomicBool,
         calls: Mutex<Vec<(String, String)>>,
         report: Mutex<Option<crate::relay_sessions::TurnReport>>,
     }
@@ -699,13 +737,15 @@ mod tests {
             id: &'a str,
             message: &'a str,
             _: Value,
-        ) -> futures_util::future::BoxFuture<'a, Result<String, String>> {
+        ) -> futures_util::future::BoxFuture<'a, Result<Option<String>, String>> {
             Box::pin(async move {
                 self.calls.lock().unwrap().push((id.into(), message.into()));
                 if self.fail.load(Ordering::SeqCst) {
                     Err("disconnected".into())
+                } else if self.busy_on_submit.load(Ordering::SeqCst) {
+                    Ok(None)
                 } else {
-                    Ok("turn-1".into())
+                    Ok(Some("turn-1".into()))
                 }
             })
         }
@@ -725,6 +765,7 @@ mod tests {
             fail: AtomicBool::new(false),
             unavailable: AtomicBool::new(false),
             prepare_fail: AtomicBool::new(false),
+            busy_on_submit: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
             report: Mutex::new(None),
         });
@@ -1053,10 +1094,15 @@ mod tests {
     }
     #[tokio::test]
     async fn relay_child_callbacks_wait_for_the_turn_then_deliver_the_report() {
+        for parent in ["thread-1", "claude:relay"] {
+            assert_relay_child_callback(parent).await;
+        }
+    }
+    async fn assert_relay_child_callback(parent: &str) {
         let (_dir, waits, server) = fixture();
         let session = |id: &str, turn: &str| CreateWait {
             id: id.into(),
-            thread_id: "thread-1".into(),
+            thread_id: parent.into(),
             title: "子会话「A」".into(),
             continuation: "整理".into(),
             condition: String::new(),
@@ -1078,6 +1124,21 @@ mod tests {
         });
         assert!(waits.store.nudge_sessions("child", now()).unwrap());
         assert!(!waits.store.nudge_sessions("other", now()).unwrap());
+        server.busy.store(true, Ordering::SeqCst);
+        waits.tick().await.unwrap();
+        assert_eq!(waits.list().unwrap().data[0].status, "ready");
+        assert!(server.calls.lock().unwrap().is_empty());
+        server.busy.store(false, Ordering::SeqCst);
+        if parent.starts_with("claude:") {
+            server.busy_on_submit.store(true, Ordering::SeqCst);
+            waits.tick().await.unwrap();
+            let task = &waits.list().unwrap().data[0];
+            assert_eq!(task.status, "ready");
+            assert!(task.delivery_id.is_none());
+            assert_eq!(server.calls.lock().unwrap().len(), 1);
+            server.calls.lock().unwrap().clear();
+            server.busy_on_submit.store(false, Ordering::SeqCst);
+        }
         waits.tick().await.unwrap();
         let calls = server.calls.lock().unwrap().clone();
         assert_eq!(calls.len(), 1);

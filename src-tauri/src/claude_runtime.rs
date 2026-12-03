@@ -35,6 +35,7 @@ struct ClaudeConnection {
     writer: Mutex<OwnedWriteHalf>,
     pending: Arc<Mutex<HashMap<u64, PendingResponse>>>,
     alive: Arc<AtomicBool>,
+    supports_relay: AtomicBool,
 }
 
 pub struct ClaudeRuntime {
@@ -58,6 +59,14 @@ pub struct ClaudeRuntimeStatus {
     pub daemon_path: Option<String>,
     pub socket_path: Option<String>,
     pub error: Option<String>,
+}
+
+pub(crate) fn session_settings(store: &crate::store::HarnessStore, thread: &str) -> Result<Value, String> {
+    let Some(saved) = store.get_app_state("claude.sessionSettings")? else {
+        return Ok(Value::Null);
+    };
+    let saved: Value = serde_json::from_str(&saved).map_err(|error| error.to_string())?;
+    Ok(saved[thread].clone())
 }
 
 impl ClaudeRuntime {
@@ -118,10 +127,32 @@ impl ClaudeRuntime {
     }
 
     pub async fn request(&self, method: &str, mut params: Value) -> Result<Value, String> {
-        if method == "turn/start" {
-            params["projectTools"] = crate::project_tools::definitions();
-        }
+        let relay = if method == "turn/start" {
+            // Tool definitions and relay identity are always assigned by the host.
+            if let Some(params) = params.as_object_mut() {
+                params.remove("relayInstructions");
+            }
+            let session_id = params["sessionId"].as_str().ok_or("Claude turn 缺少 sessionId")?;
+            let relay = crate::relay_sessions::is_relay(&self.state, session_id)?;
+            if relay {
+                let session = self.state.claude_session(session_id)?
+                    .filter(|session| !session.archived)
+                    .ok_or("Claude 路由会话已归档或不存在")?;
+                params["cwd"] = json!(session.cwd);
+                params["providerSessionId"] = json!(session.provider_session_id);
+                params["projectTools"] = crate::relay_sessions::definitions();
+                params["relayInstructions"] = json!(crate::relay_sessions::DEVELOPER_INSTRUCTIONS);
+            } else {
+                params["projectTools"] = crate::project_tools::definitions();
+            }
+            relay
+        } else {
+            false
+        };
         let connection = self.connection().await?;
+        if relay && !connection.supports_relay.load(Ordering::Acquire) {
+            return Err("Claude Provider 尚不支持路由会话，请等待运行中的会话结束后重试".into());
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let project_thread = (method == "turn/start")
             .then(|| params["sessionId"].as_str().map(str::to_owned))
@@ -141,6 +172,49 @@ impl ClaudeRuntime {
             }
         }
         result
+    }
+
+    pub async fn prepare_relay_continuation(&self, thread: &str) -> Result<crate::app_server::WaitThreadState, String> {
+        use crate::app_server::WaitThreadState;
+        let Some(session) = self.state.claude_session(thread)?
+            .filter(|session| session.harness_relay && !session.archived)
+        else {
+            return Ok(WaitThreadState::Unavailable);
+        };
+        let status = self.request("session/status", json!({"sessionId":thread,"cwd":session.cwd})).await?;
+        if status["active"] == true || status["backgroundTaskCount"].as_u64().unwrap_or(0) > 0 {
+            return Ok(WaitThreadState::Busy);
+        }
+        if session.provider_session_id.is_none() {
+            // Recover the provider identity if the session/started event was missed.
+            let provider_id = status["providerSessionId"].as_str().ok_or("Claude 路由会话缺少 Provider 会话 ID")?;
+            self.state.save_claude_relay_provider_id(thread, provider_id)?;
+        }
+        let settings = session_settings(&self.state, thread)?;
+        let model = settings["model"].as_str().filter(|model| !model.is_empty() && *model != "default")
+            .ok_or("Claude 路由会话缺少固定模型")?;
+        Ok(WaitThreadState::Ready(json!({
+            "cwd":session.cwd, "model":model, "effort":settings["effort"],
+            "permissionMode":settings["permissionMode"].as_str().unwrap_or("bypassPermissions"),
+        })))
+    }
+
+    pub async fn start_relay_continuation(
+        &self, thread: &str, id: &str, message: &str, mut context: Value,
+    ) -> Result<Option<String>, String> {
+        let turn_id = format!("claude-turn:{id}");
+        context["sessionId"] = json!(thread);
+        context["turnId"] = json!(turn_id);
+        context["input"] = json!([{"type":"text","text":message}]);
+        context["relayContinuation"] = json!(true);
+        let result = self.request("turn/start", context).await?;
+        if result["accepted"] == true {
+            Ok(Some(turn_id))
+        } else if result["accepted"] == false && result["reason"] == "busy" {
+            Ok(None)
+        } else {
+            Err("Claude Provider 未接受路由回调".into())
+        }
     }
 
     async fn connection(&self) -> Result<Arc<ClaudeConnection>, String> {
@@ -199,6 +273,7 @@ impl ClaudeRuntime {
                 "daemonPid": result.get("daemonPid"),
             }),
         );
+        connection.supports_relay.store(result["relaySessions"] == true, Ordering::Release);
         *guard = Some(connection.clone());
         Ok(connection)
     }
@@ -271,11 +346,13 @@ impl ClaudeRuntime {
             writer: Mutex::new(writer),
             pending: pending.clone(),
             alive: alive.clone(),
+            supports_relay: AtomicBool::new(false),
         });
         let app = self.app.clone();
         let diagnostics = self.diagnostics.clone();
         let latest_event_seq = self.latest_event_seq.clone();
         let project_tools = self.project_tools.clone();
+        let store = self.state.clone();
         let tool_connection = connection.clone();
         tauri::async_runtime::spawn(async move {
             let mut lines = BufReader::new(reader).lines();
@@ -289,6 +366,22 @@ impl ClaudeRuntime {
                     );
                     continue;
                 };
+                if message["method"] == "relay/toolCall" {
+                    let relay = app.try_state::<Arc<crate::relay_sessions::RelaySessions>>()
+                        .map(|state| state.inner().clone());
+                    let connection = tool_connection.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let result = match relay {
+                            Some(relay) if message["params"]["threadId"].as_str().is_some_and(|id| id.starts_with("claude:")) =>
+                                relay.execute(message["params"].clone()).await,
+                            _ => json!({"success":false,"contentItems":[{"type":"inputText","text":"Claude 路由工具不可用"}]}),
+                        };
+                        let _ = connection.writer.lock().await.write_all(
+                            format!("{}\n", json!({"id":message["id"],"result":result})).as_bytes()
+                        ).await;
+                    });
+                    continue;
+                }
                 if message["method"] == "project/toolCall" {
                     let tools = project_tools.clone();
                     let connection = tool_connection.clone();
@@ -317,6 +410,16 @@ impl ClaudeRuntime {
                 } else if message.get("method").and_then(Value::as_str).is_some() {
                     if let Some(sequence) = message.get("seq").and_then(Value::as_u64) {
                         latest_event_seq.fetch_max(sequence, Ordering::AcqRel);
+                    }
+                    if message["method"] == "session/started" {
+                        if let (Some(id), Some(provider_id)) = (
+                            message["params"]["sessionId"].as_str(),
+                            message["params"]["providerSessionId"].as_str(),
+                        ) {
+                            if store.save_claude_relay_provider_id(id, provider_id).is_err() {
+                                diagnostics.record("error", "claude-runtime", "relay.session-id-save-failed", json!({}));
+                            }
+                        }
                     }
                     let _ = app.emit("claude:event", &message);
                 }
