@@ -151,6 +151,7 @@ export interface QuickCommandContribution {
 }
 
 export interface NewThreadPanelProps extends PluginViewContext {
+  /** A fresh conversational draft eligible for initialization. Recreated drafts inherit their settings. */
   isNewThread: boolean
   /** Whether the panel may automatically replace the new thread's model and effort. */
   allowAutomaticModelSelection?: boolean

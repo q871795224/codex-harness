@@ -84,7 +84,7 @@ export function SessionLauncher({ radar, storage, notifications, threadId, works
   const rows = useMemo(() => availableRows(remoteRows, models), [models, remoteRows])
   const selectedRow = useMemo(() => selectedRadarRow(rows, settings), [rows, settings])
   const defaultRow = useMemo(() => defaultRadarRow(rows), [rows])
-  const mode = threadId && !yoloInitializedThreads.has(threadId) ? 'yolo' : launchMode(settings)
+  const mode = isNewThread && threadId && !yoloInitializedThreads.has(threadId) ? 'yolo' : launchMode(settings)
 
   const load = async (force = false) => {
     setLoading(true)
@@ -116,12 +116,12 @@ export function SessionLauncher({ radar, storage, notifications, threadId, works
   }, [storage, threadId])
 
   useEffect(() => {
-    if (!threadId || disabled || yoloInitializedThreads.has(threadId)) return
+    if (!isNewThread || !threadId || disabled || yoloInitializedThreads.has(threadId)) return
     yoloInitializedThreads.add(threadId)
     if (launchMode(settings) !== 'yolo') {
       void Promise.resolve(onSettingsChange(modePatch('yolo'))).catch((nextError) => setSettingsError(messageOf(nextError)))
     }
-  }, [disabled, onSettingsChange, settings, threadId])
+  }, [disabled, isNewThread, onSettingsChange, settings, threadId])
 
   useEffect(() => {
     if (!allowAutomaticModelSelection || !threadId || loadedDefaultThread !== threadId || !isNewThread || disabled || loading || models.length === 0 || !defaultRow || defaultInitializedThreads.has(threadId)) return

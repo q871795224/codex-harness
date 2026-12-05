@@ -7,6 +7,22 @@ import type { PluginStorage } from '../../extensions/types'
 import { SessionLauncher } from './index'
 
 afterEach(cleanup)
+it('keeps inherited settings editable without applying defaults to a replacement draft', async () => {
+  const models: CodexModel[] = [
+    { model: 'gpt-6.2-sol', effort: 'medium' },
+    { model: 'gpt-6.1-terra', effort: 'max' },
+  ].map(({ model, effort }) => ({ id: model, model, displayName: model, description: '', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: effort, description: '' }], defaultReasoningEffort: effort, inputModalities: ['text'], isDefault: false }))
+  const radar = { modelTable: vi.fn(async () => ({ fetchedAt: 1, rows: [] })) }
+  const storage: PluginStorage = { get: vi.fn(async () => null), set: vi.fn(async () => {}) }
+  const changed = vi.fn()
+  render(<SessionLauncher radar={radar} storage={storage} notifications={{ publish: vi.fn() }} threadId="replacement-draft" threadCwd="/repo" workspaceRoot="/repo" isNewThread={false} models={models} settings={{ model: 'gpt-6.1-terra', effort: 'max', approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxMode: 'workspace-write', serviceTier: null }} disabled={false} onSettingsChange={changed} />)
+  const sol = await screen.findByRole('button', { name: /6\.2 Sol.*medium/i })
+  expect(changed).not.toHaveBeenCalled()
+  expect(screen.getByRole('radio', { name: 'MANUAL' }).getAttribute('aria-checked')).toBe('true')
+  fireEvent.click(sol)
+  expect(changed).toHaveBeenCalledExactlyOnceWith({ model: 'gpt-6.2-sol', effort: 'medium' })
+})
+
 it('defaults over inherited settings once, then preserves manual choices across refresh and remount', async () => {
   const models: CodexModel[] = ['gpt-6.1-sol', 'gpt-6-astra'].map((model) => ({ id: model, model, displayName: model, description: '', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: '' }], defaultReasoningEffort: 'medium', inputModalities: ['text'], isDefault: false }))
   const radar = { modelTable: vi.fn(async () => ({ fetchedAt: 1, rows: models.map((m, i) => ({ group: 'reference' as const, model: m.model, effort: 'medium', score: 100 + i * 5, coverage: 50, price: 1 + i, minutes: 1, bestScore: false, bestPrice: false, bestMinutes: false, automatic: false, defaultCursor: i === 0 })) })) }
