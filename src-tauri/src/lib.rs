@@ -1674,6 +1674,7 @@ pub fn run() {
                 .map(std::path::PathBuf::from);
             app.manage(Arc::new(relay_sessions::RelaySessions::new(
                 store.clone(), manager.clone(), async_waits.clone(), relay_ownership, relay_dir,
+                management.clone(),
             )));
             app.manage(AppState {
                 app_server: manager,

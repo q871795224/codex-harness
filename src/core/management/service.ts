@@ -1,6 +1,6 @@
 import { isDiagnosticNotification } from '../notifications/store'
 import { settingsCatalog, settingsGroup, readSettings, updateSettings } from './settings'
-import { readMessage } from './messages'
+import { readMessage, readRelayReference } from './messages'
 import { readSessionHistory, searchSessions } from './sessions'
 import { pluginSettings, validatePluginPatch } from './pluginSettings'
 import { keys, number, sameJson } from './validation'
@@ -86,6 +86,7 @@ export function createManagementHandler(get: () => ManagementContext) {
     return instanceSummary(saved)
   }
   return async ({ method, params: p }: ManagementRequest): Promise<unknown> => {
+    if (method === 'relay.readReference') return readRelayReference(p)
     if (!Object.hasOwn(managementMethods, method)) throw new Error(`不支持的管理操作: ${method}`)
     const { harness: h, plugins, codex, flavor } = get()
     if (method !== 'status' && method !== 'capabilities' && (h.phase !== 'ready' || plugins.loading)) {

@@ -214,8 +214,11 @@ export function query({prompt, options}) {
     let id = 0
     for await (const message of prompt) {
       const current = ++id
-      transport.onmessage({jsonrpc:'2.0',id:current,method:'tools/call',
-        params:{name:'harness_session_spawn',arguments:{task:message.message.content}}})
+      const text = message.message.content
+      const call = text.startsWith('harness-message://')
+        ? {name:'harness_session_read_reference',arguments:{reference:text,history:true}}
+        : {name:'harness_session_spawn',arguments:{task:text}}
+      transport.onmessage({jsonrpc:'2.0',id:current,method:'tools/call',params:call})
       while (!responses.has(current)) await new Promise(resolve => setTimeout(resolve, 1))
       yield {type:'result',subtype:'success',session_id:'native-relay',user_message_uuid:message.uuid,
         result:JSON.stringify({toolResult:responses.get(current).result, tools:options.tools,
@@ -235,23 +238,35 @@ export function query({prompt, options}) {
       PATH: '/settings-path',
     },
   }))
-  const projectTools = [{name:'harness_session_spawn',description:'Delegate',inputSchema:{type:'object',
-    properties:{task:{type:'string'}},required:['task'],additionalProperties:false}}]
+  const projectTools = [
+    {name:'harness_session_spawn',description:'Delegate',inputSchema:{type:'object',
+      properties:{task:{type:'string'}},required:['task'],additionalProperties:false}},
+    {name:'harness_session_read_reference',description:'Read a copied message',inputSchema:{type:'object',
+      properties:{reference:{type:'string'},history:{type:'boolean'}},required:['reference'],additionalProperties:false}},
+  ]
+  const instructions = 'Use harness_session_spawn or harness_session_read_reference.'
+  const reference = 'harness-message://codex/other/turn/item'
   for (const [turnId, text, extra] of [
     ['turn-1', 'Original user request', {}],
     ['turn-2', 'Harness 路由回调：子会话已完成', {providerSessionId:'native-relay',effort:'high'}],
+    ['turn-3', reference, {providerSessionId:'native-relay',effort:'high'}],
   ]) {
     await daemon.request('turn/start', {sessionId:'claude:relay',turnId,cwd:daemon.home,
-      input:[{type:'text',text}],projectTools,relayInstructions:'Use harness_session_spawn.',...extra})
+      input:[{type:'text',text}],projectTools,relayInstructions:instructions,...extra})
     const rpc = await waitFor(() => daemon.messages.find(event => event.method === 'relay/toolCall' && event.params.turnId === turnId))
-    assert.deepEqual(rpc.params, {threadId:'claude:relay',turnId,callId:rpc.id,tool:'harness_session_spawn',arguments:{task:text}})
+    const isReference = text === reference
+    assert.deepEqual(rpc.params, {threadId:'claude:relay',turnId,callId:rpc.id,
+      tool:isReference ? 'harness_session_read_reference' : 'harness_session_spawn',
+      arguments:isReference ? {reference,history:true} : {task:text},
+    })
     if (turnId === 'turn-1') {
       assert.deepEqual(await daemon.request('turn/start', {sessionId:'claude:relay',turnId:'busy-callback',cwd:daemon.home,
-        input:[{type:'text',text:'defer'}],projectTools,relayInstructions:'Use harness_session_spawn.',relayContinuation:true}),
+        input:[{type:'text',text:'defer'}],projectTools,relayInstructions:instructions,relayContinuation:true}),
       {accepted:false,reason:'busy'})
       assert.ok(!daemon.messages.some(event => event.params?.turnId === 'busy-callback'))
     }
-    daemon.reply(rpc.id, {success:true,contentItems:[{type:'inputText',text:'Codex child dispatched'}]})
+    const toolText = isReference ? '{"message":{"text":"Referenced Codex answer"}}' : 'Codex child dispatched'
+    daemon.reply(rpc.id, {success:true,contentItems:[{type:'inputText',text:toolText}]})
     const event = await waitFor(() => daemon.messages.find(event => event.method === 'turn/completed' && event.params.turnId === turnId))
     const result = JSON.parse(event.params.result)
     assert.deepEqual(result.settingSources, [])
@@ -259,10 +274,10 @@ export function query({prompt, options}) {
     assert.equal(result.token, turnId === 'turn-1' ? 'fixture-token' : undefined)
     assert.equal(result.path, process.env.PATH)
     assert.deepEqual(result.tools, [])
-    assert.deepEqual(result.allowed, ['mcp__harness__harness_session_spawn'])
-    assert.equal(result.instructions, 'Use mcp__harness__harness_session_spawn.')
+    assert.deepEqual(result.allowed, ['mcp__harness__harness_session_spawn', 'mcp__harness__harness_session_read_reference'])
+    assert.equal(result.instructions, 'Use mcp__harness__harness_session_spawn or mcp__harness__harness_session_read_reference.')
     assert.equal(result.resume, extra.providerSessionId ?? null)
-    assert.equal(result.toolResult.content[0].text, 'Codex child dispatched')
+    assert.equal(result.toolResult.content[0].text, toolText)
     if (turnId === 'turn-1') await writeFile(daemon.secrets, 'ANTHROPIC_BASE_URL=https://explicit.example')
   }
   assert.ok(!daemon.messages.some(event => event.method === 'project/toolCall'))

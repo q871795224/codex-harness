@@ -179,6 +179,7 @@
 
 - 入口：侧栏中间的路由会话按钮跟随右侧所选 Provider。选中 Superbot 时提示暂不支持。`harnessctl sessions create --relay` 创建 Codex 路由会话。会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
 - Codex 路由能力：原生层在 `thread/start` 识别该目录，注册 `harness_session_spawn / send / read / list` 四个 dynamicTools，并写入固定 `developerInstructions`。`developerInstructions` 只在一次加载内有效，路由会话每次 `thread/resume` 由原生层补传。Claude 路由会话由原生层按持久化会话标记配置同一组 SDK MCP 工具和固定系统指令。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话均没有这组工具。
+- Claude 路由会话额外提供只读的 `harness_session_read_reference`。用户贴出 Codex 或 Claude 消息引用后，工具精确定位消息，并可按页读取该会话的用户和助理正文。历史读取沿用应用的管理服务，按原引用定位，可跨工作区和读取已归档会话。
 - 子会话是普通 Codex 会话，记录父子关系（`relayParent:` / `relayChildren:`）。Codex 父会话沿用已保存的审批和沙箱设置，Claude 父会话按其权限模式设置子会话的 Codex 审批和沙箱。派发正文由核心加上来源说明和汇报格式提示。
 - 回调：只有路由会话经 spawn/send 发出的那一轮会回调。核心登记内部异步等待 `Target::Session`，子会话 `turn/completed` 后立即检查，父会话忙时排队、不插话，多个子会话同时完成合并为一轮。IPC/CLI 不能创建该类型。用户直接在子会话里的对话不回调，路由会话用 read 查看。
 - read 由核心记录已读位置：默认返回未读轮次（含用户直接对话），每轮只有请求和最终回复，`all=true` 查看最近历史；回调送达的轮次视为已读。

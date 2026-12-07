@@ -8,7 +8,9 @@ vi.mock('../runtime/appServerClient', () => ({ appServer: { readThread: vi.fn(),
 vi.mock('../runtime/bridge', () => ({ runtime: { listClaudeSessions: vi.fn(), readClaudeHistory: vi.fn() } }))
 const reference = 'harness-message://codex/origin/turn/message'
 const context = { harness: { phase: 'ready', selectedThreadId: 'unrelated' }, plugins: { loading: false } } as ManagementContext
-const call = (params: Record<string, unknown>) => createManagementHandler(() => context)({ requestId: 'read', method: 'messages.get', params })
+const handler = createManagementHandler(() => context)
+const call = (params: Record<string, unknown>) => handler({ requestId: 'read', method: 'messages.get', params })
+const relayRead = (params: Record<string, unknown>) => handler({ requestId: 'relay-read', method: 'relay.readReference', params })
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -64,6 +66,12 @@ it('uses Claude native UUIDs rather than render IDs, including after a reload', 
   ] })
   expect(await call({ reference })).toMatchObject({ provider: 'claude', turnId: 'native-user', itemId: 'native-answer', session: { name: '归档会话' }, item: { text: '答案' }, nativeMessage: { uuid: 'native-answer' } })
   expect(runtime.readClaudeHistory).toHaveBeenCalledWith('claude:origin', '/repo', 'sdk-session')
+  const relay = await relayRead({ reference, history: true })
+  expect(relay).toMatchObject({
+    provider: 'claude', session: { name: '归档会话' }, message: { reference, text: '答案' },
+    history: { data: [{ text: '答案' }, { text: '问题' }], nextCursor: null },
+  })
+  expect(relay).not.toHaveProperty('nativeMessage')
   await expect(call({ reference: reference.replace('native-user', 'wrong-turn') })).rejects.toThrow('消息不存在')
   await expect(call({ reference: reference.replace('native-answer', 'missing') })).rejects.toThrow('消息不存在')
   expect(appServer.readThread).not.toHaveBeenCalled()
@@ -75,4 +83,39 @@ it('rejects provider mismatches before reading either provider', async () => {
   }
   expect(runtime.listClaudeSessions).not.toHaveBeenCalled()
   expect(appServer.readThread).not.toHaveBeenCalled()
+})
+
+it('reads a Codex reference from a Claude relay and pages the referenced session, without returning raw items', async () => {
+  const message = { turnId: 'turn', item: { type: 'userMessage', id: 'message', content: [
+    { type: 'text', text: '原始需求' },
+    { type: 'image', url: 'data:image/png;base64,fixture' },
+  ] } }
+  const reply = { turnId: 'later', item: { type: 'agentMessage', id: 'reply', text: '最新进展' } }
+  let index = 0
+  vi.mocked(appServer.listItems).mockImplementation(async params => {
+    if (params.turnId) return { data: [message], nextCursor: null } as never
+    if (params.cursor === 'older') return { data: [message], nextCursor: null } as never
+    const nextCursor = ++index === 8 ? 'older' : 'page-' + index
+    return { data: [reply], nextCursor } as never
+  })
+
+  const first = await relayRead({ reference, history: true }) as { history: { nextCursor: string } }
+  expect(first).toMatchObject({
+    provider: 'codex', session: { id: 'origin', cwd: '/repo' },
+    message: { reference, role: 'user', text: '原始需求\n[图片输入]' },
+    history: { data: Array(8).fill(expect.objectContaining({ text: '最新进展' })), nextCursor: expect.any(String) },
+  })
+  expect(JSON.stringify(first)).not.toContain('base64')
+  expect(await relayRead({ reference, cursor: first.history.nextCursor })).toMatchObject({
+    history: { data: [{ text: '原始需求\n[图片输入]' }], nextCursor: null },
+  })
+  expect(appServer.listItems).toHaveBeenLastCalledWith({ threadId: 'origin', sortDirection: 'desc', cursor: 'older', limit: 1 })
+})
+
+it('verifies the exact reference before a relay can read its session history', async () => {
+  vi.mocked(appServer.listItems).mockResolvedValue({ data: [], nextCursor: null })
+  await expect(relayRead({ reference, history: true })).rejects.toThrow('消息不存在')
+  expect(appServer.listItems).toHaveBeenCalledExactlyOnceWith({
+    threadId: 'origin', turnId: 'turn', cursor: null, limit: 1, sortDirection: 'asc',
+  })
 })
