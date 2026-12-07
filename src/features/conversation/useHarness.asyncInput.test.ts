@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { AppServerEvent, Thread } from '../../core/domain/codex'
+import { textInput, type AppServerEvent, type Thread, type ThreadItem, type Turn } from '../../core/domain/codex'
 import { runtime } from '../../core/runtime/bridge'
 import { appServer } from '../../core/runtime/appServerClient'
 import { useHarness } from './useHarness'
@@ -66,6 +66,90 @@ const request = asyncUserInputRequest('active', {
   questions: [{ title: '如何分发？', options: ['安装包'] }],
 })!
 const response = { answers: { 'question-0': { answers: ['安装包'] } } }
+
+describe('Codex interjections', () => {
+  const running: Turn = { id: 'working-turn', status: 'inProgress', items: [], error: null, startedAt: null, completedAt: null, durationMs: null }
+  const input = [textInput('什么进展了')]
+
+  async function runningConversation() {
+    vi.mocked(appServer.resumeThread).mockResolvedValue({
+      ...resumeResponse('active'),
+      initialTurnsPage: { data: [running], nextCursor: null },
+      harnessOwnership: { turnId: running.id, owned: true, canTakeOver: false },
+    })
+    const hook = await ready()
+    await act(async () => { await hook.result.current.selectThread('active') })
+    return { ...hook, listener: vi.mocked(runtime.listenEvents).mock.calls.at(-1)![0] }
+  }
+
+  const userMessage = (clientId: string): ThreadItem => ({ id: 'native-user', type: 'userMessage', clientId, content: input })
+
+  it.each(['item/started', 'item/completed'])('discards the card when %s arrives before the steer reply', async (method) => {
+    const { result, listener } = await runningConversation()
+    vi.mocked(appServer.steerTurn).mockImplementationOnce(async ({ clientUserMessageId }) => {
+      listener({ method, params: { threadId: 'active', turnId: running.id, item: userMessage(clientUserMessageId) } })
+    })
+    await act(async () => { await result.current.sendMessage(input, 'interject') })
+    expect(result.current.details.active.items.some(({ item }) => item.id === 'native-user')).toBe(true)
+    expect(result.current.pendingSteers.active ?? []).toEqual([])
+    await act(async () => {
+      await result.current.stopTurn()
+      listener({ method: 'turn/completed', params: { threadId: 'active', turn: { ...running, status: 'interrupted' } } })
+    })
+    expect(appServer.startTurn).not.toHaveBeenCalled()
+  })
+
+  it.each(['item notification', 'completion snapshot', 'resume snapshot'])('filters delivered inputs before restarting using the %s', async (source) => {
+    const { result, listener } = await runningConversation()
+    await act(async () => { await result.current.sendMessage(input, 'interject') })
+    const delivered = userMessage(vi.mocked(appServer.steerTurn).mock.calls[0][0].clientUserMessageId)
+    await act(async () => { await result.current.sendMessage(input, 'interject') })
+    expect(result.current.pendingSteers.active).toHaveLength(2)
+    if (source === 'resume snapshot') {
+      vi.mocked(appServer.resumeThread).mockResolvedValueOnce({
+        ...resumeResponse('active'),
+        initialTurnsPage: { data: [{ ...running, items: [delivered] }], nextCursor: null },
+        harnessOwnership: { turnId: running.id, owned: true, canTakeOver: false },
+      })
+      await act(async () => { await result.current.selectThread('active') })
+      expect(result.current.pendingSteers.active).toHaveLength(1)
+    }
+    vi.mocked(appServer.startTurn).mockResolvedValueOnce({ turn: { ...running, id: 'restarted-turn' } })
+    await act(async () => {
+      await result.current.stopTurn()
+      if (source === 'item notification') {
+        listener({ method: 'item/completed', params: { threadId: 'active', turnId: running.id, item: delivered } })
+      }
+      listener({ method: 'turn/completed', params: {
+        threadId: 'active',
+        turn: { ...running, status: 'interrupted', items: source === 'completion snapshot' ? [delivered] : [] },
+      } })
+    })
+    expect(appServer.startTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: 'active', input }))
+    expect(result.current.pendingSteers.active ?? []).toEqual([])
+  })
+
+  it('does not show a card when the steer reply arrives after the turn ends', async () => {
+    const { result, listener } = await runningConversation()
+    vi.mocked(appServer.steerTurn).mockImplementationOnce(async () => {
+      listener({ method: 'turn/completed', params: { threadId: 'active', turn: { ...running, status: 'completed' } } })
+    })
+    await act(async () => { await result.current.sendMessage(input, 'interject') })
+    expect(result.current.pendingSteers.active ?? []).toEqual([])
+    expect(appServer.startTurn).not.toHaveBeenCalled()
+  })
+
+  it('clears stale cards when the turn finishes normally after a stop request', async () => {
+    const { result, listener } = await runningConversation()
+    await act(async () => { await result.current.sendMessage(input, 'interject') })
+    await act(async () => {
+      await result.current.stopTurn()
+      listener({ method: 'turn/completed', params: { threadId: 'active', turn: { ...running, status: 'completed' } } })
+    })
+    expect(appServer.startTurn).not.toHaveBeenCalled()
+    expect(result.current.pendingSteers.active ?? []).toEqual([])
+  })
+})
 
 describe('async question submission', () => {
   const activeResponse = (owned: boolean) => ({
