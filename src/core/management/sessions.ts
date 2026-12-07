@@ -52,7 +52,7 @@ export async function searchSessions(p: Record<string, unknown>) {
       archived, createdAt: s.createdAt, updatedAt: s.updatedAt })), nextCursor: continuation(scope, page.nextCursor) }
 }
 
-function conversationMessage(id: string, entry: ThreadItemEntry, maxChars: number) {
+export function conversationMessage(id: string, entry: ThreadItemEntry, maxChars: number) {
   const { item } = entry
   if (item.type !== 'userMessage' && item.type !== 'agentMessage') return null
   const text = item.type === 'agentMessage' ? item.text ?? '' : (item.content ?? []).map(input => {

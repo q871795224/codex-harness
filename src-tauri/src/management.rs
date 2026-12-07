@@ -5,6 +5,7 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex}, time::Duration};
 use tokio::sync::oneshot;
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+pub const RELAY_READ_REFERENCE: &str = "relay.readReference";
 const MAX_REQUESTS: usize = 4096;
 type Outcome = Result<Value, String>;
 type Emitter = Arc<dyn Fn(&ManagementRequest) -> Result<(), String> + Send + Sync>;
@@ -34,6 +35,7 @@ fn is_read(method: &str) -> bool {
             | "sessions.search"
             | "sessions.history"
             | "messages.get"
+            | RELAY_READ_REFERENCE
             | "plugins.list"
             | "skills.list"
             | "mcp.list"

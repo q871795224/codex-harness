@@ -140,8 +140,8 @@ impl ClaudeRuntime {
                     .ok_or("Claude 路由会话已归档或不存在")?;
                 params["cwd"] = json!(session.cwd);
                 params["providerSessionId"] = json!(session.provider_session_id);
-                params["projectTools"] = crate::relay_sessions::definitions();
-                params["relayInstructions"] = json!(crate::relay_sessions::DEVELOPER_INSTRUCTIONS);
+                params["projectTools"] = crate::relay_sessions::claude_definitions();
+                params["relayInstructions"] = json!(crate::relay_sessions::claude_instructions());
             } else {
                 params["projectTools"] = crate::project_tools::definitions();
             }

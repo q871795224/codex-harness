@@ -2,6 +2,8 @@ import { parseMessageLocator } from '../domain/messageLocator'
 import { appServer } from '../runtime/appServerClient'
 import { runtime } from '../runtime/bridge'
 import { hydrateClaudeHistory } from '../claude/history'
+import { conversationMessage, readSessionHistory } from './sessions'
+import { boolean, keys, string } from './validation'
 
 /** Read the precise persisted item, including unloaded history, without resuming a thread. */
 export async function readMessage(reference: string) {
@@ -38,4 +40,21 @@ export async function readMessage(reference: string) {
     if (cursor) seen.add(cursor)
   } while (cursor)
   throw new Error('消息不存在，或尚未持久化；请核对消息引用')
+}
+
+/** Return only conversation text to the relay model. Resolve the exact reference
+ * before using its session ID for any further history reads. */
+export async function readRelayReference(params: Record<string, unknown>) {
+  keys(params, ['reference', 'history', 'cursor'])
+  const reference = string(params.reference, 'reference', 20_000)
+  const includeHistory = params.history === undefined ? false : boolean(params.history, 'history')
+  const cursor = params.cursor === undefined ? undefined : string(params.cursor, 'cursor', 20_000)
+  const { provider, session, threadId, turnId, item } = await readMessage(reference)
+  const message = conversationMessage(threadId, { turnId, item }, 6000)
+  if (!message) throw new Error('引用未指向用户或助理消息')
+  const history = includeHistory || cursor ? await readSessionHistory({
+    id: threadId, direction: 'desc', limit: 8, maxMessageChars: 3000,
+    ...(cursor === undefined ? {} : { cursor }),
+  }) : undefined
+  return { provider, session, message, ...(history ? { history } : {}) }
 }
