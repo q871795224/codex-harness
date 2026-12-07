@@ -417,11 +417,11 @@ impl AppServerManager {
                 tools.push(tool.clone());
             }
         }
-        // developerInstructions only lives for one load; restore it whenever a relay root resumes.
+        // developerInstructions only lives for one load; restore it whenever a relay root or child resumes.
         if method == "thread/resume" {
             if let Some(thread) = params["threadId"].as_str() {
-                if crate::relay_sessions::is_relay(&self.state, thread)? {
-                    params["developerInstructions"] = json!(crate::relay_sessions::DEVELOPER_INSTRUCTIONS);
+                if let Some(instructions) = crate::relay_sessions::resume_instructions(&self.state, thread)? {
+                    params["developerInstructions"] = json!(instructions);
                 }
             }
         }

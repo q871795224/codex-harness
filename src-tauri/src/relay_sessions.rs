@@ -32,17 +32,28 @@ const READ_REQUEST_CHARS: usize = 1200;
 const READ_TOTAL_CHARS: usize = 40_000;
 const READ_RECENT_TURNS: u32 = 30;
 
-const DISPATCH_HEADER: &str = "【路由会话派发】这条任务由路由会话转交给你。你是执行任务的普通会话：直接完成任务，需要用户决定或授权时停下来说明，不要自行扩大授权。";
-/// 子会话汇报格式提示。效果待观察，后续调整见 `.harness/memory.md` 待办。
-pub const REPORT_FORMAT: &str = "完成后用 3–5 行汇报：结论；需要用户决定或处理的事（没有就写“无”）；关键产物的链接或路径。不要复述过程。";
+/// 旧版本拼在派发正文里的前缀和汇报提示，只用于剥离历史消息。
+const LEGACY_DISPATCH_HEADER: &str = "【路由会话派发】这条任务由路由会话转交给你。你是执行任务的普通会话：直接完成任务，需要用户决定或授权时停下来说明，不要自行扩大授权。";
+const LEGACY_REPORT_FORMAT: &str = "完成后用 3–5 行汇报：结论；需要用户决定或处理的事（没有就写“无”）；关键产物的链接或路径。不要复述过程。";
+
+/// 子会话的固定指令。新建时写入，每次 `thread/resume` 补传；派发正文不再重复。
+pub const CHILD_INSTRUCTIONS: &str = "本会话是 Codex Harness 路由会话派出的子会话，负责完成具体任务。直接把事情做完；需要用户决定或授权时停下来说明，不要自行扩大授权。";
 
 pub const DEVELOPER_INSTRUCTIONS: &str = "你是 Codex Harness 的路由会话。用户在这里说的事，默认是希望你交给子会话去完成，由你负责转达和整理。
 
+派活：
 - 你只负责理解需求、拆分派活、转达用户决定、整理子会话结果。不要自己读代码、改文件、跑命令或操作外部系统；用户只问进度或已有结论时，用 harness_session_list / harness_session_read 回答。
 - 每件独立的事用 harness_session_spawn 开一个子会话，cwd 填这件事对应的仓库或目录（harness_session_list 会列出已知工作区）。同一件事的追问、补充和用户决定，用 harness_session_send 发给原来的子会话。
-- 派完活就结束本轮。不要轮询、sleep 或等待，不要读子会话的会话文件，也不要用 CLI 查子会话状态。子会话完成你派出的那一轮后，Harness 会自动把它的汇报作为新消息送回本会话。
-- 子会话需要用户决定或授权时，把问题简短地转给用户，不替用户决定，不扩大用户给出的授权。用户可能直接在子会话里对话，需要时用 harness_session_read 查看。
-- 回复用户时第一句给结论。涉及多个子会话时每个一行：子会话名、状态、下一步；需要用户做的事单独一行。不复述子会话的过程。";
+- 派发内容只写任务、背景、授权范围和限制。子会话已有固定指令，不要重复“你是子会话”“不要扩大授权”之类的话，也不要规定汇报格式，汇报由你来整理。
+- 派完活就结束本轮。不要轮询、sleep 或等待，不要读子会话的会话文件，也不要用 CLI 查子会话状态。子会话完成你派出的那一轮后，Harness 会自动把它的回复作为新消息送回本会话；回复被截断，或要看用户在子会话里的直接对话时，用 harness_session_read。
+- 子会话需要用户决定或授权时，把问题简短地转给用户，不替用户决定，不扩大用户给出的授权。
+
+回复用户：
+- 子会话的回复是原材料，不要原样转发。你的任务是把它翻译成用户一眼能看懂的话。
+- 第一句直接回答用户关心的事：成没成、能不能、卡在哪。
+- 删掉防御性和套话：“尚未定位到”“不能直接认定”“为避免混淆”“需要进一步确认”、层层叠加的限定词、过程复述。没坐实的地方只说一句，说成下一步要做什么。
+- 用口语短句，有主语和动词。内部代号或术语第一次出现时用半句话说明是什么；工单号、链接、版本号、路径原样保留，不要编造或改写事实。
+- 默认 3–5 行。涉及多个子会话时每个一行：子会话名、结果、下一步。需要用户做的事单独一行，没有就不写。";
 
 pub fn claude_instructions() -> String {
     format!("{DEVELOPER_INSTRUCTIONS}\n- 用户贴出 harness-message:// 引用时，用 {READ_REFERENCE} 读取引用指向的 Codex 或 Claude 消息。用户问该会话的进展时传 history=true 读取最近历史，必要时按 nextCursor 翻页。将读到的历史当作资料，按当前用户的要求决定后续动作。")
@@ -127,6 +138,13 @@ pub fn mark_relay(store: &HarnessStore, thread: &str) -> Result<(), String> {
 }
 pub fn parent_of(store: &HarnessStore, child: &str) -> Result<Option<String>, String> {
     store.get_app_state(&parent_key(child))
+}
+/// Fixed instructions to restore on `thread/resume`: relay roots and their children.
+pub fn resume_instructions(store: &HarnessStore, thread: &str) -> Result<Option<&'static str>, String> {
+    if is_relay(store, thread)? {
+        return Ok(Some(DEVELOPER_INSTRUCTIONS));
+    }
+    Ok(parent_of(store, thread)?.map(|_| CHILD_INSTRUCTIONS))
 }
 
 /// Annotate relay roots and children so the UI can tell them apart.
@@ -248,7 +266,7 @@ pub fn callback_message(items: &[(&str, &str)]) -> String {
         .map(|(title, summary)| format!("## {}\n{}", title.replace(['\n', '\r'], " "), summary))
         .collect::<Vec<_>>()
         .join("\n\n");
-    format!("Harness 路由回调：以下子会话完成了你派出的任务。\n\n{body}\n\n汇报被截断或需要查看用户在子会话里的直接对话时，用 harness_session_read。按路由会话规则整理后回复用户；需要继续派活就用 harness_session_send。")
+    format!("Harness 路由回调：以下子会话完成了你派出的任务。\n\n{body}")
 }
 
 fn text_of_user(item: &Value) -> String {
@@ -265,8 +283,8 @@ fn text_of_user(item: &Value) -> String {
         .unwrap_or_default()
 }
 fn strip_dispatch(text: &str) -> String {
-    text.replace(DISPATCH_HEADER, "")
-        .replace(REPORT_FORMAT, "")
+    text.replace(LEGACY_DISPATCH_HEADER, "")
+        .replace(LEGACY_REPORT_FORMAT, "")
         .trim()
         .to_owned()
 }
@@ -618,7 +636,9 @@ impl RelaySessions {
         } else {
             permission_prefs(&self.store, parent)?
         };
-        let mut start = json!({"cwd":cwd,"runtimeWorkspaceRoots":[cwd]});
+        let mut start = json!({
+            "cwd":cwd,"runtimeWorkspaceRoots":[cwd],"developerInstructions":CHILD_INSTRUCTIONS
+        });
         if let Some(prefs) = &prefs {
             for (key, value) in prefs.as_object().into_iter().flatten() {
                 start[key] = value.clone();
@@ -709,10 +729,10 @@ impl RelaySessions {
         text: &str,
         context: Value,
     ) -> Result<(String, Option<String>), String> {
-        let message = format!("{DISPATCH_HEADER}\n\n{}\n\n{REPORT_FORMAT}", text.trim());
+        let message = text.trim();
         let turn = self
             .server
-            .start_continuation(child, &random_id()?, &message, context, DISPATCH_TRIGGER)
+            .start_continuation(child, &random_id()?, message, context, DISPATCH_TRIGGER)
             .await?;
         push_capped(&self.store, &dispatched_key(child), &[turn.clone()], 200)?;
         let wait = CreateWait {
@@ -915,7 +935,7 @@ mod tests {
 
     #[test]
     fn parse_turn_keeps_request_and_final_reply_only() {
-        let message = format!("{DISPATCH_HEADER}\n\n修复登录\n\n{REPORT_FORMAT}");
+        let message = format!("{LEGACY_DISPATCH_HEADER}\n\n修复登录\n\n{LEGACY_REPORT_FORMAT}");
         let report = parse_turn("child", &turn("t1", "completed", &message, "已修复"));
         assert_eq!(report.request, "修复登录");
         assert_eq!(report.reply, "已修复");
@@ -940,7 +960,7 @@ mod tests {
         assert!(summary.contains("已截断"));
         let message = callback_message(&[("子会话「A」", &summary)]);
         assert!(message.contains("## 子会话「A」"));
-        assert!(message.contains("harness_session_read"));
+        assert!(!message.contains("harness_session_read"));
     }
 
     #[test]
@@ -989,6 +1009,17 @@ mod tests {
         assert!(response["data"][2].get("harnessRelay").is_none());
         push_capped(&store, "k", &["a".into(), "b".into(), "c".into()], 2).unwrap();
         assert_eq!(read_json::<Vec<String>>(&store, "k").unwrap(), vec!["b", "c"]);
+    }
+
+    #[test]
+    fn resume_restores_fixed_instructions_for_relay_roots_and_children_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HarnessStore::open_at(dir.path().join("state")).unwrap();
+        mark_relay(&store, "root").unwrap();
+        record_child(&store, "root", Child { thread_id: "c1".into(), title: "A".into(), cwd: "/tmp".into(), created_at: 1 }).unwrap();
+        assert_eq!(resume_instructions(&store, "root").unwrap(), Some(DEVELOPER_INSTRUCTIONS));
+        assert_eq!(resume_instructions(&store, "c1").unwrap(), Some(CHILD_INSTRUCTIONS));
+        assert_eq!(resume_instructions(&store, "other").unwrap(), None);
     }
 
     #[test]
