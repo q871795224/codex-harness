@@ -28,6 +28,7 @@ import type {
   RecapGenerationSettings,
   Thread,
   ThreadDetail,
+  ThreadItem,
   ThreadSort,
   ThreadTokenUsage,
   TurnPlanStep,
@@ -154,6 +155,12 @@ type ViewMode = ThreadViewMode
 
 type DetailDeltaType = 'agentMessageDelta' | 'commandOutputDelta'
 
+interface TrackedSteer {
+  threadId: string
+  turnId: string
+  pending: PendingSteer | null
+}
+
 interface PendingDetailDelta {
   threadId: string
   itemId: string
@@ -215,6 +222,52 @@ export function useHarness() {
   const [queues, setQueues] = useState<Record<string, QueuedSubmission[]>>({})
   const [approvals, setApprovals] = useState<Record<string, ApprovalRequest[]>>({})
   const [pendingSteers, setPendingSteers] = useState<Record<string, PendingSteer[]>>({})
+  const trackedSteersRef = useRef(new Map<string, TrackedSteer>())
+  const publishPendingSteers = useCallback((threadId: string) => {
+    const pending = [...trackedSteersRef.current.values()].flatMap((steer) =>
+      steer.threadId === threadId && steer.pending ? [steer.pending] : [])
+    setPendingSteers((current) => ({ ...current, [threadId]: pending }))
+  }, [])
+
+  const trackSteer = useCallback(async (
+    threadId: string, turnId: string, clientId: string, submit: () => Promise<PendingSteer | null>,
+  ) => {
+    const tracked: TrackedSteer = { threadId, turnId, pending: null }
+    // The user item can arrive before the steer RPC returns.
+    trackedSteersRef.current.set(clientId, tracked)
+    try {
+      const pending = await submit()
+      if (trackedSteersRef.current.get(clientId) !== tracked) return
+      if (pending) {
+        tracked.pending = pending
+        publishPendingSteers(threadId)
+      } else {
+        trackedSteersRef.current.delete(clientId)
+      }
+    } catch (error) {
+      if (trackedSteersRef.current.get(clientId) === tracked) trackedSteersRef.current.delete(clientId)
+      throw error
+    }
+  }, [publishPendingSteers])
+
+  const submitTrackedActiveInput = useCallback(async (params: Parameters<typeof submitActiveTurnInput>[1]) => {
+    if (params.mode === 'queue') {
+      await submitActiveTurnInput(appServer, params)
+      return
+    }
+    await trackSteer(params.threadId, params.activeTurnId, params.clientUserMessageId, async () => {
+      const result = await submitActiveTurnInput(appServer, params)
+      return result.kind === 'steered' ? result.pending : null
+    })
+  }, [trackSteer])
+
+  const acknowledgeSteer = useCallback((threadId: string, turnId: string, item: ThreadItem) => {
+    if (item.type !== 'userMessage' || typeof item.clientId !== 'string') return
+    const tracked = trackedSteersRef.current.get(item.clientId)
+    if (tracked?.threadId !== threadId || tracked.turnId !== turnId) return
+    trackedSteersRef.current.delete(item.clientId)
+    if (tracked.pending) publishPendingSteers(threadId)
+  }, [publishPendingSteers])
   const [activeTurnIds, setActiveTurnIds] = useState<Record<string, string>>({})
   const [startingThreadIds, setStartingThreadIds] = useState<Record<string, boolean>>({})
   const [ownedActiveThreads, setOwnedActiveThreads] = useState<Record<string, boolean>>({})
@@ -244,7 +297,7 @@ export function useHarness() {
   const selectedThreadIdRef = useRef<string | null>(null)
   const nextThreadCwdRef = useRef<string | null>(null)
   const threadsRef = useRef<Thread[]>([])
-  const pendingRestartRef = useRef<Record<string, PendingSteer[]>>({})
+  const pendingRestartRef = useRef(new Map<string, Set<string>>())
   const locallyStartingRef = useRef(new Set<string>())
   const unstartedDraftThreadIdsRef = useRef(new Set<string>())
   const pendingCatalogThreadIdsRef = useRef(new Set<string>())
@@ -805,6 +858,7 @@ export function useHarness() {
 
   const applyResumedThread = useCallback(async (threadId: string, response: ResumeThreadResponse, loadQueueAfter = true) => {
     const resumedDetail = resumedThreadDetail(response)
+    for (const { turnId, item } of resumedDetail.items) acknowledgeSteer(threadId, turnId, item)
     const activeTurnId = resumedDetail.activeTurnId
     const ownership = syncResumedTurn({
       activeTurnIds: activeTurnIdsRef.current,
@@ -822,7 +876,7 @@ export function useHarness() {
     updateThread(threadId, (current) => ({ ...current, ...resumedDetail.thread }))
     void mapThreadRoots([resumedDetail.thread])
     if (loadQueueAfter) await loadQueue(threadId)
-  }, [commitTurnOwnership, loadQueue, mapThreadRoots, updateThread])
+  }, [acknowledgeSteer, commitTurnOwnership, loadQueue, mapThreadRoots, updateThread])
 
   const takeOverThread = useCallback(async () => {
     const threadId = selectedThreadIdRef.current
@@ -1922,23 +1976,15 @@ export function useHarness() {
 
       const clientUserMessageId = newClientId()
       await saveMessageReferences(clientUserMessageId, input, references)
-      const result = await submitActiveTurnInput(appServer, {
+      await submitTrackedActiveInput({
         threadId,
         activeTurnId,
         clientUserMessageId,
         input,
         mode,
       })
-      if (result.kind === 'queued') {
-        if (!assistant) await completeRouteFeedbackOnSend(threadId, clientUserMessageId)
-        await loadQueue(threadId)
-        return
-      }
-      setPendingSteers((current) => ({
-        ...current,
-        [threadId]: [...(current[threadId] ?? []), result.pending],
-      }))
       if (!assistant) await completeRouteFeedbackOnSend(threadId, clientUserMessageId)
+      if (mode === 'queue') await loadQueue(threadId)
     } catch (error) {
       notify('无法发送消息', 'error', error, { threadId })
       throw error
@@ -1950,7 +1996,7 @@ export function useHarness() {
         setSubmissionPhase(startedThreadId, null)
       }
     }
-  }, [completeRouteFeedbackOnSend, loadQueue, maybeGenerateThreadTitle, notify, prepareRoutedDraft, recreateDraftThreadForSelectedCwd, setAutomaticWorkspace, setSubmissionPhase, startTurn, updateDetail, updateThread, workspaces])
+  }, [completeRouteFeedbackOnSend, loadQueue, maybeGenerateThreadTitle, notify, prepareRoutedDraft, recreateDraftThreadForSelectedCwd, setAutomaticWorkspace, setSubmissionPhase, startTurn, submitTrackedActiveInput, updateDetail, updateThread, workspaces])
 
   const prepareRemoteThread = useCallback(async (threadId: string): Promise<boolean> => {
     const response = await appServer.resumeThread(resumeThreadRequest(threadId, threadsRef.current.find((thread) => thread.id === threadId)?.cwd))
@@ -2013,18 +2059,19 @@ export function useHarness() {
     if (!threadId) return
     const turnId = activeTurnIdsRef.current[threadId]
     if (!turnId || !ownedActiveThreadsRef.current[threadId]) return
-    const steers = pendingSteers[threadId] ?? []
-    if (steers.length > 0) pendingRestartRef.current[threadId] = steers
+    const clientIds = new Set([...trackedSteersRef.current].flatMap(([id, steer]) =>
+      steer.threadId === threadId && steer.turnId === turnId && steer.pending ? [id] : []))
+    if (clientIds.size > 0) pendingRestartRef.current.set(turnId, clientIds)
     setBusy((current) => ({ ...current, stop: true }))
     try {
       await appServer.interruptTurn(threadId, turnId)
     } catch (error) {
-      delete pendingRestartRef.current[threadId]
+      pendingRestartRef.current.delete(turnId)
       notify('无法停止当前轮', 'error', error, { threadId })
     } finally {
       setBusy((current) => ({ ...current, stop: false }))
     }
-  }, [notify, pendingSteers])
+  }, [notify])
 
   const interruptAgentThread = useCallback(async (threadId: string) => {
     const turnId = activeTurnIdsRef.current[threadId]
@@ -2071,10 +2118,8 @@ export function useHarness() {
     }
     setBusy((current) => ({ ...current, [`promote:${queue.id}`]: true }))
     try {
-      const pending = await promoteQueuedSubmission(appServer, threadId, activeTurnId, queue)
-      setPendingSteers((current) => ({
-        ...current, [threadId]: [...(current[threadId] ?? []), pending],
-      }))
+      await trackSteer(threadId, activeTurnId, queue.clientUserMessageId,
+        () => promoteQueuedSubmission(appServer, threadId, activeTurnId, queue))
       setQueues((current) => ({ ...current, [threadId]: (current[threadId] ?? []).filter((item) => item.id !== queue.id) }))
     } catch (error) {
       await loadQueue(threadId)
@@ -2082,7 +2127,7 @@ export function useHarness() {
     } finally {
       setBusy((current) => ({ ...current, [`promote:${queue.id}`]: false }))
     }
-  }, [loadQueue, notify])
+  }, [loadQueue, notify, trackSteer])
 
   const startQueue = useCallback(async (targetThreadId?: string) => {
     const threadId = targetThreadId ?? selectedThreadIdRef.current
@@ -2228,17 +2273,13 @@ export function useHarness() {
           await startTurn(request.threadId, null, input)
         } else {
           if (!ownedActiveThreadsRef.current[request.threadId]) throw new Error('该会话正由其他客户端运行；请等待当前轮结束。')
-          const result = await submitActiveTurnInput(appServer, {
+          await submitTrackedActiveInput({
             threadId: request.threadId,
             activeTurnId,
             clientUserMessageId: newClientId(),
             input,
             mode: 'interject',
           })
-          if (result.kind === 'steered') setPendingSteers((current) => ({
-            ...current,
-            [request.threadId]: [...(current[request.threadId] ?? []), result.pending],
-          }))
         }
         return
       }
@@ -2257,7 +2298,7 @@ export function useHarness() {
       notify(request.method === 'item/tool/requestUserInput' || request.method === ASYNC_USER_INPUT_METHOD ? '无法提交回答' : '无法提交审批结果', 'error', error, { threadId: request.threadId })
       if (propagateError || request.method === ASYNC_USER_INPUT_METHOD || request.method === 'item/tool/requestUserInput') throw error
     }
-  }, [notify, persistBadge, startTurn])
+  }, [notify, persistBadge, startTurn, submitTrackedActiveInput])
 
   const handleTitleGeneratorEvent = useCallback((method: string, params: JsonObject): boolean => {
     const generatorThreadId = eventThreadId(params)
@@ -2478,15 +2519,7 @@ export function useHarness() {
         if (questionRequest) emitQuestion(questionRequest)
         const observedAt = Date.now()
         updateDetail(threadId, (detail) => reduceThreadDetailEvent(detail, { type: 'itemUpserted', turnId, item, observedAt, phase: method === 'item/started' ? 'started' : 'completed' }))
-        if (item.type === 'userMessage') {
-          const clientId = typeof item.clientId === 'string' ? item.clientId : null
-          if (clientId) {
-            setPendingSteers((current) => ({
-              ...current,
-              [threadId]: (current[threadId] ?? []).filter((steer) => steer.clientUserMessageId !== clientId),
-            }))
-          }
-        }
+        acknowledgeSteer(threadId, turnId, item)
       }
       return
     }
@@ -2556,10 +2589,22 @@ export function useHarness() {
           for (const listener of turnCompletedListenersRef.current) listener(completedEvent)
         }
 
-        const restarts = pendingRestartRef.current[threadId]
-        if (restarts?.length) {
-          delete pendingRestartRef.current[threadId]
-          setPendingSteers((current) => ({ ...current, [threadId]: [] }))
+        for (const item of turn.items) acknowledgeSteer(threadId, turn.id, item)
+        const restartClientIds = completionMatchesActive && turn.status === 'interrupted'
+          ? pendingRestartRef.current.get(turn.id)
+          : undefined
+        pendingRestartRef.current.delete(turn.id)
+        const restarts: PendingSteer[] = []
+        let clearedCards = false
+        for (const [id, steer] of trackedSteersRef.current) {
+          if (steer.threadId !== threadId || steer.turnId !== turn.id) continue
+          trackedSteersRef.current.delete(id)
+          if (!steer.pending) continue
+          clearedCards = true
+          if (restartClientIds?.has(id)) restarts.push(steer.pending)
+        }
+        if (clearedCards) publishPendingSteers(threadId)
+        if (restarts.length > 0) {
           void restartedMessageReferences(restarts).then((references) => startTurn(threadId, null, restartInputs(restarts), 'conversation-restart', references)).catch((error) => {
             notify('插话未能在停止后继续发送', 'error', error, { threadId })
           })
@@ -2607,7 +2652,7 @@ export function useHarness() {
         }
       }
     }
-  }, [commitTurnOwnership, handleRecapGeneratorEvent, handleTitleGeneratorEvent, loadQueue, mapThreadRoots, notify, persistBadge, queueDetailDelta, refreshThreads, setActiveTurn, setThreadStarting, startTurn, updateDetail, updateThread])
+  }, [acknowledgeSteer, commitTurnOwnership, handleRecapGeneratorEvent, handleTitleGeneratorEvent, loadQueue, mapThreadRoots, notify, persistBadge, publishPendingSteers, queueDetailDelta, refreshThreads, setActiveTurn, setThreadStarting, startTurn, updateDetail, updateThread])
 
   useEffect(() => {
     let disposed = false
