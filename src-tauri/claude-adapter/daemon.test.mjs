@@ -219,12 +219,22 @@ export function query({prompt, options}) {
       while (!responses.has(current)) await new Promise(resolve => setTimeout(resolve, 1))
       yield {type:'result',subtype:'success',session_id:'native-relay',user_message_uuid:message.uuid,
         result:JSON.stringify({toolResult:responses.get(current).result, tools:options.tools,
-          allowed:options.allowedTools, instructions:options.systemPrompt, resume:options.resume ?? null})}
+          allowed:options.allowedTools, instructions:options.systemPrompt, resume:options.resume ?? null,
+          settingSources:options.settingSources, gateway:options.env.ANTHROPIC_BASE_URL,
+          token:options.env.ANTHROPIC_AUTH_TOKEN, path:options.env.PATH})}
       yield {type:'system',subtype:'session_state_changed',state:'idle'}
     }
   } }
 }`)
   assert.equal((await daemon.request('initialize')).relaySessions, true)
+  await mkdir(join(daemon.home, '.claude'))
+  await writeFile(join(daemon.home, '.claude', 'settings.json'), JSON.stringify({
+    env: {
+      ANTHROPIC_BASE_URL: 'http://127.0.0.1:15721',
+      ANTHROPIC_AUTH_TOKEN: 'fixture-token',
+      PATH: '/settings-path',
+    },
+  }))
   const projectTools = [{name:'harness_session_spawn',description:'Delegate',inputSchema:{type:'object',
     properties:{task:{type:'string'}},required:['task'],additionalProperties:false}}]
   for (const [turnId, text, extra] of [
@@ -244,11 +254,16 @@ export function query({prompt, options}) {
     daemon.reply(rpc.id, {success:true,contentItems:[{type:'inputText',text:'Codex child dispatched'}]})
     const event = await waitFor(() => daemon.messages.find(event => event.method === 'turn/completed' && event.params.turnId === turnId))
     const result = JSON.parse(event.params.result)
+    assert.deepEqual(result.settingSources, [])
+    assert.equal(result.gateway, turnId === 'turn-1' ? 'http://127.0.0.1:15721' : 'https://explicit.example')
+    assert.equal(result.token, turnId === 'turn-1' ? 'fixture-token' : undefined)
+    assert.equal(result.path, process.env.PATH)
     assert.deepEqual(result.tools, [])
     assert.deepEqual(result.allowed, ['mcp__harness__harness_session_spawn'])
     assert.equal(result.instructions, 'Use mcp__harness__harness_session_spawn.')
     assert.equal(result.resume, extra.providerSessionId ?? null)
     assert.equal(result.toolResult.content[0].text, 'Codex child dispatched')
+    if (turnId === 'turn-1') await writeFile(daemon.secrets, 'ANTHROPIC_BASE_URL=https://explicit.example')
   }
   assert.ok(!daemon.messages.some(event => event.method === 'project/toolCall'))
 })

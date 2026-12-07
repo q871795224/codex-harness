@@ -6,6 +6,7 @@ import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { z } from 'zod'
 
+const GATEWAY_ENVIRONMENT_KEYS = ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY']
 const ALLOWED_ENVIRONMENT = new Set([
   'HOME',
   'PATH',
@@ -16,9 +17,7 @@ const ALLOWED_ENVIRONMENT = new Set([
   'LANG',
   'LC_ALL',
   'CLAUDE_CONFIG_DIR',
-  'ANTHROPIC_BASE_URL',
-  'ANTHROPIC_AUTH_TOKEN',
-  'ANTHROPIC_API_KEY',
+  ...GATEWAY_ENVIRONMENT_KEYS,
   'NODE_EXTRA_CA_CERTS',
   'SSL_CERT_FILE',
   'HTTP_PROXY',
@@ -35,7 +34,7 @@ for (const key of Object.keys(process.env)) {
 // those mutations out of both the launch allowlist and reuse comparisons.
 const inheritedEnvironment = { ...process.env }
 
-async function queryEnvironment() {
+async function queryEnvironment(relay = false) {
   const configured = Object.create(null)
   if (process.env.HOME) {
     let content
@@ -55,7 +54,25 @@ async function queryEnvironment() {
     }
   }
   // Keep explicit values local to this query so edits and removals take effect next time.
-  return { ...configured, ...inheritedEnvironment, CLAUDE_AGENT_SDK_CLIENT_APP: 'codex-harness' }
+  const env = { ...configured, ...inheritedEnvironment, CLAUDE_AGENT_SDK_CLIENT_APP: 'codex-harness' }
+  // Keep relay tools isolated while using the same gateway as Claude Code.
+  // An explicit gateway configuration takes precedence as a unit to keep credentials with their endpoint.
+  if (relay && !GATEWAY_ENVIRONMENT_KEYS.some(key => Object.hasOwn(env, key))) {
+    const configDir = env.CLAUDE_CONFIG_DIR || (env.HOME && join(env.HOME, '.claude'))
+    if (configDir) {
+      let settings
+      try {
+        settings = JSON.parse(await readFile(join(configDir, 'settings.json'), 'utf8'))
+      } catch (error) {
+        if (error?.code !== 'ENOENT') throw new Error('无法读取 Claude 用户设置中的网关配置')
+      }
+      for (const key of GATEWAY_ENVIRONMENT_KEYS) {
+        const value = settings?.env?.[key]
+        if (typeof value === 'string') env[key] = value
+      }
+    }
+  }
+  return env
 }
 
 let sdk
@@ -632,11 +649,12 @@ async function startTurn(params, client) {
   activeTurns.set(sessionId, active)
   try {
     const message = await userMessage(params.input, active.providerMessageId)
-    const env = await queryEnvironment()
     const permissionMode = params.permissionMode ?? 'default'
     const settings = { cwd: params.cwd, model: params.model ?? null, effort: params.effort ?? null,
       permissionMode, maxTurns: params.maxTurns ?? DEFAULT_MAX_TURNS,
       projectTools: params.projectTools ?? [], relayInstructions: params.relayInstructions ?? null }
+    const relay = Boolean(settings.relayInstructions)
+    const env = await queryEnvironment(relay)
     const key = createHash('sha256').update(JSON.stringify([settings,
       Object.keys(env).sort().map(key => [key, env[key]])])).digest('hex')
     let runtime = sessionQueries.get(sessionId)
@@ -655,7 +673,7 @@ async function startTurn(params, client) {
     if (!runtime) {
       const abortController = new AbortController()
       runtime = { sessionId, key, input: inputQueue(), abortController,
-        relay: Boolean(settings.relayInstructions), backgroundTasks: new Map(), costBase: state.totalCostUsd, closing: false, projectClient: client }
+        relay, backgroundTasks: new Map(), costBase: state.totalCostUsd, closing: false, projectClient: client }
       runtime.query = query({ prompt: runtime.input, options: {
         cwd: params.cwd,
         ...(state.providerSessionId ? { resume: state.providerSessionId } : {}),
