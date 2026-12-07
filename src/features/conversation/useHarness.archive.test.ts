@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AppServerEvent, Thread, Turn } from '../../core/domain/codex'
 import { runtime } from '../../core/runtime/bridge'
 import { appServer } from '../../core/runtime/appServerClient'
+import { relayTree } from '../navigation/relayTree'
 import { useHarness } from './useHarness'
 import * as messageReferences from './messageReferences'
 
@@ -26,6 +27,7 @@ vi.mock('../../core/runtime/bridge', () => ({
     setThreadState: vi.fn().mockResolvedValue(undefined),
     mapThreadWorkspaces: vi.fn().mockResolvedValue({}),
     listenEvents: vi.fn().mockResolvedValue(() => {}),
+    listenAsyncWaitStarted: vi.fn().mockResolvedValue(() => {}),
     listenTransport: vi.fn().mockResolvedValue(() => {}),
   },
 }))
@@ -71,6 +73,51 @@ beforeEach(() => {
   vi.mocked(appServer.listThreads).mockImplementation(async (params) => page(params.archived ? 'archived' : 'active'))
 })
 afterEach(cleanup)
+
+describe('relay child navigation', () => {
+  const parent = { ...thread('claude:relay'), provider: 'claude' as const, harnessRelay: true }
+  const child = { ...thread('child'), name: 'Relay task', harnessRelayParent: parent.id }
+
+  it('shows a dispatched child under its parent before the catalog catches up', async () => {
+    const { result } = await ready()
+    const onEvent = vi.mocked(runtime.listenEvents).mock.calls.at(-1)![0]
+    const onStarted = vi.mocked(runtime.listenAsyncWaitStarted).mock.calls.at(-1)![0]
+    const earlyCatalog = deferred<ReturnType<typeof page>>()
+    vi.mocked(appServer.listThreads).mockReturnValueOnce(earlyCatalog.promise)
+    vi.mocked(appServer.resumeThread).mockResolvedValueOnce({ ...resumeResponse(child.id), thread: child })
+
+    act(() => onEvent({ method: 'thread/started', params: { thread: thread(child.id) } }))
+    await act(async () => { onStarted({ threadId: child.id, turnId: 'first-turn' }) })
+    await act(async () => { earlyCatalog.resolve(page('active')) })
+
+    const tree = relayTree([parent, ...result.current.threads])
+    expect(tree.childrenOf.get(parent.id)).toEqual([expect.objectContaining({ id: child.id, name: child.name })])
+    expect(tree.roots.map((item) => item.id)).toEqual([parent.id, 'active'])
+    expect(result.current.selectedThreadId).toBeNull()
+
+    await act(async () => { await result.current.searchThreads('unrelated') })
+    expect(result.current.threads.map((item) => item.id)).toEqual(['active'])
+    await act(async () => { await result.current.searchThreads('') })
+    expect(result.current.threads.map((item) => item.id)).toEqual([child.id, 'active'])
+
+    const indexedChild = { ...child, preview: 'Indexed first turn' }
+    vi.mocked(appServer.listThreads).mockResolvedValueOnce({ data: [indexedChild, thread('active')], nextCursor: null })
+    await act(async () => { await result.current.refresh() })
+    expect(result.current.threads.map((item) => item.id)).toEqual([child.id, 'active'])
+    expect(result.current.threads[0]?.preview).toBe(indexedChild.preview)
+  })
+
+  it('keeps a newly dispatched child out of the archive view', async () => {
+    const { result } = await ready()
+    await act(async () => { await result.current.setViewMode('archived') })
+    const onStarted = vi.mocked(runtime.listenAsyncWaitStarted).mock.calls.at(-1)![0]
+    vi.mocked(appServer.resumeThread).mockResolvedValueOnce({ ...resumeResponse(child.id), thread: child })
+
+    await act(async () => { onStarted({ threadId: child.id, turnId: 'first-turn' }) })
+
+    expect(result.current.threads.map((item) => item.id)).toEqual(['archived'])
+  })
+})
 
 it('cancels a scheduled transport recovery after a non-retryable size failure', async () => {
   vi.mocked(appServer.resumeThread).mockResolvedValueOnce(resumeResponse('active'))

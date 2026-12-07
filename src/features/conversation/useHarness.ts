@@ -783,6 +783,7 @@ export function useHarness() {
       const drafts = new Map<string, Thread>()
       if (mode === 'active') {
         for (const candidate of [...Object.values(detailsRef.current).map((detail) => detail.thread), ...current]) {
+          if (candidate.harnessRelayParent && searchTerm.trim()) continue
           if (unstartedDraftThreadIdsRef.current.has(candidate.id) || pendingCatalogThreadIdsRef.current.has(candidate.id)) {
             drafts.set(candidate.id, candidate)
           }
@@ -2727,11 +2728,19 @@ export function useHarness() {
     if (!runtime.listenAsyncWaitStarted) return
     void runtime.listenAsyncWaitStarted(({ threadId }) => {
       void appServer.resumeThread(resumeThreadRequest(threadId)).then(async (response) => {
-        if (!disposed) { await applyResumedThread(threadId, response); await refreshThreads('active') }
+        if (disposed) return
+        const thread = response.thread
+        if (thread.harnessRelayParent && viewModeRef.current === 'active') {
+          // A native dispatch can start before the child is indexed by thread/list.
+          pendingCatalogThreadIdsRef.current.add(thread.id)
+          if (!threadSearchRef.current.trim()) upsertThread(thread)
+        }
+        await applyResumedThread(threadId, response)
+        if (!disposed) await refreshThreads('active')
       }).catch((error) => notify('异步任务已续跑，会话状态暂未刷新', 'warning', error, { threadId }))
     }).then((stop) => { if (disposed) stop(); else unlisten = stop })
     return () => { disposed = true; unlisten?.() }
-  }, [applyResumedThread, notify, refreshThreads])
+  }, [applyResumedThread, notify, refreshThreads, upsertThread])
 
   // Switching threads cancels any pending recap so the banner always matches
   // the thread the user is viewing.
