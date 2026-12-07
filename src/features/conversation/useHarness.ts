@@ -2747,6 +2747,9 @@ export function useHarness() {
   const currentTokenUsage = selectedThreadId ? threadTokenUsages[selectedThreadId] ?? null : null
   const currentTaskPlan = selectedThreadId ? threadPlans[selectedThreadId] ?? null : null
   const activeTurnId = selectedThreadId ? activeTurnIds[selectedThreadId] ?? currentDetail?.activeTurnId ?? null : null
+  const isCurrentNewDraft = Boolean(selectedThreadId && !draftOrigins[selectedThreadId]
+    && currentDetail && currentDetail.turns.length === 0 && currentDetail.items.length === 0
+    && !activeTurnId)
   const currentForeignActive = deriveForeignActive(
     activeTurnId,
     ownedActiveThreads[selectedThreadId ?? ''] === true,
@@ -2787,6 +2790,7 @@ export function useHarness() {
     forkingTurnId,
     currentThread,
     currentDetail,
+    isCurrentNewDraft,
     currentTokenUsage,
     currentTaskPlan,
     currentRecap,

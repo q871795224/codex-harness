@@ -157,7 +157,11 @@ it('keeps a new session editable while the source session is routing', async () 
 })
 it('keeps the replacement session locked until its routed first message is accepted', async () => {
   const { result } = await ready()
+  vi.mocked(appServer.startThread).mockResolvedValueOnce({
+    ...response('draft', '/neutral'), model: 'gpt-6.1-terra', reasoningEffort: 'max',
+  } as never)
   await act(async () => { await result.current.createThread() })
+  expect(result.current.isCurrentNewDraft).toBe(true)
   const start = vi.mocked(appServer.startTurn).getMockImplementation()!
   let accept!: (response: typeof accepted) => void
   vi.mocked(appServer.startTurn).mockImplementation(async (params) => {
@@ -168,6 +172,10 @@ it('keeps the replacement session locked until its routed first message is accep
   await act(async () => { sending = result.current.sendMessage([textInput('work')], 'queue') })
   await waitFor(() => expect(accept).toBeDefined())
   expect(result.current.selectedThreadId).toBe('routed')
+  expect(appServer.startThread).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: '/b', model: 'gpt-6.1-terra' }))
+  expect(appServer.updateThreadSettings).toHaveBeenCalledWith({ threadId: 'routed', effort: 'max' })
+  expect(result.current.currentDetail?.threadSettings).toMatchObject({ model: 'gpt-6.1-terra', effort: 'max' })
+  expect(result.current.isCurrentNewDraft).toBe(false)
   expect(result.current.busy.composer).toBe(true)
   await expect(result.current.sendMessage([textInput('duplicate')], 'queue')).rejects.toThrow('消息正在发送')
   await act(async () => { accept(accepted); await sending })
@@ -206,6 +214,8 @@ it('notifies the UI of draft migration before changing selection, and keeps that
   await act(async () => { await expect(result.current.sendMessage([textInput('unsent work')], 'queue')).rejects.toThrow('execution offline') })
   expect(replaced).toHaveBeenCalledWith('draft', 'routed')
   expect(result.current.draftOrigins.routed).toBe('draft')
+  expect(result.current.isCurrentNewDraft).toBe(false)
+  expect(result.current.busy.composer).toBe(false)
   expect((await readRouteRecord('routed'))?.feedback).toBe('pending')
   vi.mocked(appServer.startTurn).mockResolvedValue(accepted as never)
   await act(async () => { await result.current.sendMessage([textInput('unsent work')], 'queue') })

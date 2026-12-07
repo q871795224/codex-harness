@@ -755,11 +755,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         threadId: harness.selectedThreadId,
         threadCwd,
         workspaceRoot: workspace?.root ?? null,
-        isNewThread: Boolean(harness.currentDetail && harness.currentDetail.turns.length === 0 && harness.currentDetail.items.length === 0),
+        isNewThread: harness.isCurrentNewDraft,
         allowAutomaticModelSelection: codex.overrideRadarModel === false,
         models: codex.models,
         settings: codex.settingsForThread(harness.selectedThreadId),
-        disabled: codex.loading || !harness.selectedThreadId || !canMutate,
+        disabled: codex.loading || !harness.selectedThreadId || !canMutate || harness.busy.composer || harness.isCurrentWorking,
         onSettingsChange: (patch) => harness.selectedThreadId
           ? codex.updateThreadSettings(harness.selectedThreadId, patch, false)
           : undefined,
