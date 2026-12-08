@@ -436,6 +436,14 @@ export interface ThreadCreditUsage {
   nativeUsdMicros: number | null
 }
 
+/** Highest observed amount. A stale snapshot is not a verified current bill. */
+export interface ThreadCostSnapshot {
+  usdMicros: number
+  estimated: boolean
+  stale: boolean
+  observedAt: number
+}
+
 export type ThreadCreditUsageStatus = 'loading' | 'ready' | 'unavailable' | 'error'
 
 export function parseThreadCreditUsage(value: unknown): ThreadCreditUsage | null {
