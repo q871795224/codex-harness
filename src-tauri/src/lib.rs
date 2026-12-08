@@ -732,6 +732,19 @@ fn relay_workspace_directory() -> Result<String, String> {
 }
 
 #[tauri::command]
+async fn retain_thread_cost(
+    state: State<'_, AppState>,
+    thread_id: String,
+    native_usd_micros: Option<i64>,
+    estimated_usd_micros: Option<i64>,
+) -> Result<Option<store::ThreadCostSnapshot>, String> {
+    let store = state.store.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        store.retain_thread_cost(&thread_id, native_usd_micros, estimated_usd_micros)
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
 fn relay_child_ids(state: State<'_, AppState>, thread_id: String) -> Result<Vec<String>, String> {
     Ok(relay_sessions::children(&state.store, &thread_id)?
         .into_iter()
@@ -1765,6 +1778,7 @@ pub fn run() {
             workspace_router_general_directory,
             relay_workspace_directory,
             relay_child_ids,
+            retain_thread_cost,
             workspace_router_summaries,
             workspace_router_corrections,
             workspace_router_feedback,

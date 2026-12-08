@@ -66,3 +66,32 @@ it('gets all recorded relay child IDs through the native registry', async () => 
   expect(await runtime.relayChildIds('claude:parent')).toEqual(['visible-child', 'archived-child'])
   expect(invoke).toHaveBeenCalledWith('relay_child_ids', { threadId: 'claude:parent' })
 })
+
+it('persists successful observations using a typed IPC and preserves the raw billing read', async () => {
+  vi.spyOn(runtime, 'request').mockResolvedValue({ threadUsage: { nativeUsageUsdMicros: 4_406_087, estimatedUsageUsdMicros: 0 } })
+  const snapshot = { usdMicros: 4_406_087, estimated: false, stale: false, observedAt: 1000 }
+  vi.mocked(invoke).mockImplementation(async (name) => name === 'retain_thread_cost' ? snapshot : undefined)
+  expect(await runtime.readThreadCost('child')).toEqual(snapshot)
+  expect(invoke).toHaveBeenCalledWith('retain_thread_cost', {
+    threadId: 'child', nativeUsdMicros: 4_406_087, estimatedUsdMicros: 0,
+  })
+  expect(completed()).toMatchObject({ context: { selectedUsdMicros: 4_406_087, source: 'native' } })
+})
+
+it.each([null, { creditsMicros: 0, nativeUsdMicros: null, usdMicros: 0 }])('retrieves the durable observation for an unavailable native amount: %j', async (usage) => {
+  vi.spyOn(runtime, 'readThreadCreditUsage').mockResolvedValue(usage)
+  const snapshot = { usdMicros: 4_406_087, estimated: false, stale: true, observedAt: 1000 }
+  vi.mocked(invoke).mockImplementation(async (name) => name === 'retain_thread_cost' ? snapshot : undefined)
+  expect(await runtime.readThreadCost('child')).toEqual(snapshot)
+  expect(invoke).toHaveBeenCalledWith('retain_thread_cost', {
+    threadId: 'child', nativeUsdMicros: null, estimatedUsdMicros: usage?.usdMicros ?? null,
+  })
+})
+
+it('retrieves the retained amount as stale after a network failure', async () => {
+  vi.spyOn(runtime, 'readThreadCreditUsage').mockRejectedValue(new Error('offline'))
+  const snapshot = { usdMicros: 7_486_389, estimated: false, stale: true, observedAt: 1000 }
+  vi.mocked(invoke).mockImplementation(async (name) => name === 'retain_thread_cost' ? snapshot : undefined)
+  expect(await runtime.readThreadCost('child')).toEqual(snapshot)
+  expect(invoke).toHaveBeenCalledWith('retain_thread_cost', { threadId: 'child', nativeUsdMicros: null, estimatedUsdMicros: null })
+})

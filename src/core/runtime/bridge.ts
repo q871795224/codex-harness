@@ -23,6 +23,7 @@ import {
   type RuntimeVersions,
   type Thread,
   type ThreadCreditUsage,
+  type ThreadCostSnapshot,
   type ThreadUiState,
   type Turn,
   type Workspace,
@@ -294,6 +295,20 @@ export const runtime = {
       log({ ...diagnostic, level: 'error', event: 'read.failed', durationMs: Math.round(performance.now() - started), errorCode: diagnosticErrorCode(error) })
       throw error
     }
+  },
+
+  async readThreadCost(threadId: string): Promise<ThreadCostSnapshot | null> {
+    // A failed/empty read still retrieves the durable observation as stale.
+    const usage = await this.readThreadCreditUsage(threadId).catch(() => null)
+    const snapshot = await invoke<ThreadCostSnapshot | null>('retain_thread_cost', {
+      threadId,
+      nativeUsdMicros: usage?.nativeUsdMicros ?? null,
+      estimatedUsdMicros: usage?.usdMicros ?? null,
+    })
+    void this.recordClientDiagnostic({ area: 'codex-cost', level: 'info', event: 'snapshot.applied', threadId,
+      context: { usdMicros: snapshot?.usdMicros ?? null, estimated: snapshot?.estimated ?? null,
+        stale: snapshot?.stale ?? null, observedAt: snapshot?.observedAt ?? null } }).catch(() => undefined)
+    return snapshot
   },
 
   respond(id: string | number, result: JsonObject, request: { threadId: string; turnId?: string; method: string }): Promise<void> {

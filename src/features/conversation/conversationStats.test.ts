@@ -163,6 +163,17 @@ describe('conversation stats preferences', () => {
     expect(costText(1)).toBe('整组待齐 · 路由 $0.20 · 子会话 $0.80（1/2 个已查到）')
   })
 
+  it.each([{ stale: 7 }, { unavailable: true }])('does not present retained group costs as a verified total: %j', (state) => {
+    const segments = conversationStatSegments(defaultConversationStatsPreferences(), {
+      turns: [turn], items: [], tokenUsage, creditUsage: null,
+      costUsd: 16.87, relayChildCost: { count: 12, priced: 12, estimated: 0, usd: 12.644388, ...state },
+      thread: { ...thread, id: 'claude:relay', harnessRelay: true }, workspace, taskPlan: null,
+    })
+    const usd = segments.find(segment => segment.id === 'usd')!
+    expect(usd.text).toBe(`整组待核对 · 路由 $16.87 · 子会话 $12.64（${'stale' in state ? '7 个待核对' : '待更新'}）`)
+    expect(usd.title).not.toContain('路由占')
+  })
+
   it('marks retained amounts as stale when a refresh fails', () => {
     const segments = conversationStatSegments(defaultConversationStatsPreferences(), {
       turns: [turn], items: [], tokenUsage,

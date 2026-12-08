@@ -187,17 +187,20 @@ export function conversationStatSegments(preferences: ConversationStatsPreferenc
         return total && total.totalTokens > 0 ? [{ id: preference.id, text: `已用 ${formatTokens(total.totalTokens)} tok` }] : []
       case 'usd': {
         const children = data.relayChildCost
-        if (children && children.count > 0) {
-          const total = children.priced === children.count && costUsd !== null ? costUsd + children.usd : null
+        if (children && (children.count > 0 || children.unavailable)) {
+          const pending = children.unavailable || (children.stale ?? 0) > 0
+          const total = !pending && children.priced === children.count && costUsd !== null ? costUsd + children.usd : null
           const parent = costUsd === null ? '待查询' : formatUsdDollars(costUsd)
           const child = children.priced > 0 ? formatUsdDollars(children.usd) : '待查询'
           const coverage = children.priced < children.count ? `（${children.priced}/${children.count} 个已查到）` : ''
-          const split = `路由 ${parent} · 子会话 ${child}${coverage}`
+          const verification = pending ? `（${children.unavailable ? '待更新' : `${children.stale} 个待核对`}）` : ''
+          const split = `路由 ${parent} · 子会话 ${child}${coverage}${verification}`
           const stale = data.costStatus === 'error' ? '（待更新）' : ''
-          const text = total === null ? `整组待齐 · ${split}` : `整组 ${formatUsdDollars(total)}${stale} · ${split}`
+          const text = total === null ? `整组${pending ? '待核对' : '待齐'} · ${split}` : `整组 ${formatUsdDollars(total)}${stale} · ${split}`
           const estimate = data.thread?.id.startsWith('claude:') || children.estimated > 0
             || (data.creditUsage?.usdMicros != null && data.creditUsage.nativeUsdMicros == null)
-          const source = estimate ? '累计美元费用，含模型用量估算' : '累计美元费用，使用 Codex 原生金额'
+          const source = pending ? '子会话费用缺失或回退，展示已记录金额，完整累计待核对'
+            : estimate ? '累计美元费用，含模型用量估算' : '累计美元费用，使用 Codex 原生金额'
           const share = total !== null && total > 0 && costUsd !== null ? `。路由占 ${Math.round(costUsd / total * 100)}%` : ''
           return [{ id: preference.id, text, title: source + share }]
         }

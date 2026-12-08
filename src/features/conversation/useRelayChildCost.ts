@@ -7,6 +7,8 @@ export interface RelayChildCost {
   priced: number
   estimated: number
   usd: number
+  stale?: number
+  unavailable?: boolean
 }
 
 interface RelayCostSnapshot {
@@ -42,19 +44,19 @@ export function useRelayChildCost(
 
     const readChildren = async (): Promise<RelayChildCost> => {
       const ids = await runtime.relayChildIds(threadId)
-      const result: RelayChildCost = { count: ids.length, priced: 0, estimated: 0, usd: 0 }
+      const result: RelayChildCost = { count: ids.length, priced: 0, estimated: 0, usd: 0, stale: 0 }
       for (let offset = 0; offset < ids.length && !disposed; offset += 4) {
         const amounts = await Promise.allSettled(
-          ids.slice(offset, offset + 4).map(id => runtime.readThreadCreditUsage(id)),
+          ids.slice(offset, offset + 4).map(id => runtime.readThreadCost(id)),
         )
         for (const amount of amounts) {
           if (amount.status !== 'fulfilled') continue
-          const usage = amount.value
-          const micros = usage?.nativeUsdMicros ?? usage?.usdMicros
-          if (micros == null) continue
+          const cost = amount.value
+          if (!cost) continue
           result.priced += 1
-          result.usd += micros / 1_000_000
-          if (usage?.nativeUsdMicros == null) result.estimated += 1
+          result.usd += cost.usdMicros / 1_000_000
+          if (cost.estimated) result.estimated += 1
+          if (cost.stale) result.stale = (result.stale ?? 0) + 1
         }
       }
       return result
@@ -68,7 +70,10 @@ export function useRelayChildCost(
           : Promise.resolve(null),
       ])
       if (disposed) return
-      setSnapshot({ threadId, childCost, parentCostUsd })
+      setSnapshot(previous => ({ threadId, parentCostUsd,
+        childCost: childCost ?? { ...(previous?.threadId === threadId && previous.childCost
+          ? previous.childCost : { count: 0, priced: 0, estimated: 0, usd: 0 }), unavailable: true },
+      }))
       reads += 1
       // Billing may lag a completed turn. Recheck briefly after activity settles.
       if (working || reads < 3) timer = setTimeout(() => { void refresh() }, 15_000)

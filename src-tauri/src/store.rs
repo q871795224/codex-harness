@@ -1,3 +1,5 @@
+mod thread_costs;
+pub(crate) use thread_costs::ThreadCostSnapshot;
 mod router;
 pub(crate) use router::{RouterSummary, SummaryClaim};
 mod teams;
@@ -146,6 +148,7 @@ pub struct PluginRun {
 pub struct HarnessStore {
     root: PathBuf,
     connection: Mutex<Connection>,
+    cost_recovery: Mutex<bool>,
 }
 
 impl HarnessStore {
@@ -255,9 +258,11 @@ impl HarnessStore {
         teams::initialize(&mut connection)?;
         turn_ownership::initialize(&connection)?;
         workspace_usage::initialize(&connection)?;
+        thread_costs::initialize(&connection)?;
         Ok(Self {
             root,
             connection: Mutex::new(connection),
+            cost_recovery: Mutex::new(false),
         })
     }
 
