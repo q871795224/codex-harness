@@ -2586,6 +2586,7 @@ export function useHarness() {
             title: threadTitle(completedThread),
             status: turn.status,
             errorMessage: turn.error?.message,
+            relayParentId: completedThread.harnessRelayParent ?? undefined,
           }
           for (const listener of turnCompletedListenersRef.current) listener(completedEvent)
         }

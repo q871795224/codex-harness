@@ -148,6 +148,21 @@ describe('conversation stats preferences', () => {
     expect(segments.find(segment => segment.id === 'usd')?.text).toBe(text)
   })
 
+  it('shows the entire relay cost only when every amount is available', () => {
+    const preferences = defaultConversationStatsPreferences()
+    const data = {
+      turns: [turn], items: [], tokenUsage,
+      costUsd: 0.2, creditUsage: null, taskPlan: null,
+      thread: { ...thread, id: 'claude:relay', harnessRelay: true }, workspace,
+    }
+    const costText = (priced: number) => conversationStatSegments(preferences, {
+      ...data,
+      relayChildCost: { count: 2, priced, estimated: 0, usd: 0.8 },
+    }).find(segment => segment.id === 'usd')?.text
+    expect(costText(2)).toBe('整组 $1.00 · 路由 $0.20 · 子会话 $0.80')
+    expect(costText(1)).toBe('整组待齐 · 路由 $0.20 · 子会话 $0.80（1/2 个已查到）')
+  })
+
   it('marks retained amounts as stale when a refresh fails', () => {
     const segments = conversationStatSegments(defaultConversationStatsPreferences(), {
       turns: [turn], items: [], tokenUsage,

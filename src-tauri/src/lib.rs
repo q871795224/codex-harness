@@ -731,6 +731,14 @@ fn relay_workspace_directory() -> Result<String, String> {
     relay_sessions::directory_at(&store::harness_data_dir()?)
 }
 
+#[tauri::command]
+fn relay_child_ids(state: State<'_, AppState>, thread_id: String) -> Result<Vec<String>, String> {
+    Ok(relay_sessions::children(&state.store, &thread_id)?
+        .into_iter()
+        .map(|child| child.thread_id)
+        .collect())
+}
+
 #[cfg(test)]
 #[test]
 fn assistant_uses_its_own_workspace() {
@@ -1756,6 +1764,7 @@ pub fn run() {
             assistant_workspace_directory,
             workspace_router_general_directory,
             relay_workspace_directory,
+            relay_child_ids,
             workspace_router_summaries,
             workspace_router_corrections,
             workspace_router_feedback,

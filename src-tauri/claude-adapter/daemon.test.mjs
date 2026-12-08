@@ -426,7 +426,7 @@ export function query({ prompt, options }) {
             }
             if (text === 'background') push({ type: 'system', subtype: 'background_tasks_changed', tasks: [{ task_id: 'task' }] })
             if (text !== 'wait') push({ type: 'result', subtype: text === 'error' ? 'error_during_execution' : 'success', errors: ['fixture error'], user_message_uuid: message.uuid,
-              result: JSON.stringify({ queryId }), total_cost_usd: queryId === 1 ? 2 : 1 })
+              session_id: 'provider-session', result: JSON.stringify({ queryId }), total_cost_usd: queryId === 1 ? 2 : 3 })
             if (text === 'hold-idle') {
               while (!existsSync(options.cwd + '/release-idle') && !stopped) await setTimeout(5)
             }
@@ -515,7 +515,7 @@ test('a late result for an older input cannot complete the next active turn', as
 })
 
 
-test('rotates an idle query after model changes and keeps SDK cumulative costs correct', async t => {
+test('uses the resumed session cost without adding the previous query again', async t => {
   const daemon = await fixture(t, liveSdkFixture)
   await startLiveTurn(daemon, 'first', 'normal', { model: 'one' })
   await terminalEvent(daemon, 'first')

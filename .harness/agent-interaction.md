@@ -181,9 +181,9 @@
 - Codex 路由能力：原生层在 `thread/start` 识别该目录，注册 `harness_session_spawn / send / read / list` 四个 dynamicTools，并写入固定 `developerInstructions`。`developerInstructions` 只在一次加载内有效，路由会话每次 `thread/resume` 由原生层补传。Claude 路由会话由原生层按持久化会话标记配置同一组 SDK MCP 工具和固定系统指令。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话均没有这组工具。
 - Claude 路由会话额外提供只读的 `harness_session_read_reference`。用户贴出 Codex 或 Claude 消息引用后，工具精确定位消息，并可按页读取该会话的用户和助理正文。历史读取沿用应用的管理服务，按原引用定位，可跨工作区和读取已归档会话。
 - 子会话是普通 Codex 会话，记录父子关系（`relayParent:` / `relayChildren:`）。Codex 父会话沿用已保存的审批和沙箱设置，Claude 父会话按其权限模式设置子会话的 Codex 审批和沙箱。子会话的固定说明（完成任务、需要决定或授权时停下、不扩大授权）在 `thread/start` 写入 `developerInstructions`，每次 `thread/resume` 由原生层补传；派发正文只放任务本身，不再逐条拼接来源说明或汇报格式。子会话正常回复，精简和转述由路由会话负责。
-- 回调：只有路由会话经 spawn/send 发出的那一轮会回调。核心登记内部异步等待 `Target::Session`，子会话 `turn/completed` 后立即检查，父会话忙时排队、不插话，多个子会话同时完成合并为一轮。IPC/CLI 不能创建该类型。用户直接在子会话里的对话不回调，路由会话用 read 查看。
+- 回调：只有路由会话经 spawn/send 发出的那一轮会回调。核心登记内部异步等待 `Target::Session`，子会话 `turn/completed` 后立即检查并保存结果。同一父轮次派发的子轮次全部就绪后合在一条消息里送回，失败和中断也随结果汇报。不同父轮次互不等待，旧记录没有父轮次时沿用原投递。父会话忙时排队。IPC/CLI 不能创建该类型。用户直接在子会话里的对话不回调，路由会话用 read 查看。
 - read 由核心记录已读位置：默认返回未读轮次（含用户直接对话），每轮只有请求和最终回复，`all=true` 查看最近历史；回调送达的轮次视为已读。
-- 界面：侧栏把子会话挂在路由会话行下（跨工作区）；主面板右侧 `RelayDock` 在路由会话里列子会话及状态点，在子会话里提供返回入口，样式约束见 [frontend-style.md](frontend-style.md#右侧路由会话跳转栏)。
+- 界面：侧栏把子会话挂在路由会话行下（跨工作区）；主面板右侧 `RelayDock` 在路由会话里列子会话及状态点，在子会话里提供返回入口，样式约束见 [frontend-style.md](frontend-style.md#右侧路由会话跳转栏)。系统通知插件跳过子会话的完成弹窗，侧栏继续标记新回复。
 - 受控范围：同一路由会话最多 6 个子会话同时等待回调；父会话本轮被中断不影响子会话回调，父会话归档/删除则暂停。自动回调不授权合并、发布或扩大外部操作。
 
 待办：

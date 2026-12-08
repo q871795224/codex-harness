@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     path::{Path, PathBuf},
     process::Stdio,
     sync::Arc,
@@ -345,19 +345,19 @@ impl AsyncWaits {
         if matches!(input.target, Target::Session { .. }) {
             return Err("会话回调只能由路由会话工具创建".into());
         }
-        self.create_unchecked(input).await
+        self.create_unchecked(input, None).await
     }
     /// Relay tools register child callbacks here after Harness itself started the child turn.
-    pub async fn create_session(&self, input: CreateWait) -> Result<WaitTask, String> {
+    pub async fn create_session(&self, input: CreateWait, parent_turn_id: &str) -> Result<WaitTask, String> {
         if !matches!(input.target, Target::Session { .. }) {
             return Err("仅用于会话回调".into());
         }
-        self.create_unchecked(input).await
+        self.create_unchecked(input, Some(parent_turn_id.to_owned())).await
     }
-    async fn create_unchecked(&self, input: CreateWait) -> Result<WaitTask, String> {
+    async fn create_unchecked(&self, input: CreateWait, relay_parent_turn_id: Option<String>) -> Result<WaitTask, String> {
         let _gate = self.gate.lock().await;
         let cwd = self.server.cwd(&input.thread_id).await?;
-        let task = self.store.create(input, cwd, now())?;
+        let task = self.store.create(input, cwd, now(), relay_parent_turn_id)?;
         self.changed();
         Ok(task)
     }
@@ -490,9 +490,11 @@ impl AsyncWaits {
             }
         }
         let mut groups: BTreeMap<String, Vec<WaitTask>> = BTreeMap::new();
-        for task in self.store.list()? {
+        let tasks = self.store.list()?;
+        let blocked_batches = pending_relay_batches(&tasks, now());
+        for task in &tasks {
             if task.status == "ready" && task.target.notify_only() {
-                let mut notified = task;
+                let mut notified = task.clone();
                 notified.status = "notified".into();
                 notified.summary = "结果已就绪，已通知；待预填来源会话，不自动发送".into();
                 notified.updated_at = now();
@@ -500,8 +502,10 @@ impl AsyncWaits {
                 self.changed();
                 continue;
             }
-            if task.status == "ready" && task.next_delivery_at <= now() {
-                groups.entry(task.thread_id.clone()).or_default().push(task);
+            if task.status == "ready" && task.next_delivery_at <= now()
+                && relay_batch(task).is_none_or(|key| !blocked_batches.contains(&key))
+            {
+                groups.entry(task.thread_id.clone()).or_default().push(task.clone());
             }
         }
         for (thread, tasks) in groups {
@@ -509,7 +513,7 @@ impl AsyncWaits {
         }
         Ok(())
     }
-    async fn deliver(&self, thread: &str, tasks: Vec<WaitTask>) -> Result<(), String> {
+    async fn deliver(&self, thread: &str, mut tasks: Vec<WaitTask>) -> Result<(), String> {
         // Serialize Claude readiness and submit with user sends and archive.
         let claude_gate = if thread.starts_with("claude:") { Some(self.gate.lock().await) } else { None };
         let preferences = (self.settings)(thread)?;
@@ -556,10 +560,33 @@ impl AsyncWaits {
             }
             return Ok(());
         }
-        // A sleeping laptop or a busy conversation may have made the observation stale.
+        let _gate = match claude_gate {
+            Some(gate) => gate,
+            None => self.gate.lock().await,
+        };
+        // The originating turn may have registered another child before the source
+        // became idle. Read the batch again before submitting its callback.
+        let scheduled_batches: HashSet<_> = tasks.iter().filter_map(relay_batch)
+            .map(|(_, turn)| turn.to_owned()).collect();
+        if !scheduled_batches.is_empty() {
+            let snapshot = self.store.list()?;
+            let blocked_batches = pending_relay_batches(&snapshot, now());
+            tasks.retain(|task| relay_batch(task).is_none());
+            tasks.extend(snapshot.iter().filter(|task| {
+                task.status == "ready" && task.next_delivery_at <= now()
+                    && relay_batch(task).is_some_and(|(parent, turn)| {
+                        parent == thread && scheduled_batches.contains(turn)
+                            && !blocked_batches.contains(&(parent, turn))
+                    })
+            }).cloned());
+        }
         let mut fresh = Vec::new();
         for mut task in tasks {
-            if now().saturating_sub(task.last_checked_at.unwrap_or(0)) > 60 {
+            // A finished child turn is immutable. Rechecking older siblings would
+            // split a batch when one child takes longer than the freshness window.
+            if !matches!(task.target, Target::Session { .. })
+                && now().saturating_sub(task.last_checked_at.unwrap_or(0)) > 60
+            {
                 task.status = "waiting".into();
                 task.next_check_at = now();
                 task.updated_at = now();
@@ -571,10 +598,6 @@ impl AsyncWaits {
             }
             fresh.push(task);
         }
-        let _gate = match claude_gate {
-            Some(gate) => gate,
-            None => self.gate.lock().await,
-        };
         let mut ready = Vec::new();
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(|e| e.to_string())?;
@@ -623,6 +646,17 @@ impl AsyncWaits {
         Ok(())
     }
 }
+fn relay_batch(task: &WaitTask) -> Option<(&str, &str)> {
+    task.relay_parent_turn_id.as_deref().map(|turn| (task.thread_id.as_str(), turn))
+}
+
+fn pending_relay_batches(tasks: &[WaitTask], at: u64) -> HashSet<(&str, &str)> {
+    tasks.iter().filter(|task| {
+        matches!(task.status.as_str(), "waiting" | "dispatching")
+            || (task.status == "ready" && task.next_delivery_at > at)
+    }).filter_map(relay_batch).collect()
+}
+
 fn session_observation(
     result: Result<Option<crate::relay_sessions::TurnReport>, String>,
 ) -> Result<Observation, String> {
@@ -646,7 +680,7 @@ fn continuation_message(tasks: &[WaitTask]) -> String {
         parts.push(crate::relay_sessions::callback_message(
             &sessions
                 .iter()
-                .map(|t| (t.title.as_str(), t.summary.as_str()))
+                .map(|t| (t.title.as_str(), t.last_observation.as_deref().unwrap_or(&t.summary)))
                 .collect::<Vec<_>>(),
         ));
     }
@@ -688,7 +722,7 @@ mod tests {
             cwd: String,
             at: u64,
         ) -> Result<WaitTask, String> {
-            let task = self.create(input, cwd, at)?;
+            let task = self.create(input, cwd, at, None)?;
             if task.approved {
                 Ok(task)
             } else {
@@ -751,10 +785,13 @@ mod tests {
         }
         fn turn_report<'a>(
             &'a self,
-            _: &'a str,
-            _: &'a str,
+            thread: &'a str,
+            turn: &'a str,
         ) -> futures_util::future::BoxFuture<'a, Result<Option<crate::relay_sessions::TurnReport>, String>> {
-            Box::pin(async move { Ok(self.report.lock().unwrap().clone()) })
+            Box::pin(async move {
+                Ok(self.report.lock().unwrap().as_ref()
+                    .filter(|report| report.thread_id == thread && report.turn_id == turn).cloned())
+            })
         }
     }
     fn fixture() -> (tempfile::TempDir, AsyncWaits, Arc<FakeServer>) {
@@ -1111,7 +1148,7 @@ mod tests {
         };
         // IPC/CLI may never forge a session callback.
         assert!(waits.create(session("relay-forged", "t0")).await.is_err());
-        waits.create_session(session("relay-t1", "t1")).await.unwrap();
+        waits.create_session(session("relay-t1", "t1"), "parent-t1").await.unwrap();
         waits.tick().await.unwrap();
         assert_eq!(waits.list().unwrap().data[0].status, "waiting");
         assert!(server.calls.lock().unwrap().is_empty());
@@ -1147,6 +1184,57 @@ mod tests {
         assert!(!calls[0].1.contains("async-waits get"));
         assert_eq!(waits.list().unwrap().data[0].status, "delivered");
     }
+    #[tokio::test]
+    async fn relay_batches_wait_for_siblings_but_not_other_parent_turns() {
+        let (_dir, waits, server) = fixture();
+        let parent = "claude:relay";
+        for (child, parent_turn) in [("A", "batch-1"), ("B", "batch-1"), ("C", "batch-2")] {
+            waits.create_session(CreateWait {
+                id: child.into(),
+                thread_id: parent.into(),
+                title: format!("子会话 {child}"),
+                continuation: "整理".into(),
+                condition: String::new(),
+                checker_path: String::new(),
+                target: Target::Session { thread_id: child.into(), turn_id: child.into() },
+            }, parent_turn).await.unwrap();
+        }
+        let finish = |child: &str, status: &str| {
+            *server.report.lock().unwrap() = Some(crate::relay_sessions::TurnReport {
+                thread_id: child.into(),
+                turn_id: child.into(),
+                status: status.into(),
+                request: String::new(),
+                reply: format!("结果 {child}"),
+            });
+            waits.store.nudge_sessions(child, now()).unwrap();
+        };
+
+        finish("A", "completed");
+        waits.tick().await.unwrap();
+        assert!(server.calls.lock().unwrap().is_empty());
+        let mut early = waits.list().unwrap().data.into_iter().find(|task| task.id == "A").unwrap();
+        assert_eq!(early.status, "ready");
+        early.last_checked_at = Some(now() - 300);
+        early.summary = "先前恢复失败，等待重试".into();
+        waits.store.update(&early).unwrap();
+
+        finish("C", "completed");
+        waits.tick().await.unwrap();
+
+        finish("B", "failed");
+        waits.tick().await.unwrap();
+        waits.tick().await.unwrap();
+        let calls = server.calls.lock().unwrap();
+        assert_eq!(calls.len(), 2);
+        assert!(calls[0].1.contains("结果 C"));
+        assert!(!calls[0].1.contains("结果 A"));
+        assert!(calls[1].1.contains("结果 A"));
+        assert!(calls[1].1.contains("状态：失败"));
+        assert!(calls[1].1.contains("结果 B"));
+        assert!(waits.list().unwrap().data.iter().all(|task| task.status == "delivered"));
+    }
+
     #[test]
     fn parent_interrupt_keeps_child_callbacks_but_archive_pauses_them() {
         let (_dir, waits, _server) = fixture();
@@ -1159,7 +1247,7 @@ mod tests {
             condition: String::new(),
             checker_path: String::new(),
             target: Target::Session { thread_id: "child".into(), turn_id: "t1".into() },
-        }, "/tmp".into(), at).unwrap();
+        }, "/tmp".into(), at, None).unwrap();
         waits.pause_thread("thread-1", true).unwrap();
         assert_eq!(waits.list().unwrap().data[0].status, "waiting");
         waits.pause_thread("thread-1", false).unwrap();
@@ -1328,7 +1416,7 @@ mod tests {
         spec.target = Target::Sleep { wake_at: now() - 1 };
         let task = waits
             .store
-            .create(spec, server.cwd.clone(), now() - 10 * 86400)
+            .create(spec, server.cwd.clone(), now() - 10 * 86400, None)
             .unwrap();
         assert!(task.deadline > now());
         waits.tick().await.unwrap();
@@ -1356,7 +1444,7 @@ mod tests {
         };
         assert!(waits
             .store
-            .create(spec, server_cwd(dir.path()), now())
+            .create(spec, server_cwd(dir.path()), now(), None)
             .is_err());
     }
     fn server_cwd(dir: &Path) -> String {

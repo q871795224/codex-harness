@@ -25,6 +25,7 @@ export interface AsyncWaitTask {
   cwd: string
   status: 'awaitingApproval' | 'notified' | 'waiting' | 'ready' | 'paused' | 'expired' | 'dispatching' | 'uncertain' | 'delivered' | 'cancelled' | 'closed'
   target?: AsyncWaitTarget
+  relayParentTurnId?: string
   approved?: boolean
   checkerSource?: string | null
   draftStaged?: boolean

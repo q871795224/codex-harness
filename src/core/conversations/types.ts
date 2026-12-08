@@ -7,6 +7,7 @@ export interface TurnCompletedEvent {
   title: string
   status: Turn['status']
   errorMessage?: string
+  relayParentId?: string
 }
 
 export interface ConversationService {

@@ -91,14 +91,14 @@ pub fn directory_at(data_dir: &Path) -> Result<String, String> {
 
 pub fn definitions() -> Value {
     json!([
-        {"type":"function","name":SPAWN,"description":"Open a new child conversation in Codex Harness and dispatch its first task. Returns immediately; end your turn after dispatching. When the child finishes this task, Harness automatically sends its report back to this conversation. Never poll or wait. At most 6 children may be running at once.",
+        {"type":"function","name":SPAWN,"description":"Open a new child conversation in Codex Harness and dispatch its first task. Returns immediately; end your turn after dispatching. Harness wakes this conversation once with the reports after all child turns dispatched in this turn finish. Never poll or wait. At most 6 children may be running at once.",
          "inputSchema":{"type":"object","properties":{
             "title":{"type":"string","description":"Short child conversation name shown to the user."},
             "task":{"type":"string","description":"Complete, self-contained task for the child. Include the context and constraints it needs."},
             "cwd":{"type":"string","description":"Absolute path of the repository or directory the child should work in."},
             "model":{"type":"string","description":"Optional model id; omit to use the Harness default."}},
           "required":["title","task","cwd"],"additionalProperties":false}},
-        {"type":"function","name":SEND,"description":"Send a follow-up message, clarification or user decision to one of your child conversations. Returns immediately; Harness calls back with the child's report when that turn finishes. Fails while the child is still running.",
+        {"type":"function","name":SEND,"description":"Send a follow-up message, clarification or user decision to one of your child conversations. Returns immediately; Harness returns its report together with the other child turns dispatched in this turn. Fails while the child is still running.",
          "inputSchema":{"type":"object","properties":{
             "threadId":{"type":"string","description":"Child conversation id from harness_session_spawn or harness_session_list."},
             "message":{"type":"string"}},
@@ -556,11 +556,11 @@ impl RelaySessions {
                 let result = if tool == SPAWN {
                     let args: SpawnArgs =
                         serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-                    self.spawn(thread, args).await
+                    self.spawn(thread, turn, args).await
                 } else {
                     let args: SendArgs =
                         serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
-                    self.send(thread, args).await
+                    self.send(thread, turn, args).await
                 };
                 // Failures before any side effect are safe to retry under a new call.
                 let stored = match &result {
@@ -610,7 +610,7 @@ impl RelaySessions {
             .ok_or_else(|| "不是本路由会话的子会话".into())
     }
 
-    async fn spawn(&self, parent: &str, args: SpawnArgs) -> Result<Value, String> {
+    async fn spawn(&self, parent: &str, parent_turn: &str, args: SpawnArgs) -> Result<Value, String> {
         let title = args.title.trim().replace(['\n', '\r'], " ");
         if title.is_empty() || title.chars().count() > 80 {
             return Err("title 须为 1–80 字".into());
@@ -676,16 +676,16 @@ impl RelaySessions {
             .await;
         let context = crate::app_server::thread_context(&started);
         let (turn, warning) = self
-            .dispatch(parent, &child, &title, &args.task, context)
+            .dispatch(parent, parent_turn, &child, &title, &args.task, context)
             .await?;
         Ok(json!({
             "threadId": child, "title": title, "cwd": cwd, "turnId": turn, "status": "running",
             "callbackWarning": warning,
-            "next": "已派发。结束本轮即可；子会话完成后 Harness 会自动把汇报送回本会话。"
+            "next": "已派发。结束本轮即可；同一轮派出的子会话都结束后，Harness 会统一送回汇报。"
         }))
     }
 
-    async fn send(&self, parent: &str, args: SendArgs) -> Result<Value, String> {
+    async fn send(&self, parent: &str, parent_turn: &str, args: SendArgs) -> Result<Value, String> {
         let child = self.own_child(parent, &args.thread_id)?;
         if args.message.trim().is_empty() || args.message.len() > 32 * 1024 {
             return Err("message 不能为空，且不超过 32KiB".into());
@@ -712,18 +712,19 @@ impl RelaySessions {
             WaitThreadState::Ready(context) => context,
         };
         let (turn, warning) = self
-            .dispatch(parent, &child.thread_id, &child.title, &args.message, context)
+            .dispatch(parent, parent_turn, &child.thread_id, &child.title, &args.message, context)
             .await?;
         Ok(json!({
             "threadId": child.thread_id, "title": child.title, "turnId": turn, "status": "running",
             "callbackWarning": warning,
-            "next": "已发送。结束本轮即可；子会话完成后 Harness 会自动把汇报送回本会话。"
+            "next": "已发送。结束本轮即可；同一轮派出的子会话都结束后，Harness 会统一送回汇报。"
         }))
     }
 
     async fn dispatch(
         &self,
         parent: &str,
+        parent_turn: &str,
         child: &str,
         title: &str,
         text: &str,
@@ -750,7 +751,7 @@ impl RelaySessions {
         // The child is already running; a failed callback registration must not hide that.
         let warning = self
             .waits
-            .create_session(wait)
+            .create_session(wait, parent_turn)
             .await
             .err()
             .map(|e| format!("自动回调登记失败：{e}。完成后请用 harness_session_read 查看。"));

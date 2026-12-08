@@ -139,6 +139,7 @@ export const runtime = {
   probeCompass: (api: CompassApi) => invoke<void>('compass_probe', { api }),
   assistantWorkspaceDirectory: () => invoke<string>('assistant_workspace_directory'),
   relayWorkspaceDirectory: () => invoke<string>('relay_workspace_directory'),
+  relayChildIds: (threadId: string) => invoke<string[]>('relay_child_ids', { threadId }),
 
   routerWorkspaceDirectory: () => invoke<string>('workspace_router_directory'),
   routerGeneralDirectory: () => invoke<string>('workspace_router_general_directory'),
@@ -250,7 +251,7 @@ export const runtime = {
     return this.claudeRequest<ClaudeContextUsage | null>('session/context', { sessionId, cwd, ...(providerSessionId ? { providerSessionId } : {}) })
   },
 
-  readClaudeSessionStatus(sessionId: string, cwd?: string): Promise<{ active: boolean; turnId: string | null; lastTurnStatus: string | null; lastResult: string; usage: unknown; costUsd: number }> {
+  readClaudeSessionStatus(sessionId: string, cwd?: string): Promise<{ active: boolean; turnId: string | null; lastTurnStatus: string | null; lastResult: string; usage: unknown; costUsd: number | null }> {
     return this.claudeRequest('session/status', { sessionId, ...(cwd ? { cwd } : {}) })
   },
 
