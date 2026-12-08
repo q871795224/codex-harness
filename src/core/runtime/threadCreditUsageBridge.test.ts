@@ -59,3 +59,10 @@ it('keeps a successful cost read usable if writing diagnostics fails', async () 
   vi.spyOn(runtime, 'request').mockResolvedValue({ threadUsage: { nativeUsageUsdMicros: 1_030_000 } })
   expect(await runtime.readThreadCreditUsage('thread-a', trace)).toMatchObject({ nativeUsdMicros: 1_030_000 })
 })
+
+
+it('gets all recorded relay child IDs through the native registry', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(['visible-child', 'archived-child'])
+  expect(await runtime.relayChildIds('claude:parent')).toEqual(['visible-child', 'archived-child'])
+  expect(invoke).toHaveBeenCalledWith('relay_child_ids', { threadId: 'claude:parent' })
+})

@@ -54,6 +54,7 @@ import { composerDraftHasContent, ComposerDraftWriter, restoreComposerDrafts, sa
 import { useHandover } from './features/handover/useHandover'
 import { ConversationStats, turnStartedAtMilliseconds } from './features/conversation/ConversationStats'
 import { useThreadCreditUsage } from './features/conversation/useThreadCreditUsage'
+import { useRelayChildCost } from './features/conversation/useRelayChildCost'
 import { RetainedTab } from './features/conversation/RetainedTab'
 import { ConversationHeader, ConversationView } from './features/conversation/ConversationView'
 import { QueueDock } from './features/conversation/QueueDock'
@@ -567,6 +568,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     turnId: latestTurn?.id ?? null,
     completedAt: latestTurn?.completedAt ?? null,
   })
+  const relayCost = useRelayChildCost(
+    harness.currentThread, harness.threads, harness.workingThreadIds,
+    harness.phase === 'ready' && harness.conversationStats.items.some(item => item.id === 'usd' && item.visible),
+    latestTurn?.completedAt ?? null,
+  )
   const syncedThreadSettingsRef = useRef(new Map<string, string>())
 
   useEffect(() => {
@@ -1288,7 +1294,8 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                   turns={harness.currentDetail?.turns ?? []}
                   items={harness.currentDetail?.items ?? []}
                   tokenUsage={harness.currentTokenUsage}
-                  costUsd={harness.currentCostUsd}
+                  costUsd={harness.currentCostUsd ?? relayCost?.parentCostUsd}
+                  relayChildCost={relayCost?.childCost}
                   creditUsage={threadCost.usage}
                   costStatus={threadCost.status}
                   costUpdatedAt={threadCost.updatedAt}

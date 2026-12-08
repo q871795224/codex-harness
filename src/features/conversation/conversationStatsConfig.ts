@@ -1,5 +1,6 @@
 import type { Thread, ThreadCreditUsage, ThreadCreditUsageStatus, ThreadItemEntry, ThreadTokenUsage, Turn, TurnPlanStep, Workspace } from '../../core/domain/codex'
 import { formatDuration } from '../../core/domain/format'
+import type { RelayChildCost } from './useRelayChildCost'
 
 export type ConversationStatId =
   | 'activity'
@@ -34,6 +35,7 @@ export interface ConversationStatsData {
   items: ThreadItemEntry[]
   tokenUsage: ThreadTokenUsage | null
   costUsd?: number | null
+  relayChildCost?: RelayChildCost | null
   creditUsage: ThreadCreditUsage | null
   costStatus?: ThreadCreditUsageStatus
   costUpdatedAt?: number | null
@@ -184,9 +186,24 @@ export function conversationStatSegments(preferences: ConversationStatsPreferenc
       case 'usedTokens':
         return total && total.totalTokens > 0 ? [{ id: preference.id, text: `已用 ${formatTokens(total.totalTokens)} tok` }] : []
       case 'usd': {
+        const children = data.relayChildCost
+        if (children && children.count > 0) {
+          const total = children.priced === children.count && costUsd !== null ? costUsd + children.usd : null
+          const parent = costUsd === null ? '待查询' : formatUsdDollars(costUsd)
+          const child = children.priced > 0 ? formatUsdDollars(children.usd) : '待查询'
+          const coverage = children.priced < children.count ? `（${children.priced}/${children.count} 个已查到）` : ''
+          const split = `路由 ${parent} · 子会话 ${child}${coverage}`
+          const stale = data.costStatus === 'error' ? '（待更新）' : ''
+          const text = total === null ? `整组待齐 · ${split}` : `整组 ${formatUsdDollars(total)}${stale} · ${split}`
+          const estimate = data.thread?.id.startsWith('claude:') || children.estimated > 0
+            || (data.creditUsage?.usdMicros != null && data.creditUsage.nativeUsdMicros == null)
+          const source = estimate ? '累计美元费用，含模型用量估算' : '累计美元费用，使用 Codex 原生金额'
+          const share = total !== null && total > 0 && costUsd !== null ? `。路由占 ${Math.round(costUsd / total * 100)}%` : ''
+          return [{ id: preference.id, text, title: source + share }]
+        }
         if (costUsd !== null) {
           const suffix = data.costStatus === 'error' ? '（待更新）' : data.costStatus === 'loading' ? '（更新中）' : ''
-          const source = data.costUsd != null || data.creditUsage?.nativeUsdMicros != null ? '原生金额' : '服务端估算'
+          const source = data.costUsd != null ? 'Claude SDK 估算' : data.creditUsage?.nativeUsdMicros != null ? '原生金额' : '服务端估算'
           const checked = data.costUpdatedAt ? `；上次查询 ${new Date(data.costUpdatedAt).toLocaleTimeString()}` : ''
           return [{ id: preference.id, text: `${formatUsdDollars(costUsd)}${suffix}`, title: `会话累计美元费用 · ${source}${checked}` }]
         }

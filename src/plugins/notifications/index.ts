@@ -31,6 +31,7 @@ export const notificationsPlugin: HarnessPlugin = {
       () => notifications.dismissThread(threadId), 'macOS 通知清除失败')
     ctx.effect(conversations.onMessageSubmitted(dismiss))
     ctx.effect(conversations.onTurnCompleted((event) => {
+      if (event.relayParentId) return
       enqueue(event.threadId, () => notifications.send({
         threadId: event.threadId,
         turnId: event.turnId,

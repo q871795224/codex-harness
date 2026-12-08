@@ -191,7 +191,7 @@ function sessionState(sessionId, cwd = null) {
       effort: null,
       lastStatus: null,
       lastResult: '',
-      totalCostUsd: 0,
+      totalCostUsd: null,
       totalUsage: emptyUsage(),
       lastUsage: null,
       modelContextWindow: null,
@@ -536,9 +536,11 @@ async function consumeSessionQuery(runtime) {
       else if (message.type === 'assistant') assistantBlocks(message, sessionId, turnId)
       else if (message.type === 'user') userBlocks(message, sessionId, turnId)
       else if (message.type === 'result') {
-        // The SDK reports a running query total, including background results.
-        runtime.queryCost = Math.max(runtime.queryCost ?? 0, number(message.total_cost_usd))
-        state.totalCostUsd = runtime.costBase + runtime.queryCost
+        // A resumed SDK query restores the provider session's cumulative cost.
+        // Late results may carry an older snapshot.
+        if (Number.isFinite(message.total_cost_usd) && message.total_cost_usd >= 0) {
+          state.totalCostUsd = Math.max(state.totalCostUsd ?? 0, message.total_cost_usd)
+        }
         // A delayed background result for a previous input cannot finish a new send.
         if (message.user_message_uuid) {
           runtime.resultIds = true
@@ -673,7 +675,7 @@ async function startTurn(params, client) {
     if (!runtime) {
       const abortController = new AbortController()
       runtime = { sessionId, key, input: inputQueue(), abortController,
-        relay, backgroundTasks: new Map(), costBase: state.totalCostUsd, closing: false, projectClient: client }
+        relay, backgroundTasks: new Map(), closing: false, projectClient: client }
       runtime.query = query({ prompt: runtime.input, options: {
         cwd: params.cwd,
         ...(state.providerSessionId ? { resume: state.providerSessionId } : {}),

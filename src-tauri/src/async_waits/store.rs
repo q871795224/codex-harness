@@ -48,6 +48,8 @@ pub struct WaitTask {
     pub next_delivery_at: u64,
     pub turn_id: Option<String>,
     pub delivery_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relay_parent_turn_id: Option<String>,
     #[serde(default)]
     pub target: Target,
     #[serde(default)]
@@ -181,7 +183,13 @@ impl WaitStore {
         tasks.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
         Ok(tasks)
     }
-    pub fn create(&self, input: CreateWait, cwd: String, now: u64) -> Result<WaitTask, String> {
+    pub fn create(
+        &self,
+        input: CreateWait,
+        cwd: String,
+        now: u64,
+        relay_parent_turn_id: Option<String>,
+    ) -> Result<WaitTask, String> {
         let _guard = self.writer()?;
         let path = self.path(&input.id)?;
         if input.thread_id.starts_with("claude:") && !matches!(input.target, Target::Session { .. }) {
@@ -231,6 +239,7 @@ impl WaitStore {
                 && old.condition == input.condition
                 && old.cwd == cwd
                 && old.target == input.target
+                && old.relay_parent_turn_id == relay_parent_turn_id
                 && (old.target != Target::Custom
                     || fs::read(self.checker(&old.id)).map_err(|e| e.to_string())? == script)
             {
@@ -284,6 +293,7 @@ impl WaitStore {
             next_delivery_at: now,
             turn_id: None,
             delivery_id: None,
+            relay_parent_turn_id,
             approved: input.target != Target::Custom,
             checker_source: (input.target == Target::Custom)
                 .then(|| String::from_utf8(script).unwrap()),

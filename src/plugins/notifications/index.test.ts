@@ -10,7 +10,7 @@ const storage = {
 }
 
 describe('notifications plugin', () => {
-  it('sends one notification for each completed turn and opens clicked threads', async () => {
+  it('sends a notification for the parent, skips relay children, and opens clicked threads', async () => {
     const listeners: {
       completed?: (event: TurnCompletedEvent) => void
       click?: (event: SystemNotificationClick) => void
@@ -49,6 +49,7 @@ describe('notifications plugin', () => {
       title: '实现系统通知',
       status: 'completed',
     }
+    listeners.completed?.({ ...event, threadId: 'relay-child', relayParentId: event.threadId })
     listeners.completed?.(event)
     listeners.click?.({ threadId: 'thread-1' })
     await Promise.resolve()
