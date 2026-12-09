@@ -46,6 +46,7 @@ it('replaces just a receipt-backed dispatch acknowledgement and keeps immediate 
   screen.getByRole('button', { name: /测试回归/ }).click()
   expect(open).toHaveBeenCalledWith('child')
   expect(screen.queryByText('最终回答')).toBeNull()
+  expect(screen.queryByText('执行过程')).toBeNull()
   view.rerender(<ConversationView {...props('工单链接 https://example.com/ticket/1')} />)
   expect(screen.getByRole('link', { name: /example.com/ })).toBeTruthy()
   view.rerender(<ConversationView {...props('已派发。', '自动回调登记失败')} />)

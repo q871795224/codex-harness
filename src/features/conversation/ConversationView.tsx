@@ -599,11 +599,12 @@ function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working,
   onRawOverrideToggle?: (messageKey: string) => void
   renderTurnActions?: (turnId: string) => ReactNode
 }) {
-  const processRows = turn.processRows.filter(isRenderableProcessRow)
-  const dispatchCalls = relay ? processRows.filter(({ entry }) => isRelayDispatchTool(entry.item.tool)) : []
+  const renderableRows = turn.processRows.filter(isRenderableProcessRow)
+  const dispatchCalls = relay ? renderableRows.filter(({ entry }) => isRelayDispatchTool(entry.item.tool)) : []
   const receipts = dispatchCalls.flatMap(({ entry }) => relayDispatchReceipt(entry.item) ?? [])
   const onlyConfirmation = turn.status !== 'failed' && turn.status !== 'interrupted'
     && isPureRelayDispatch(dispatchCalls.map(row => row.entry.item), copyableTranscriptText(turn.finalRows))
+  const processRows = onlyConfirmation ? renderableRows.filter(row => !dispatchCalls.includes(row)) : renderableRows
   const hasFinalAnswer = turn.finalRows.length > 0 && !onlyConfirmation
   const loadHistory = historyThreadId && turn.itemsView === 'summary'
     ? async (signal: AbortSignal) => processHistoryRows(await readHistoryTurn(historyThreadId, turn.turnId, signal), turn.status)
@@ -633,7 +634,7 @@ function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working,
               loadHistory={loadHistory}
               agentLabel={agentLabel}
               status={turn.status}
-              hasFinalAnswer={hasFinalAnswer}
+              hasFinalAnswer={turn.finalRows.length > 0}
               working={working}
               workingStartedAt={workingStartedAt}
               cwd={cwd}
