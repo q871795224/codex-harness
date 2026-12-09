@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ThreadItemEntry } from '../../core/domain/codex'
 import { emptyThreadDetail, textInput, type Thread } from '../../core/domain/codex'
-import { asyncUserInputAnswer, asyncUserInputAnswered, asyncUserInputRequest, hasUnansweredAsyncInput } from './asyncUserInput'
+import { asyncUserInputAnswer, asyncUserInputAnswered, asyncUserInputRequest, pendingAsyncQuestions } from './asyncUserInput'
 import { parseUserInputQuestions } from './userInputRequest'
 
 const item = {
@@ -13,16 +13,16 @@ describe('async Codex questions', () => {
   it('keeps the waiting indicator only for unanswered questions in a live turn', () => {
     const detail = emptyThreadDetail({ id: 'thread-1' } as Thread)
     detail.items = [{ turnId: 'turn-1', item }]
-    expect(hasUnansweredAsyncInput('thread-1', detail, 'turn-1')).toBe(true)
-    expect(hasUnansweredAsyncInput('thread-1', detail, 'turn-2')).toBe(false)
-    expect(hasUnansweredAsyncInput('thread-1', detail, undefined)).toBe(false)
+    expect(pendingAsyncQuestions('thread-1', detail, 'turn-1')).toHaveLength(1)
+    expect(pendingAsyncQuestions('thread-1', detail, 'turn-2')).toHaveLength(0)
+    expect(pendingAsyncQuestions('thread-1', detail, undefined)).toHaveLength(0)
     const answer = asyncUserInputAnswer(asyncUserInputRequest('thread-1', item)!, { answers: {} })
-    expect(hasUnansweredAsyncInput('thread-1', detail, 'turn-1', [{ clientUserMessageId: 'answer', text: answer, input: [textInput(answer)], createdAt: 1 }])).toBe(false)
+    expect(pendingAsyncQuestions('thread-1', detail, 'turn-1', [{ clientUserMessageId: 'answer', text: answer, input: [textInput(answer)], createdAt: 1 }])).toHaveLength(0)
     detail.items.push({ turnId: 'turn-1', item: { type: 'userMessage', content: [textInput(answer)] } })
-    expect(hasUnansweredAsyncInput('thread-1', detail, 'turn-1')).toBe(false)
+    expect(pendingAsyncQuestions('thread-1', detail, 'turn-1')).toHaveLength(0)
     detail.items.pop()
     detail.turns = [{ id: 'turn-1', status: 'completed', items: [item], error: null, startedAt: null, completedAt: null, durationMs: null }]
-    expect(hasUnansweredAsyncInput('thread-1', detail, 'turn-1')).toBe(false)
+    expect(pendingAsyncQuestions('thread-1', detail, 'turn-1')).toHaveLength(0)
   })
   it('adapts the protocol questions, including freeform questions, without selecting an answer', () => {
     const request = asyncUserInputRequest('thread-1', item)!

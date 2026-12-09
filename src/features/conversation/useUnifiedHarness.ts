@@ -7,7 +7,7 @@ import { recordWorkspaceContextDiagnostic, runtime } from '../../core/runtime/br
 import { DEFAULT_CLAUDE_SESSION_TITLE, useClaudeHarness } from '../claude/useClaudeHarness'
 import { useHarness, type ThreadSelectionSource } from './useHarness'
 import type { TurnCompletedEvent } from '../../core/conversations/types'
-import { hasUnansweredAsyncInput } from './asyncUserInput'
+import { pendingAsyncQuestions } from './asyncUserInput'
 import { isClaudeSessionWorking } from '../../core/claude/types'
 
 export type { ConversationProvider } from '../../core/domain/conversationProvider'
@@ -243,7 +243,7 @@ export function useUnifiedHarness() {
       if (activity.state === 'requires_action') next[threadId] = true
     }
     for (const [threadId, detail] of Object.entries(codex.details)) {
-      if (hasUnansweredAsyncInput(threadId, detail, codex.activeTurnIds[threadId], codex.pendingSteers[threadId])) next[threadId] = true
+      if (pendingAsyncQuestions(threadId, detail, codex.activeTurnIds[threadId], codex.pendingSteers[threadId]).length) next[threadId] = true
     }
     return next
   }, [approvals, claude.sessionActivities, codex.details, codex.activeTurnIds, codex.pendingSteers])
