@@ -1,7 +1,8 @@
 import type { ComponentPropsWithoutRef } from 'react'
 import { diagnosticErrorCode, runtime } from '../../core/runtime/bridge'
+import { isSessionLink } from '../../core/conversations/links'
 
-function recordLinkOpenDiagnostic(kind: 'external' | 'local', href: string, error: unknown): void {
+function recordLinkOpenDiagnostic(kind: 'external' | 'local' | 'session', href: string, error: unknown): void {
   void runtime.recordClientDiagnostic({
     level: 'error',
     area: 'frontend',
@@ -13,6 +14,12 @@ function recordLinkOpenDiagnostic(kind: 'external' | 'local', href: string, erro
 }
 
 export function MarkdownLink({ href, children, cwd, ...props }: ComponentPropsWithoutRef<'a'> & { cwd?: string }) {
+  if (href && isSessionLink(href)) return (
+    <a {...props} href={href} title="打开 Harness 会话" onClick={(event) => {
+      event.preventDefault()
+      void runtime.openSessionLink(href).catch(error => recordLinkOpenDiagnostic('session', href, error))
+    }}>{children}</a>
+  )
   const local = href ? parseLocalFileReference(href) : null
   if (local && !cwd) return <span className="local-link-label" title={href}>{children || href}</span>
   if (local && cwd) return (

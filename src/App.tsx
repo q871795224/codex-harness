@@ -310,10 +310,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   }, error => harness.notify('无法恢复桌面宠物', 'error', error))
   const questionNavigation = useQuestionLinks(
     harness.phase === 'ready',
-    async (id) => {
-      harness.setViewMode('active')
-      await harness.selectThread(id, 'notification')
-    },
+    harness.openThread,
     () => {
       selectMode('conversation')
       setTab('chat')

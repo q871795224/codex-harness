@@ -151,3 +151,16 @@ it('saves an explicit pin state without toggling a repeated assistant request', 
   await act(async () => { await result.current.setThreadPinned('outside-loaded-view', false) })
   expect(result.current.navigation.pinnedThreadIds).toEqual([])
 })
+
+it('opens a conversation in a hidden workspace without unhiding the workspace', async () => {
+  vi.mocked(runtime.listWorkspaces).mockResolvedValue([workspace])
+  vi.mocked(runtime.mapThreadWorkspaces).mockResolvedValue({ '/repo': workspace })
+  const { result } = await ready()
+  await act(async () => { result.current.removeWorkspace('/repo') })
+  expect(result.current.workspaces).toEqual([])
+  await act(async () => { await result.current.openThread('active') })
+  expect(result.current.currentThread?.id).toBe('active')
+  expect(result.current.currentDetail?.thread.id).toBe('active')
+  expect(result.current.workspaces).toEqual([])
+  expect(result.current.navigation.hiddenWorkspaceRoots).toEqual(['/repo'])
+})

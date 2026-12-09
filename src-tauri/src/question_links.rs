@@ -132,12 +132,42 @@ pub fn card_payload(
 
 #[derive(Default)]
 pub struct QuestionLinkInbox(Mutex<Vec<String>>);
+
+pub fn is_session_link(value: &str) -> bool {
+    if value.len() > 8192 {
+        return false;
+    }
+    let Ok(url) = Url::parse(value) else {
+        return false;
+    };
+    if url.scheme() != "codex-harness"
+        || url.host_str() != Some("session")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.port().is_some()
+        || url.fragment().is_some()
+        || !matches!(url.path(), "" | "/")
+    {
+        return false;
+    }
+    let pairs: Vec<_> = url.query_pairs().collect();
+    pairs.len() == 1
+        && pairs[0].0 == "thread"
+        && !pairs[0].1.is_empty()
+        && pairs[0].1.encode_utf16().count() <= 512
+        && !pairs[0]
+            .1
+            .chars()
+            .any(|c| c.is_whitespace() || c.is_control())
+}
+
 impl QuestionLinkInbox {
     pub fn push(&self, url: &str) -> bool {
         if url.len() > 8192
-            || Url::parse(url)
-                .ok()
-                .is_none_or(|u| u.scheme() != "codex-harness" || u.host_str() != Some("question"))
+            || Url::parse(url).ok().is_none_or(|u| {
+                u.scheme() != "codex-harness"
+                    || (u.host_str() != Some("question") && !is_session_link(url))
+            })
         {
             return false;
         }
@@ -214,5 +244,50 @@ mod tests {
         assert!(inbox.push("codex-harness://question?thread=a"));
         assert_eq!(inbox.drain(), vec!["codex-harness://question?thread=a"]);
         assert!(inbox.drain().is_empty());
+    }
+
+    #[test]
+    fn session_links_only_accept_a_single_navigation_target() {
+        let inbox = QuestionLinkInbox::default();
+        for link in [
+            "codex-harness://session?thread=old-session",
+            "codex-harness://session?thread=claude%3Aold-session",
+        ] {
+            assert!(is_session_link(link));
+            assert!(inbox.push(link));
+            assert_eq!(inbox.drain(), vec![link]);
+            assert!(inbox.drain().is_empty());
+        }
+        for link in [
+            "https://session?thread=a",
+            "codex-harness://session",
+            "codex-harness://session?thread=",
+            "codex-harness://session?thread=a&thread=b",
+            "codex-harness://session?thread=a&execute=true",
+            "codex-harness://session/path?thread=a",
+            "codex-harness://user@session?thread=a",
+            "codex-harness://session:12?thread=a",
+            "codex-harness://session?thread=a#action",
+            "codex-harness://session?thread=%00",
+            "codex-harness://session?thread=a+b",
+        ] {
+            assert!(!is_session_link(link), "{link}");
+            assert!(!inbox.push(link), "{link}");
+        }
+        assert!(!is_session_link(&format!(
+            "codex-harness://session?thread={}",
+            "x".repeat(513)
+        )));
+    }
+
+    #[test]
+    fn session_navigation_is_allowed_from_assistant_but_not_pet_windows() {
+        assert!(crate::desktop_assistant::allows_command(
+            "open_session_link"
+        ));
+        assert!(!crate::desktop_pet::allows_command("open_session_link"));
+        assert!(!crate::desktop_assistant::allows_command(
+            "drain_question_links"
+        ));
     }
 }

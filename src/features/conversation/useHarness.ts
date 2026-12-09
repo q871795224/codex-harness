@@ -1061,19 +1061,24 @@ export function useHarness() {
 
   const openThread = useCallback(async (threadId: string) => {
     setViewMode('active')
-    const activeThreads = await refreshThreads('active')
+    const activeThreads = await refreshThreads('active', '')
     if (activeThreads.some((thread) => thread.id === threadId)) {
       setViewMode('active')
     } else {
       setViewMode('archived')
-      const archivedThreads = await refreshThreads('archived')
+      const archivedThreads = await refreshThreads('archived', '')
       if (!archivedThreads.some((thread) => thread.id === threadId)) {
         setViewMode('active')
-        await refreshThreads('active')
+        await refreshThreads('active', '')
+        // Old sessions may be outside the loaded catalog page or current search.
+        // Insert the exact target so the conversation view can display it.
+        const { thread } = await appServer.readThread({ threadId, includeTurns: false })
+        if (thread.id !== threadId) throw new Error('请求与返回会话不匹配')
+        upsertThread(thread)
       }
     }
     await selectThread(threadId, 'open-thread')
-  }, [refreshThreads, selectThread, setViewMode])
+  }, [refreshThreads, selectThread, setViewMode, upsertThread])
 
   const forkThreadAtTurn = useCallback(async (turnId: string) => {
     const sourceThreadId = selectedThreadIdRef.current

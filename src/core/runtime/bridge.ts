@@ -355,6 +355,10 @@ export const runtime = {
     return openUrl(nativeSeaTalkUrl(url))
   },
 
+  openSessionLink(url: string): Promise<void> {
+    return invoke('open_session_link', { url })
+  },
+
   listWorkspaces(): Promise<Workspace[]> {
     return invoke<Workspace[]>('list_workspaces')
   },

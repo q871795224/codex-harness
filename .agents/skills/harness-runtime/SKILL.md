@@ -17,7 +17,7 @@ python3 /absolute/path/to/harness-runtime/harnessctl.py capabilities
 ## 按任务选择入口
 
 - 管理设置、Router、工作区/会话、插件、项目元数据、通知或排查SeaTalk连接：读[管理操作](references/management.md)。`settings list`给出当前可编辑的字段、范围和生效时间；`capabilities`确认实际支持的方法。
-- 查找或读取 Codex / Claude 历史会话、用户提供 `harness-message://` 引用：读[会话历史与消息定位](references/messages.md)。用 `sessions search` 查会话标题、`sessions history ID` 分页读正文，已有引用用 `messages get REF` 精确回查；跨 Provider 读取共用这套 CLI，不要求用户先复制旧消息引用。
+- 查找或读取 Codex / Claude 历史会话、用户提供 `harness-message://` 引用：读[会话历史与消息定位](references/messages.md)。用 `sessions search` 查会话标题、`sessions history ID` 分页读正文，已有引用用 `messages get REF` 精确回查；给用户会话入口时用 `[标题](codex-harness://session?thread=URL编码后的会话ID)`，点击打开。跨 Provider 读取共用这套 CLI，不要求用户先复制旧消息引用。
 - 等外部回复、构建、审批或资源就绪，并在满足条件后继续当前任务：读[异步等待](references/async-waits.md)。优先使用受控 CI、SDP、SeaTalk 或 sleep；自定义任务由 Harness 向用户确认后才激活。登记或提交待确认提案后结束当前轮。
 - 读取或维护项目正文、决定、待办及历史：使用已提供的项目工具；Codex 与 Claude 由宿主解析当前项目，不通过 Skill 或 CLI 传递身份。这里的`projects`只管理元数据。
 

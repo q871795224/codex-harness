@@ -6,6 +6,10 @@
 
 Agent 使用原生 Skill 返回路径旁的 CLI：`python3 /absolute/path/harnessctl.py ...`。仓库开发时使用 `python3 .agents/skills/harness-runtime/harnessctl.py ...`。旧私有安装可继续调用兼容管理接口，但不再是本功能的运行依赖。自有 Skill 的统一分发规则与当前四份 Skill 的接入范围见 [Skill 分发约定](../.harness/skills.md)。
 
+## 会话跳转链接
+
+使用 `[会话标题](codex-harness://session?thread=URL编码后的完整会话ID)` 提供可点击的会话入口。Harness 内通过 bridge 将链接交给当前实例，macOS 外部链接复用已注册的 `codex-harness` 协议唤起应用；启动期间收到的链接等待服务 ready 后导航。支持 Codex、Claude 的未加载和归档会话，隐藏工作区不会阻止直接打开，导航不修改工作区隐藏设置、不取消归档或发送消息。无效参数和执行指令会被拒绝；会话不存在时显示错误。`harness-message://` 仍是精确回查消息的引用。
+
 ## 会话中途新建或加入项目
 
 `projects.list` 返回项目元数据。新建或加入项目仅由用户在界面选择并确认，Harness 执行整理、保存和绑定；管理入口不提供 Agent 接入申请或申请状态接口。流程见 [从会话建立项目记忆](project-doc-onboarding.md)。

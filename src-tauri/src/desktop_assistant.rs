@@ -53,6 +53,7 @@ pub(crate) fn allows_command(command: &str) -> bool {
             | "desktop_assistant_hide"
             | "paste_composer_image"
             | "validate_composer_image"
+            | "open_session_link"
     )
 }
 
