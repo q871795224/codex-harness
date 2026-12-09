@@ -54,3 +54,28 @@ it.each(['harness_session_spawn', 'mcp__harness__harness_session_send'])('hides 
   expect(screen.getByRole('alert').textContent).toContain('回调登记失败')
   expect(screen.getByText('最终回答')).toBeTruthy()
 })
+
+it.each(['codex', 'claude'] as const)('hides internal callback input for %s while preserving the answer, raw history and ordinary user messages', provider => {
+  const callback = 'Harness 路由回调：以下子会话完成了你派出的任务。\n\n## 测试回归\nthreadId: child\n状态：已完成\n子会话原始结果'
+  const props: ComponentProps<typeof ConversationView> = {
+    threadId: provider === 'claude' ? 'claude:parent' : 'parent', relay: true, provider, cwd: '/fixture', turns: [],
+    items: [
+      { turnId: 'request', item: { id: 'user', type: 'userMessage', content: [{ type: 'text', text: '检查执行结果', text_elements: [] }] } },
+      { turnId: 'callback', item: { id: 'internal', type: 'userMessage', content: [{ type: 'text', text: callback, text_elements: [] }] } },
+      { turnId: 'callback', item: { id: 'answer', type: 'agentMessage', text: '主会话整理后的回答', phase: 'final_answer' } },
+    ], approvals: [], workspace: null, workspaces: [], workspaceChanging: false,
+    initialScrollTop: null, scrollToLatestRequest: 0, hasOlderTurns: false, loadingOlderTurns: false,
+    onAnswerApproval: vi.fn(), onLoadOlderTurns: vi.fn(), onScrollPosition: vi.fn(),
+    onWorkspaceChange: vi.fn(), onChooseWorkspace: vi.fn(), onRawModeToggle: vi.fn(),
+    rawMode: false, working: false, workingTurnId: null, workingStartedAt: null,
+  }
+  const view = render(<ConversationView {...props} />)
+  expect(screen.queryByText(/子会话原始结果/)).toBeNull()
+  expect(screen.queryByText('子会话汇报原文')).toBeNull()
+  expect(screen.getByText('主会话整理后的回答')).toBeTruthy()
+  expect(screen.getByText('检查执行结果')).toBeTruthy()
+  view.rerender(<ConversationView {...props} rawMode />)
+  expect(screen.getByText(/子会话原始结果/)).toBeTruthy()
+  view.rerender(<ConversationView {...props} relay={false} />)
+  expect(screen.getByText(/子会话原始结果/)).toBeTruthy()
+})

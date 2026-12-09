@@ -617,13 +617,11 @@ function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working,
   return (
     <section className={`conversation-turn${working ? ' running' : ''}`} data-turn-id={turn.turnId}>
       {turn.userRows.map((row, index) => {
-        const message = <ThreadItemView key={transcriptRowKey(row, index)} entry={row.entry} rawMode={false}
+        // Internal callback input stays in history/model context and the raw view.
+        if (relay && /^Harness 路由回调：以下子会话完成了你派出的任务。\n\n## [^\n]+\nthreadId: [^\n]+\n状态：/.test(itemText(row.entry.item))) return null
+        return <ThreadItemView key={transcriptRowKey(row, index)} entry={row.entry} rawMode={false}
           rawOverrides={rawOverrides} onRawOverrideToggle={onRawOverrideToggle}
           cwd={cwd} agentLabel={agentLabel} onOpenThread={onOpenThread} />
-        const callback = relay && /^Harness 路由回调：以下子会话完成了你派出的任务。\n\n## [^\n]+\nthreadId: [^\n]+\n状态：/.test(itemText(row.entry.item))
-        return callback ? <details key={transcriptRowKey(row, index)} className="relay-callback">
-          <summary>子会话汇报原文</summary>{message}
-        </details> : message
       })}
       {dispatchWarnings.map(({ turnId, warning }) => <p key={turnId} role="alert">{warning}</p>)}
       {(processRows.length > 0 || hasFinalAnswer || loadHistory) && (
