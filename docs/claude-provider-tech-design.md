@@ -1,10 +1,20 @@
 # Claude Provider 接入技术设计
 
-状态：一期 Provider daemon 已实现并通过 AIS 断线重连验证
+状态：Provider 已接入；本文保留一期设计与当时的验证记录，当前实现摘要更新如下
 
-最后更新：2026-09-01
+最后更新：2026-12-09（原始设计与 AIS 验证：2026-09-01）
 
-Source of truth：本文档
+当前实现与维护边界以 [项目架构](../.harness/architecture.md#状态与-provider)、[管理入口](management.md) 和 [Agent 协作](../.harness/agent-interaction.md) 为准；本文的一期范围与历史探针版本不作为当前能力清单。
+
+## 当前实现
+
+- Claude 常驻 daemon 已支持 SDK 历史回填、流式输入复用、排队与插话、停止和审批；daemon 更新等待空闲后重启。
+- 模型目录、默认模型与推理强度、会话独立设置已接入；权限默认 `bypassPermissions`，用户可切换 Ask 并按会话保存。
+- runtime CLI 可读取 Harness 登记的 Claude 历史和消息引用；Codex / Claude 共用宿主项目工具，不再注入项目全文或分发项目维护 Skill。
+- Claude 可作为路由父会话，派发普通 Codex 子会话并接收自动回调；支持读取跨 Provider 消息引用、按任务选择子工作区，以及在父会话回答子会话问题。
+- 界面尚未开放 Claude fork、Skills 选择与 MCP 管理，见 [Provider capability](../src/features/conversation/useUnifiedHarness.ts)。后续按实际使用需求选择功能，优先级见 [产品路线图](../ROADMAP.md)。
+
+近期方向是补齐 Claude 会话可用的 Harness 插件能力：先盘点 Codex 专用插件的 service、事件和执行依赖，再逐项适配开放。当前声明仅支持 Codex 的轨迹、Luna、会话启动器是盘点对象，通用插件可见性与 Provider 原生能力分别核对；具体范围以 [产品路线图](../ROADMAP.md#当前优先级) 为准。
 
 ## 结论
 
@@ -22,7 +32,7 @@ Claude Code Supervisor 已能托管脱离终端的后台 session，但 Agent Vie
 
 公司将部分 Agent 预算从 Codex 转移到由 AIS Switch 提供的 Claude Code 额度。AIS Switch 会配置 Claude Code 使用本机中转地址和公司提供的模型。Harness 需要允许用户在新会话中选择 Codex 或 Claude，让任务直接消耗对应 Provider 的额度。
 
-当前 Harness 以 Codex App Server 为唯一 runtime：
+接入 Claude 前，Harness 以 Codex App Server 为唯一 runtime：
 
 - [`app_server.rs`](../src-tauri/src/app_server.rs) 管理共享 daemon、Unix socket/WebSocket 和 JSON-RPC。
 - [`appServerClient.ts`](../src/core/runtime/appServerClient.ts) 暴露 Codex `thread/*`、`turn/*` 等方法。
@@ -134,7 +144,7 @@ interface ConversationCapabilities {
 }
 ```
 
-一期 Claude 默认启用 `images`、`approvals`、`interrupt` 和 `resume`；其他能力关闭。Codex capability 由现有能力映射。
+当前 Claude 启用 `images`、`approvals`、`interrupt`、`resume`、`queue` 和 `steer`；`fork`、`skills` 与 `mcpManagement` 关闭。实际映射见 [useUnifiedHarness.ts](../src/features/conversation/useUnifiedHarness.ts)。
 
 ### Node Provider daemon
 
@@ -183,7 +193,7 @@ Harness 只保存索引，不保存 Claude 正文：
 | 会话正文、tool result | Provider 管理 | Codex rollout 或 Claude SDK session store |
 | AIS token、API key | 不保存 | 继续由 AIS/Claude 配置管理 |
 
-一期 Claude 历史恢复分为两层：daemon 存活期间通过事件回放恢复当前运行和本次 daemon 生命周期内的正文；daemon 重启后仍可使用 SDK session ID 继续下一轮，但 Harness 不自行解析 Claude 私有 transcript，因此旧正文暂不回填。
+Claude 历史恢复分为两层：daemon 存活期间通过事件回放恢复当前运行；已持久化正文通过 SDK `getSessionMessages` 读取，并与实时消息的原生 UUID 合并。daemon 重启后可回填历史并使用 SDK session ID 继续，不自行解析 Claude 私有 transcript。实现见 [历史合并](../src/core/claude/history.ts) 与 [daemon](../src-tauri/claude-adapter/daemon.mjs)。
 
 ### 新会话与界面
 
@@ -191,10 +201,10 @@ Harness 只保存索引，不保存 Claude 正文：
 
 - Provider：Claude
 - 工作目录
-- 模型：一期使用 AIS 当前默认值，不先实现模型发现
-- 权限模式：当前固定使用 `bypassPermissions`；daemon 同时传递 SDK 要求的危险跳过权限确认参数
+- 模型与推理强度：从 SDK 目录选择，新会话读取 Harness 默认值，续聊使用会话已保存的设置
+- 权限模式：默认 `bypassPermissions`，可切换 Ask 并按会话持久化；daemon 按选择传递 SDK 权限参数
 
-Codex 专属的 reasoning effort、service tier、Skills 和 MCP 管理入口不在 Claude 会话显示。消息列表复用现有视觉组件，Claude adapter 只提供通用 message/tool/approval 数据。
+Claude 推理强度按模型能力展示；Codex 专属的 service tier、Skills 选择和 MCP 管理入口不在 Claude 会话显示。消息列表复用现有视觉组件，Claude adapter 提供通用 message/tool/approval 数据。
 
 Harness 新会话菜单直接展示 Claude Provider 的连接状态。Provider transport 异常断开时，Harness 将受影响的 active turn 明确收口为失败、清理遗留审批，并在 launchd 拉起新进程后自动重连；空闲断线自动恢复且不打扰用户。
 
@@ -305,7 +315,8 @@ Supervisor 的任务生命周期符合 Harness 方向，但当前公开接口不
 | 一期 C（完成代码） | provider session 索引和恢复 | 仅持久化索引与 provider session ID，不保存正文 |
 | 生命周期重构（完成） | Provider daemon 脱离 Harness 窗口；不依赖私有 Claude 协议 | 客户端断开后 active task 继续，重连可回放并收到完成事件 |
 | Harness 应用收口（完成） | managed/running 状态、transport 断线收口与自动重连 | UI 能区分不可用、启动中、按需连接和 LaunchAgent 已连接 |
-| 后续 | fork、queue/steer、Skills/MCP、用量、Quick Agent | 每项单独设计并由 capability 开启 |
+| 后续已交付 | 历史回填、queue/steer、模型与推理强度、消息引用、共享项目工具、路由父会话 | 当前实现见本文开头及对应架构文档 |
+| 候选能力 | fork、Skills/MCP 管理、Quick Agent 的 Claude 执行后端 | 尚未开放，按实际使用需求重新评估，不承诺排期 |
 
 ## 测试、灰度与回滚
 
@@ -332,9 +343,9 @@ Claude 创建入口由 runtime capability probe 控制：Node、Claude executabl
 | AIS 只修改某个 CLI wrapper | SDK bundled executable 绕过中转 | 显式传 `pathToClaudeCodeExecutable`，Spike 验证实际路径 |
 | SDK 或 Claude executable 架构不匹配 | Universal App 某一架构无法启动 | sidecar 与 executable 分开解析；发布前验证 arm64/x86_64 |
 | SDK event schema 升级 | UI 事件映射失效 | 固定 SDK 版本、协议版本握手、未知事件忽略并记录类型 |
-| daemon 异常退出时有 active turn 或 pending approval | 当前 query 丢失、UI 等待 | socket 断开时通知 UI，launchd 自动重启 daemon；后续补充显式失败收口与进程级恢复 |
+| daemon 异常退出时有 active turn 或 pending approval | 当前 query 丢失 | transport 断开时明确收口 active turn 并清理审批，launchd 自动重启后重连；进程中的 active query 无法恢复 |
 | 相同 session 并发恢复 | transcript 交错 | 同一 Claude provider session 同时只允许一个 active owner |
-| 公司模型名不同于 Claude alias | `model_not_found` | 一期沿用 AIS 默认模型；后续从受控配置读取模型列表 |
+| 公司模型名不同于 Claude alias | `model_not_found` | 使用 SDK 目录的 resolvedModel 并保存会话模型；目录缺失或重排不自动改用第一项 |
 | SDK 读取用户或项目配置 | 行为与 Harness 设置冲突 | 明确 setting sources；managed/user deny 规则优先且不可绕过 |
 | 日志泄露中转 token | 凭据泄露 | 环境值永不序列化；错误和 stderr 经过 Rust 脱敏后落盘 |
 

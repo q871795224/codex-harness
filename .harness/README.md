@@ -4,6 +4,7 @@
 
 | 任务 | 文档 | 读取时机 |
 | --- | --- | --- |
+| 产品能力、维护优先级与暂缓方向 | [../ROADMAP.md](../ROADMAP.md) | 讨论功能取舍、后续规划或更新产品文档时 |
 | 了解模块边界、IPC、App Server、插件和 daemon | [architecture.md](architecture.md) | 改动跨层流程、运行时或插件宿主前 |
 | 桌面宠物、大肥鱼素材与播放、独立助理窗口 | [desktop-pet.md](desktop-pet.md)；使用方式见 [桌面宠物](../docs/desktop-pet.md) 与 [Harness 助理](../docs/harness-assistant.md) | 修改桌宠窗口、拖动、命中区、动画或助理跨窗口 IPC 前 |
 | Agent 能力的 Skill／自定义工具选型，以及自有 Skill 源码、分发与加载 | [skills.md](skills.md) | 新增 Agent 能力、考虑工具迁移或接入自有 Skill 前；发布和审计 Skill 暂保留仓库开发用途 |
