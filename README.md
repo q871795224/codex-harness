@@ -1,15 +1,23 @@
 # Codex Harness
 
-本地 macOS 桌面工作台。它把 Codex App Server 当作 runtime：Harness 负责会话管理与界面，Codex CLI / App Server 仍负责登录、权限、模型和 agent 执行。
+本地 macOS Agent 工作台，接入 Codex App Server、Claude Provider 和 Superbot 云端会话。Harness 负责会话组织、运行状态、项目上下文与任务协作，各 Provider 负责自己的执行和历史。
+
+能力与优先级见 [产品路线图](ROADMAP.md)。优先维护高频功能、考虑完善项目文档；独立记忆系统、handover、助理和 WSL 的扩展暂缓。
 
 ## 当前能力
 
 - Git 主工作区分组；linked worktree 不会成为可选工作区。
-- 新建、恢复、搜索、重命名、归档 / 恢复 Codex 会话；历史直接由 App Server 读取，不迁移。
-- 每个会话有 `对话` 与 `轨迹` Tab。
+- 新建、恢复、搜索、重命名、归档 / 恢复 Codex 和 Claude 会话；历史从对应 Provider 读取，不迁移正文。[Superbot](docs/superbot.md) 接入公司云端会话。
+- 本机会话提供 `对话` 与 `轨迹` Tab，其他插件页签按 Provider 和作用域展示。
 - 支持 App Server 原生插话、服务器队列、停止与审批卡片。
 - 支持从指定 turn 分支为新会话；分支复制对话历史，但不会复制或回滚工作目录中的文件。
 - Codex 原生子 Agent 活动会按会话汇总状态、任务和待审批数，可跳转或停止仍在运行的子 Agent。
+- Codex / Claude 路由会话可派发 Codex 子会话，按任务选择工作区、自动接收回调、在父会话回答子会话问题，并展示整组费用与父子导航；详见 [Agent 协作](.harness/agent-interaction.md)。
+- 新 Codex 会话支持 [工作区 Router](.harness/workspace-router.md)，工作区选择支持搜索和近 30 天使用频次排序。
+- [项目文档](docs/project-doc-entries.md) 跨会话保存状态、决定和待办，支持中途建项/加入、条目修订与软删除、精简归档和历史恢复；Codex / Claude 通过共享工具按需读写。
+- [runtime Skill / CLI](docs/management.md) 提供应用管理、历史与消息引用读取、持久异步等待；[SeaTalk](docs/seatalk/README.md) 支持续聊、审批和提问。
+- 输入框支持延迟发送、输入纠正和未发送草稿恢复；通知中心集中展示需要处理的事项。
+- 独立记忆支持按钮提炼保存与文件查看编辑，尚未接入自动召回；handover 支持交接文件与新会话草稿。
 - macOS [桌面宠物](docs/desktop-pet.md)，内置大肥鱼、可选原画动作和通知角标；单击角色打开独立助理窗口。
 - 输入框支持图片 / 文件、模型、推理强度、审批模式和上下文窗口；模型、Skills 与 MCP 默认项在设置中管理。
 - 点击本地文件链接或文件修改列表中的文件时，常见视频、音频、图片、PDF 和办公文档由系统默认应用打开，代码文件在 GoLand 中打开并支持跳转到指定行。
@@ -18,7 +26,7 @@
 
 当前不做：内置 diff、会话 revert、任意 shell hook、外部 Harness 插件市场。
 
-## 阶段 2
+## 内置插件与团队
 
 - Harness 已加载随 App 发布的内置插件；外部 Harness 插件需等待独立 WebView 权限隔离完成，Codex 插件继续由 App Server 管理。
 - 插件实例可归属于全局、workspace 或 thread，并拥有独立启停、配置和本地 KV。
@@ -26,6 +34,7 @@
 - “临时 Agent”通过独立 child thread 支持后台运行与人工确认回传，运行索引不保存会话正文。快捷 Agent 可声明只读、共享写入或隔离交付，也可声明完成后由用户手动回传发起会话；共享目录的并发写任务会被拦截，隔离交付使用独立 Git worktree。运行记录可直接停止 active Run、打开子会话/GoLand、复制分支，并在任务结束后安全清理干净的 worktree。
 - “SeaTalk Bridge”复用本机 companion，提供内存 Inbox、Codex 草稿、编辑预览和显式确认发送；凭据仍由 companion 管理。
 - “会话启动器”通过 `newThreadPanels` slot 在空白新会话中展示 Codex Radar 模型表，并将 YOLO、Auto-review 或 Manual 模式作为完整的审批 reviewer 与 sandbox 组合写入 App Server。
+- 成员与团队任务提供名单、执行次数、返工和时间预算约束，隔离工作区内顺序协作，最终由用户验收；规则见 [成员与团队任务](.harness/agent-interaction.md#八成员与团队任务)。
 
 ## 开发
 
@@ -64,6 +73,8 @@ pnpm tauri:build:dev
 如果 GUI 进程找不到 Codex CLI，可显式设置 `CODEX_HARNESS_CODEX_PATH` 为 `codex` 可执行文件路径。
 
 ## Linux / WSL2（实验性）
+
+当前暂缓 WSLg 实机验收和平台能力扩展。以下保留已有构建方式与限制，不作为近期交付计划。
 
 Windows 使用场景优先采用 WSL2 + Ubuntu + WSLg：Harness、Linux 版 Codex CLI 和项目文件都放在 WSL 内，窗口由 WSLg 显示在 Windows 桌面。无需安装完整 Linux 桌面。WSLg 要求 Windows 11 或 Windows 10 build 19044+，且发行版必须使用 WSL2，见 [Microsoft GUI 应用说明](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps)。
 
