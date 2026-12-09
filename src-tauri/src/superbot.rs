@@ -403,7 +403,10 @@ impl SuperbotClient {
     }
 
     pub async fn request(&self, path: &Path, request: Request) -> Result<Value, String> {
-        let token = read_token(path, std::env::var("MULTICA_TOKEN").ok())?;
+        let supplied = std::env::var("MULTICA_TOKEN").ok();
+        #[cfg(test)]
+        let supplied = if self.endpoint.is_some() { None } else { supplied };
+        let token = read_token(path, supplied)?;
         self.execute(&token, request).await
     }
 
@@ -674,7 +677,7 @@ impl SuperbotClient {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     #[test]
     fn credentials_are_read_only_from_injected_file_or_environment() {
@@ -709,7 +712,7 @@ mod tests {
         assert_eq!(clean["run_config"]["model"], "opus");
         assert!(clean["run_config"].get("debug").is_none());
     }
-    fn fixture(
+    pub(crate) fn fixture(
         rows: Vec<(&'static str, String, Option<Value>, u16, Value)>,
     ) -> (SuperbotClient, std::thread::JoinHandle<()>) {
         use std::io::{BufRead, Read, Write};
@@ -769,10 +772,10 @@ mod tests {
         client.endpoint = Some(url);
         (client, worker)
     }
-    fn session_fixture() -> Value {
+    pub(crate) fn session_fixture() -> Value {
         json!({"id": AGENT, "agent_id":AGENT, "workspace_id":WORKSPACE, "runtime_id":AGENT, "status":"active", "read_only":false})
     }
-    fn runtimes_fixture() -> Value {
+    pub(crate) fn runtimes_fixture() -> Value {
         json!([{"id":AGENT,"name":"DEMS Cloud","provider":"dems","visibility":"public","status":"online","owner_id":"system"}])
     }
     #[tokio::test]

@@ -6,6 +6,8 @@ import { useAsyncWaitPrefill } from './useAsyncWaitPrefill'
 import type { AsyncWaitTask } from './types'
 import type { ComposerDraft } from '../../features/conversation/Composer'
 import { runtime } from '../runtime/bridge'
+import { notifications } from '../notifications/service'
+vi.mock('../notifications/service', () => ({ notifications: { publish: vi.fn(), resolve: vi.fn() } }))
 vi.mock('../runtime/bridge', () => ({ runtime: { listAsyncWaits: vi.fn(), listenAsyncWaits: vi.fn(async () => () => {}), stageAsyncWaitDraft: vi.fn(), upsertComposerDraft: vi.fn() } }))
 const task = { id: 'ci', threadId: 'background', status: 'notified', title: 'CI', lastObservation: 'CI failed', continuation: 'Review the current MR', draftStaged: false } as AsyncWaitTask
 beforeEach(() => {
@@ -13,6 +15,19 @@ beforeEach(() => {
   vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ data: [task], schedulerError: null })
 })
 afterEach(cleanup)
+it('notifies about a blocked cloud worker without putting its result in the routing parent draft', async () => {
+  vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ schedulerError: null, data: [{ ...task,
+    status: 'paused', revision: 2, target: { type: 'session', threadId: 'superbot:child', turnId: 't1' },
+  }] })
+  const hook = renderHook(() => useFixture())
+  await waitFor(() => expect(notifications.publish).toHaveBeenCalledWith(expect.objectContaining({
+    threadId: 'superbot:child', diagnostic: true, level: 'warning',
+    actions: [{ kind: 'thread', target: 'superbot:child', label: '处理子会话' }],
+  })))
+  expect(hook.result.current.drafts).toEqual({})
+  expect(runtime.upsertComposerDraft).not.toHaveBeenCalled()
+  expect(runtime.stageAsyncWaitDraft).not.toHaveBeenCalled()
+})
 function useFixture(initial: Record<string, ComposerDraft> = {}) {
   const [drafts, set] = useState(initial)
   const inbox = useAsyncWaitPrefill(drafts, (threadId, draft) => set(values => ({ ...values, [threadId]: draft })), true)

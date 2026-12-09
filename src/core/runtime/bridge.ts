@@ -2,7 +2,7 @@ import type { DesktopAssistantOperations, DesktopAssistantRequest, DesktopAssist
 import { nativeSeaTalkUrl } from '../domain/seatalkLinks'
 import type { DesktopPetLayout } from '../desktop-pet/types'
 import type { DesktopPetActivity, DesktopPetCatalog, DesktopPetHitBounds, DesktopPetOpenTarget, DesktopPetSnapshot, DesktopPetStatus, PetKey } from '../desktop-pet/types'
-import type { SuperbotRequest } from '../superbot/types'
+import type { SuperbotRequest, SuperbotRelayWorker } from '../superbot/types'
 import type { RouterSummary, RouterSummaryClaim, RouterPromptInput, RouterPrompt, RouterCorrection, RouterFeedbackPage, DecisionPrompt, DecisionResult } from '../workspace-router/types'
 import type { CreateAsyncWait, AsyncWaitTask, AsyncWaitAction, AsyncWaitSnapshot } from '../async-waits/types'
 import type { ApprovalRequest } from '../domain/codex'
@@ -212,6 +212,9 @@ export const runtime = {
     }
   },
 
+  relaySuperbotAction(threadId: string, taskId: string, action: 'continue' | 'codex' | 'recheck', message?: string): Promise<SuperbotRelayWorker> {
+    return invoke('relay_superbot_action', { threadId, taskId, action, message: message ?? null })
+  },
   superbotRequest<T>(request: SuperbotRequest): Promise<T> {
     return invoke<T>('superbot_request', { request })
   },

@@ -1,0 +1,14 @@
+.superbot-relay-message {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  margin: 12px 0;
+  padding: 8px;
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border-color, #8885);
+  border-radius: 6px;
+}

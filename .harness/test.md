@@ -130,3 +130,10 @@ rg --no-filename '"area":"codex-cost"' ~/.codex-harness/logs/harness-*.jsonl | t
 ## Codex 原生项目工具
 
 显式运行 `node .agents/skills/harness-codex-audit/scripts/verify-dynamic-project-tools.mjs`，使用隔离 HOME/CODEX_HOME、真实 App Server 与本地模型桩验证双会话映射、工具结果回传、进程重启后的恢复及 Fork 继承。它不连接日常 daemon 或真实模型，不加入常规 CI。业务层由 `project_tools` Rust 测试验证身份覆盖拒绝、跨项目隔离、状态审批、修订冲突、实例归属和写入回执。验证范围及版本见 [原生项目工具验证](../docs/native-project-tools.md)。
+
+
+## SuperBot 路由子会话
+
+`cargo test --lib` 覆盖指定云端任务归并、发送结果未知、跨实例处置去重、受阻批次重启后不回传、用户恢复后仅回传一次，以及分类接口的本地 HTTP fixture。所有凭据、SQLite 和日志使用临时目录，云端网络测试不读取进程中的真实 `MULTICA_TOKEN`。
+
+手动执行 `cargo test --lib relay_worker_decision::tests::live_worker_outcomes -- --ignored --nocapture`，使用合成需求调用已部署的 Decision 2B；验证肯定/否定结果、缺本机工具、待补充/批准、额度/登录异常和只承诺未来执行。它不创建 Collab 会话或启动 SuperBot。前端对应处置卡片、通知不填父草稿、IPC 和跨 Provider 父子导航由 Vitest 验证，UI 改动需 `pnpm build`。

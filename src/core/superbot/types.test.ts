@@ -2,6 +2,12 @@ import { describe, expect, it } from 'vitest'
 import { mergeSuperbotMessages, remoteSuperbotId, superbotThread, type SuperbotMessage, type SuperbotSession } from './types'
 
 describe('Superbot conversation mapping', () => {
+  it('preserves native relay ownership across provider groups', () => {
+    const thread = superbotThread({ id: 'remote', title: 'work', harnessRelayParent: 'claude:parent',
+      created_at: '2026-11-17T08:00:00Z', updated_at: '2026-11-17T09:00:00Z' } as SuperbotSession)
+    expect(thread.harnessRelayParent).toBe('claude:parent')
+    expect(thread.cwd).toBe('')
+  })
   it('keeps cloud sessions out of local workspaces', () => {
     const thread = superbotThread({ id: 'remote', title: 'work', status: 'active', read_only: false, created_at: '2026-11-17T08:00:00Z', updated_at: '2026-11-17T09:00:00Z' } as SuperbotSession, 'task')
     expect(thread).toMatchObject({ id: 'superbot:remote', provider: 'superbot', cwd: '', status: { type: 'active' }, canAcceptDirectInput: true })
