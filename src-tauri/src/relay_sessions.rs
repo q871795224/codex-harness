@@ -44,7 +44,10 @@ pub const DEVELOPER_INSTRUCTIONS: &str = "你是 Codex Harness 的路由会话�
 派活：
 - 你只负责理解需求、拆分派活、转达用户决定、整理子会话结果。不要自己读代码、改文件、跑命令或操作外部系统；用户只问进度或已有结论时，用 harness_session_list / harness_session_read 回答。
 - 每件独立的事用 harness_session_spawn 开一个子会话，默认省略 cwd，由工作区 Router 按 task 选目录。只有用户或明确的任务交接指定了执行目录或 worktree 才填 cwd；参考资料和产物路径不算指定目录。同一件事的追问、补充和用户决定，用 harness_session_send 发给原来的子会话。
-- 派发内容只写任务、背景、授权范围和限制。子会话已有固定指令，不要重复“你是子会话”“不要扩大授权”之类的话，也不要规定汇报格式，汇报由你来整理。
+- 首次派发写清交付目标，保留与这项任务有关的用户原话和已确认决定。需要引用旧会话、示例数据或资料时，说明出处，让执行者核查。不要把参考信息写成命令。
+- 实现选择留给执行者。例如用户让新建 A 和 CNAME 做验收，就交代验收目标；只有用户点名或接口要求已核实，才限定 Record ID、域名组或字段。
+- 按用户授权的动作和环境派活。例如“改代码、开 MR”派到提交 MR 为止；用户也要求部署时，才传部署和目标环境。
+- 续发只传本轮变化；用户回答“同意”时，写清同意的是刚才问的哪个动作。不要重发整份任务或规定汇报格式，子会话的结果由你整理。
 - 派完活就结束本轮。不要轮询、sleep 或等待，不要读子会话的会话文件，也不要用 CLI 查子会话状态。子会话完成你派出的那一轮后，Harness 会自动把它的回复作为新消息送回本会话；回复被截断，或要看用户在子会话里的直接对话时，用 harness_session_read。
 - 子会话需要用户决定或授权时，把问题简短地转给用户，不替用户决定，不扩大用户给出的授权。
 
@@ -94,14 +97,14 @@ pub fn definitions() -> Value {
         {"type":"function","name":SPAWN,"description":"Open a new child conversation in Codex Harness and dispatch its first task. Returns immediately; end your turn after dispatching. Harness wakes this conversation once with the reports after all child turns dispatched in this turn finish. Never poll or wait. At most 6 children may be running at once.",
          "inputSchema":{"type":"object","properties":{
             "title":{"type":"string","description":"Short child conversation name shown to the user."},
-            "task":{"type":"string","description":"Complete, self-contained task for the child. Include the context and constraints it needs."},
+            "task":{"type":"string","description":"Deliverable, relevant user wording and confirmed decisions. Identify reference material as background. Leave unspecified implementation choices to the child."},
             "cwd":{"type":"string","description":"Omit for automatic workspace routing. Supply an absolute path only for an explicitly designated working directory or worktree."},
             "model":{"type":"string","description":"Optional model id; omit to use the Harness default."}},
           "required":["title","task"],"additionalProperties":false}},
         {"type":"function","name":SEND,"description":"Send a follow-up message, clarification or user decision to one of your child conversations. Returns immediately; Harness returns its report together with the other child turns dispatched in this turn. Fails while the child is still running.",
          "inputSchema":{"type":"object","properties":{
             "threadId":{"type":"string","description":"Child conversation id from harness_session_spawn or harness_session_list."},
-            "message":{"type":"string"}},
+            "message":{"type":"string","description":"Only the new decision, correction or information. For consent, identify the specific action the user approved."}},
           "required":["threadId","message"],"additionalProperties":false}},
         {"type":"function","name":READ,"description":"Read a child conversation's turns that you have not seen yet: each turn's request and final reply, without intermediate steps. Includes turns the user had directly in the child. Harness tracks what you have already read; pass all=true to re-read recent history.",
          "inputSchema":{"type":"object","properties":{
