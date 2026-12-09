@@ -381,6 +381,20 @@ fn drain_question_links(state: State<'_, AppState>) -> Vec<String> {
 }
 
 #[tauri::command]
+fn open_session_link(app: tauri::AppHandle, state: State<'_, AppState>, url: String) -> Result<(), String> {
+    if !question_links::is_session_link(&url) || !state.question_links.push(&url) {
+        return Err("无效的 Harness 会话链接".into());
+    }
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.show();
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+    app.emit("questions:links-available", ())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 async fn send_question_notification(
     state: State<'_, AppState>,
     base_url: String,
@@ -1859,6 +1873,7 @@ pub fn run() {
             list_plugin_runs,
             upsert_plugin_run,
             drain_question_links,
+            open_session_link,
             send_question_notification,
             pending_user_input,
             seatalk_remote_call,

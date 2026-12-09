@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const runtime = vi.hoisted(() => ({
   openExternalUrl: vi.fn(),
+  openSessionLink: vi.fn().mockResolvedValue(undefined),
   openWorkspacePath: vi.fn(),
   recordClientDiagnostic: vi.fn(),
 }))
@@ -242,4 +243,19 @@ describe('CJK autolink repair', () => {
     render(<Markdown text={'见 https://x.com/a_b/c~d 即可'} />)
     expect(screen.getByRole('link').getAttribute('href')).toBe('https://x.com/a_b/c~d')
   })
+})
+
+it('opens a session hyperlink in the current Harness instance', () => {
+  render(<Markdown text="[旧会话](codex-harness://session?thread=old-session)" cwd="/repo" />)
+  const link = screen.getByRole('link', { name: '旧会话' })
+  expect(link.getAttribute('href')).toBe('codex-harness://session?thread=old-session')
+  fireEvent.click(link)
+  expect(runtime.openSessionLink).toHaveBeenCalledExactlyOnceWith('codex-harness://session?thread=old-session')
+  expect(runtime.openExternalUrl).not.toHaveBeenCalled()
+  expect(runtime.openWorkspacePath).not.toHaveBeenCalled()
+})
+
+it('does not make Harness execution links clickable', () => {
+  render(<Markdown text="[执行](codex-harness://session?thread=old-session&execute=true)" />)
+  expect(screen.queryByRole('link')).toBeNull()
 })

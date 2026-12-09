@@ -44,7 +44,7 @@ vi.mock('../../core/runtime/appServerClient', () => ({
     updateThreadMetadata: vi.fn().mockResolvedValue(undefined),
     startThread: vi.fn(), deleteThread: vi.fn().mockResolvedValue(undefined),
     resumeThread: vi.fn(), listQueue: vi.fn().mockResolvedValue({ data: [] }),
-    readThread: vi.fn(), listTurns: vi.fn(), unarchiveThread: vi.fn().mockResolvedValue(undefined),
+    readThread: vi.fn(), listConversationTurns: vi.fn(), listTurns: vi.fn(), unarchiveThread: vi.fn().mockResolvedValue(undefined),
   },
 }))
 
@@ -276,4 +276,45 @@ it('emits accepted user messages after send succeeds, keeping failed sends and a
   await act(async () => { await result.current.sendMessage([{type:'text',text:'queued',text_elements:[]}],'queue') })
   expect(accepted.mock.calls.map(([id])=>id)).toEqual(['active','claude:active'])
   stop()
+})
+
+it('opens an unlisted old Codex session and loads its history', async () => {
+  const { result } = await ready()
+  vi.mocked(appServer.resumeThread).mockResolvedValue(resumeResponse('old-session'))
+  vi.mocked(appServer.readThread).mockResolvedValue({ thread: thread('old-session') })
+  await act(async () => { await result.current.openThread('old-session') })
+  expect(result.current.currentThread?.id).toBe('old-session')
+  expect(result.current.currentDetail?.thread.id).toBe('old-session')
+  expect(result.current.viewMode).toBe('active')
+  expect(appServer.startTurn).not.toHaveBeenCalled()
+})
+
+it('opens an archived Codex session read-only from an active view', async () => {
+  const { result } = await ready()
+  vi.mocked(appServer.resumeThread).mockClear()
+  vi.mocked(appServer.readThread).mockResolvedValue({ thread: thread('archived') })
+  vi.mocked(appServer.listConversationTurns).mockResolvedValue({ data: [], nextCursor: null })
+  await act(async () => { await result.current.openThread('archived') })
+  expect(result.current.currentThread?.id).toBe('archived')
+  expect(result.current.currentDetail?.thread.id).toBe('archived')
+  expect(result.current.viewMode).toBe('archived')
+  expect(appServer.resumeThread).not.toHaveBeenCalled()
+  expect(appServer.unarchiveThread).not.toHaveBeenCalled()
+})
+
+it('opens archived and active Claude sessions across views without a turn', async () => {
+  const { result } = await ready()
+  await act(async () => { await result.current.openThread('claude:archived') })
+  expect(result.current.currentThread?.id).toBe('claude:archived')
+  expect(result.current.currentDetail?.thread.id).toBe('claude:archived')
+  expect(result.current.viewMode).toBe('archived')
+  await act(async () => { await result.current.openThread('claude:active') })
+  expect(result.current.currentThread?.id).toBe('claude:active')
+  expect(result.current.currentDetail?.thread.id).toBe('claude:active')
+  expect(result.current.viewMode).toBe('active')
+  expect(runtime.startClaudeTurn).not.toHaveBeenCalled()
+  await act(async () => {
+    await expect(result.current.openThread('claude:missing')).rejects.toThrow('Claude 会话不存在')
+  })
+  expect(result.current.currentThread?.id).toBe('claude:active')
 })

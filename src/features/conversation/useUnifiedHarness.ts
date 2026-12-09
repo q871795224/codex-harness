@@ -249,6 +249,13 @@ export function useUnifiedHarness() {
   }, [approvals, claude.sessionActivities, codex.details, codex.activeTurnIds, codex.pendingSteers])
 
   const selectThread = useCallback(async (threadId: string, selectionSource: ThreadSelectionSource = 'unknown') => {
+    if (selectionSource === 'open-thread' && threadId.startsWith('claude:')) {
+      const session = (await runtime.listClaudeSessions(false)).find(session => session.id === threadId)
+        ?? (await runtime.listClaudeSessions(true)).find(session => session.id === threadId)
+      if (!session) throw new Error('Claude 会话不存在')
+      await codex.setViewMode(session.archived ? 'archived' : 'active')
+      await claude.refresh(session.archived)
+    }
     restoredSelection.current = true
     const requestId = ++selectionRequestRef.current
     const previousThreadId = selectedThreadIdRef.current
@@ -272,9 +279,10 @@ export function useUnifiedHarness() {
     if (threadId.startsWith('superbot:')) {
       superbot.select(threadId)
     } else if (threadId.startsWith('claude:')) {
-      if (!claude.sessions.some((session) => session.id === threadId)) await claude.refresh(false)
+      if (selectionSource !== 'open-thread' && !claude.sessions.some((session) => session.id === threadId)) await claude.refresh(false)
       claude.selectSession(threadId)
     }
+    else if (selectionSource === 'open-thread') await codex.openThread(threadId)
     else await codex.selectThread(threadId, selectionSource)
     if (selectionRequestRef.current !== requestId || selectedThreadIdRef.current !== threadId) return
     recordWorkspaceContextDiagnostic({
