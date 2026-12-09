@@ -1,3 +1,4 @@
+import { isPureRelayDispatch, isRelayDispatchTool, relayDispatchReceipt } from '../../core/domain/relayDispatch'
 import { ImageGenerationItem, ImageViewItem, WebSearchItem } from './BrowsingActivity'
 import { readHistoryTurn } from './historyItems'
 import { skillReads, skillReadStatus } from './skillActivity'
@@ -424,6 +425,7 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
             <TranscriptTurnView
               key={turn.turnId}
               turn={turn}
+              relay={relay}
               historyThreadId={provider === 'codex' ? threadId : undefined}
               agentLabel={agentLabel}
               working={working && turn.turnId === workingTurnId}
@@ -580,8 +582,9 @@ export function latestAgentMessageIndex(rows: Array<{ entry: ThreadItemEntry }>,
   return -1
 }
 
-function TranscriptTurnView({ turn, historyThreadId, agentLabel, working, workingStartedAt, canContinue, onContinue, cwd, onOpenThread, onFork, forking, rawOverrides, onRawOverrideToggle, renderTurnActions }: {
+function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working, workingStartedAt, canContinue, onContinue, cwd, onOpenThread, onFork, forking, rawOverrides, onRawOverrideToggle, renderTurnActions }: {
   turn: TranscriptTurn
+  relay: boolean
   historyThreadId?: string
   agentLabel: string
   working: boolean
@@ -597,6 +600,11 @@ function TranscriptTurnView({ turn, historyThreadId, agentLabel, working, workin
   renderTurnActions?: (turnId: string) => ReactNode
 }) {
   const processRows = turn.processRows.filter(isRenderableProcessRow)
+  const dispatchCalls = relay ? processRows.filter(({ entry }) => isRelayDispatchTool(entry.item.tool)) : []
+  const receipts = dispatchCalls.flatMap(({ entry }) => relayDispatchReceipt(entry.item) ?? [])
+  const onlyConfirmation = turn.status !== 'failed' && turn.status !== 'interrupted'
+    && isPureRelayDispatch(dispatchCalls.map(row => row.entry.item), copyableTranscriptText(turn.finalRows))
+  const hasFinalAnswer = turn.finalRows.length > 0 && !onlyConfirmation
   const loadHistory = historyThreadId && turn.itemsView === 'summary'
     ? async (signal: AbortSignal) => processHistoryRows(await readHistoryTurn(historyThreadId, turn.turnId, signal), turn.status)
     : undefined
@@ -604,19 +612,20 @@ function TranscriptTurnView({ turn, historyThreadId, agentLabel, working, workin
   const finalRawActive = finalRawKey !== null && (rawOverrides?.has(finalRawKey) ?? false)
   return (
     <section className={`conversation-turn${working ? ' running' : ''}`} data-turn-id={turn.turnId}>
-      {turn.userRows.map((row, index) => (
-        <ThreadItemView
-          key={transcriptRowKey(row, index)}
-          entry={row.entry}
-          rawMode={false}
-          rawOverrides={rawOverrides}
-          onRawOverrideToggle={onRawOverrideToggle}
-          cwd={cwd}
-          agentLabel={agentLabel}
-          onOpenThread={onOpenThread}
-        />
-      ))}
-      {(processRows.length > 0 || turn.finalRows.length > 0 || loadHistory) && (
+      {turn.userRows.map((row, index) => {
+        const message = <ThreadItemView key={transcriptRowKey(row, index)} entry={row.entry} rawMode={false}
+          rawOverrides={rawOverrides} onRawOverrideToggle={onRawOverrideToggle}
+          cwd={cwd} agentLabel={agentLabel} onOpenThread={onOpenThread} />
+        const callback = relay && /^Harness 路由回调：以下子会话完成了你派出的任务。\n\n## [^\n]+\nthreadId: [^\n]+\n状态：/.test(itemText(row.entry.item))
+        return callback ? <details key={transcriptRowKey(row, index)} className="relay-callback">
+          <summary>子会话汇报原文</summary>{message}
+        </details> : message
+      })}
+      {receipts.map(receipt => <div key={receipt.turnId} className="relay-dispatch-status">
+        <span>已派发 · </span><button type="button" onClick={() => onOpenThread?.(receipt.threadId)}>{receipt.title} ↗</button>
+        {receipt.warning && <span role="alert">{receipt.warning}</span>}
+      </div>)}
+      {(processRows.length > 0 || hasFinalAnswer || loadHistory) && (
         <div className="assistant-turn">
           {(processRows.length > 0 || loadHistory) && (
             <ProcessGroup
@@ -624,14 +633,14 @@ function TranscriptTurnView({ turn, historyThreadId, agentLabel, working, workin
               loadHistory={loadHistory}
               agentLabel={agentLabel}
               status={turn.status}
-              hasFinalAnswer={turn.finalRows.length > 0}
+              hasFinalAnswer={hasFinalAnswer}
               working={working}
               workingStartedAt={workingStartedAt}
               cwd={cwd}
               onOpenThread={onOpenThread}
             />
           )}
-          {turn.finalRows.length > 0 && (
+          {hasFinalAnswer && (
             <section className="final-answer" aria-label={`${agentLabel} 最终回答`}>
               <div className="final-answer-heading">
                 <span><Bot size={15} />{agentLabel}</span>

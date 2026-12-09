@@ -344,9 +344,10 @@ function approvalRequest(sessionId, turnId, toolName, input, context) {
   return promise
 }
 
-function assistantBlocks(message, sessionId, turnId) {
+function assistantBlocks(message, sessionId, turnId, dispatch) {
   for (const block of message.message?.content ?? []) {
     if (block.type === 'text') {
+      if (dispatch && block.text.trim() && block.text.trim() !== '已派发。') dispatch.substantive = true
       emit('message/completed', {
         sessionId,
         turnId,
@@ -355,6 +356,7 @@ function assistantBlocks(message, sessionId, turnId) {
         text: block.text,
       })
     } else if (block.type === 'tool_use') {
+      if (['mcp__harness__harness_session_spawn', 'mcp__harness__harness_session_send'].includes(block.name)) dispatch?.pending.add(block.id)
       emit('tool/started', {
         sessionId,
         turnId,
@@ -377,16 +379,25 @@ function streamDelta(message, sessionId, turnId) {
   })
 }
 
-function userBlocks(message, sessionId, turnId) {
+function userBlocks(message, sessionId, turnId, dispatch) {
   const content = message.message?.content
   if (!Array.isArray(content)) return
   for (const block of content) {
     if (block?.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue
+    const dispatched = dispatch?.pending.delete(block.tool_use_id)
+    if (dispatched) {
+      try {
+        const receipt = JSON.parse(block.content?.[0]?.text)
+        if (block.is_error || receipt.status !== 'running' || !receipt.threadId || !receipt.turnId || receipt.callbackWarning) dispatch.issue = true
+        else dispatch.confirmed = true
+      } catch { dispatch.issue = true }
+    }
     emit('tool/completed', {
       sessionId,
       turnId,
       itemId: block.tool_use_id,
       isError: Boolean(block.is_error),
+      ...(dispatched ? { contentItems: block.content } : {}),
     })
   }
 }
@@ -428,6 +439,8 @@ function finishTurn(runtime, status, message) {
     providerSessionId: state.providerSessionId,
     ...(status === 'completed' ? {
       result: result?.result ?? '', usage: state.lastUsage,
+      ...(active.dispatch?.confirmed && !active.dispatch.pending.size && !active.dispatch.issue
+        && !active.dispatch.substantive && result?.result?.trim() === '已派发。' ? { relayDispatchOnly: true } : {}),
       totalCostUsd: state.totalCostUsd, model: state.model,
       queuedTurnCount: number(result?.queued_turn_count),
     } : { code: result?.subtype, message: message ?? (result?.errors?.join('\n') || result?.subtype || 'Claude turn 已中断') }),
@@ -533,8 +546,8 @@ async function consumeSessionQuery(runtime) {
       const owned = active?.runtime === runtime ? active : null
       const turnId = owned?.turnId ?? runtime.lastTurnId
       if (message.type === 'stream_event') streamDelta(message, sessionId, turnId)
-      else if (message.type === 'assistant') assistantBlocks(message, sessionId, turnId)
-      else if (message.type === 'user') userBlocks(message, sessionId, turnId)
+      else if (message.type === 'assistant') assistantBlocks(message, sessionId, turnId, owned?.dispatch)
+      else if (message.type === 'user') userBlocks(message, sessionId, turnId, owned?.dispatch)
       else if (message.type === 'result') {
         // A resumed SDK query restores the provider session's cumulative cost.
         // Late results may carry an older snapshot.
@@ -647,7 +660,7 @@ async function startTurn(params, client) {
   const { sessionId, turnId } = params
   if (!sessionId || !turnId || !params.cwd) throw new Error('Claude turn 缺少 sessionId、turnId 或 cwd')
   if (activeTurns.has(sessionId)) throw new Error('该 Claude 会话已有运行中的 turn')
-  const active = { turnId, providerMessageId: randomUUID(), runtime: null, result: null, interrupted: false }
+  const active = { turnId, dispatch: params.relayInstructions ? { pending: new Set(), confirmed: false, issue: false, substantive: false } : null, providerMessageId: randomUUID(), runtime: null, result: null, interrupted: false }
   activeTurns.set(sessionId, active)
   try {
     const message = await userMessage(params.input, active.providerMessageId)

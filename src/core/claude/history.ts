@@ -1,3 +1,4 @@
+import { isRelayDispatchTool } from '../domain/relayDispatch'
 import { textInput, type JsonObject, type ThreadDetail, type ThreadItem, type ThreadItemEntry, type Turn, type UserInput } from '../domain/codex'
 import type { ClaudeSessionMessage } from './types'
 
@@ -189,7 +190,8 @@ function applyToolResults(turn: Turn, message: ClaudeSessionMessage): void {
     if (!isRecord(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue
     const existing = turn.items.find((item) => item.id === block.tool_use_id)
     if (existing) {
-      addTurnItem(turn, { ...existing, status: block.is_error === true ? 'failed' : 'completed' })
+      addTurnItem(turn, { ...existing, status: block.is_error === true ? 'failed' : 'completed',
+        ...(isRelayDispatchTool(existing.tool) && Array.isArray(block.content) ? { contentItems: block.content } : {}) })
     } else {
       addTurnItem(turn, {
         id: block.tool_use_id,

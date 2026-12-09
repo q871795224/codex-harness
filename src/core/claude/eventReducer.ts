@@ -67,7 +67,8 @@ export function reduceClaudeEvent(detail: ThreadDetail, event: ClaudeAdapterEven
     return reduceThreadDetailEvent(detail, {
       type: 'itemUpserted',
       turnId,
-      item: { ...(existing ?? { id: itemId, type: 'dynamicToolCall' }), status: params.isError ? 'failed' : 'completed' },
+      item: { ...(existing ?? { id: itemId, type: 'dynamicToolCall' }), status: params.isError ? 'failed' : 'completed',
+        ...(Array.isArray(params.contentItems) ? { contentItems: params.contentItems } : {}) },
     })
   }
   if (event.method === 'turn/completed') {
