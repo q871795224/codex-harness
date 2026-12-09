@@ -4,9 +4,9 @@ import { textInput } from '../domain/codex'
 import { appServer } from '../runtime/appServerClient'
 import { runtime } from '../runtime/bridge'
 import { DEFAULT_ROUTER_SETTINGS, ROUTER_SETTINGS_KEY, saveRouterSettings } from './settings'
-import { completeRouteFeedback, parseRouteChoice, readRouteRecord, recordRouteFeedback, relatedWorkspaceInput, routeWorkspace, updateRouteRecord } from './service'
+import { completeRouteFeedback, parseRouteChoice, readRouteRecord, recordRouteFeedback, relatedWorkspaceInput, routeWorkspace, selectRelayCheckout, updateRouteRecord } from './service'
 vi.mock('../runtime/appServerClient', () => ({ appServer: { readConfig: vi.fn(), startThread: vi.fn(), startTurn: vi.fn(), interruptTurn: vi.fn(), unsubscribeThread: vi.fn() } }))
-vi.mock('../runtime/bridge', () => ({ diagnosticErrorCode: () => 'request_failed', runtime: { routerWorkspaceDirectory: vi.fn(), routerSummaries: vi.fn(), routerCorrections: vi.fn(), buildRouterPrompt: vi.fn(), prepareDecisionPrompt: vi.fn(), evaluateRouterDecision: vi.fn(), getAppState: vi.fn(), setAppState: vi.fn(), recordClientDiagnostic: vi.fn(), listenEvents: vi.fn() } }))
+vi.mock('../runtime/bridge', () => ({ diagnosticErrorCode: () => 'request_failed', runtime: { routerWorkspaceDirectory: vi.fn(), routerGeneralDirectory: vi.fn(), routerSummaries: vi.fn(), routerCorrections: vi.fn(), buildRouterPrompt: vi.fn(), prepareDecisionPrompt: vi.fn(), evaluateRouterDecision: vi.fn(), getAppState: vi.fn(), setAppState: vi.fn(), recordClientDiagnostic: vi.fn(), listenEvents: vi.fn() } }))
 const storage = new Map<string, string>()
 const workspaces = ['/a', '/b'].map((root) => ({ root, checkoutRoot: `${root}/checkout`, name: root.slice(1), branch: 'main', sha: null, createdAt: 1, lastOpenedAt: 1 })) satisfies Workspace[]
 let handle: (event: AppServerEvent) => void
@@ -47,6 +47,16 @@ it('routes with saved settings in a tool-free ephemeral thread and keeps only ro
   expect([...storage.values()].join('\n')).not.toContain('private request')
   expect(unlisten).toHaveBeenCalledOnce()
   expect(appServer.unsubscribeThread).toHaveBeenCalledWith('router')
+})
+it('selects the configured checkout for a new relay child and resolves general tasks through the runtime', async () => {
+  await saveRouterSettings(DEFAULT_ROUTER_SETTINGS)
+  vi.mocked(runtime.evaluateRouterDecision).mockResolvedValueOnce({ primary: '/b', model: 'chinese-decision-2b', inputTokens: 50 })
+  expect(await selectRelayCheckout('fix backend', workspaces)).toBe('/b/checkout')
+  expect(runtime.evaluateRouterDecision).toHaveBeenCalledWith(expect.objectContaining({ userTexts: ['fix backend'] }))
+  vi.mocked(runtime.routerGeneralDirectory).mockResolvedValue('/general')
+  expect(await selectRelayCheckout('no projects', [])).toBe('/general')
+  vi.mocked(runtime.evaluateRouterDecision).mockRejectedValueOnce(new Error('unavailable'))
+  await expect(selectRelayCheckout('retry later', workspaces)).rejects.toThrow('unavailable')
 })
 it('classifies from the neutral directory even when the automatic draft has a project cwd', async () => {
   await routeWorkspace('project-draft', '/a', [textInput('a general question')], workspaces)
