@@ -132,6 +132,18 @@ async function generateChoice(input: UserInput[], candidates: RouteCandidate[], 
   return parseRouteChoice(await runRouterTask(neutralCwd, prepared.input, prepared.developerInstructions, prepared.outputSchema, settings, 'workspace-router'), candidates)
 }
 
+/** Select a checkout before a relay child has a thread id. */
+export async function selectRelayCheckout(task: string, workspaces: Workspace[]) {
+  if (!workspaces.length) return runtime.routerGeneralDirectory()
+  const settings = await loadRouterSettings()
+  const candidates = await routingCandidates(workspaces, settings)
+  const choice = await generateChoice([textInput(task)], candidates, settings)
+  if (choice.primary === null) return runtime.routerGeneralDirectory()
+  const target = candidates.find(candidate => candidate.root === choice.primary)
+  if (!target) throw new Error('工作区 Router 返回未知目录')
+  return target.checkoutRoot
+}
+
 export async function routeWorkspace(threadId: string, _cwd: string, input: UserInput[], workspaces: Workspace[]): Promise<RouteRecord> {
   const settings = await loadRouterSettings()
   const candidates = await routingCandidates(workspaces, settings)
