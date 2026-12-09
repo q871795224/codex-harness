@@ -601,7 +601,10 @@ function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working,
 }) {
   const renderableRows = turn.processRows.filter(isRenderableProcessRow)
   const dispatchCalls = relay ? renderableRows.filter(({ entry }) => isRelayDispatchTool(entry.item.tool)) : []
-  const receipts = dispatchCalls.flatMap(({ entry }) => relayDispatchReceipt(entry.item) ?? [])
+  const dispatchWarnings = dispatchCalls.flatMap(({ entry }) => {
+    const receipt = relayDispatchReceipt(entry.item)
+    return receipt?.warning ? [{ turnId: receipt.turnId, warning: receipt.warning }] : []
+  })
   const onlyConfirmation = turn.status !== 'failed' && turn.status !== 'interrupted'
     && isPureRelayDispatch(dispatchCalls.map(row => row.entry.item), copyableTranscriptText(turn.finalRows))
   const processRows = onlyConfirmation ? renderableRows.filter(row => !dispatchCalls.includes(row)) : renderableRows
@@ -622,10 +625,7 @@ function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working,
           <summary>子会话汇报原文</summary>{message}
         </details> : message
       })}
-      {receipts.map(receipt => <div key={receipt.turnId} className="relay-dispatch-status">
-        <span>已派发 · </span><button type="button" onClick={() => onOpenThread?.(receipt.threadId)}>{receipt.title} ↗</button>
-        {receipt.warning && <span role="alert">{receipt.warning}</span>}
-      </div>)}
+      {dispatchWarnings.map(({ turnId, warning }) => <p key={turnId} role="alert">{warning}</p>)}
       {(processRows.length > 0 || hasFinalAnswer || loadHistory) && (
         <div className="assistant-turn">
           {(processRows.length > 0 || loadHistory) && (
