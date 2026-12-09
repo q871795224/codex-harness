@@ -620,7 +620,7 @@ function harnessToolCall(runtime, tool, args) {
     const timer = setTimeout(() => {
       pendingHarnessCalls.delete(id)
       reject(new Error(relay ? '路由工具回包超时，结果未知；请用列表工具核对。' : '项目工具回包超时，结果未知；请先读取项目文档核对，不要重复写入。'))
-    }, relay && tool === 'harness_session_spawn' && !args.cwd ? 120_000 : 20_000)
+    }, relay && tool === 'harness_session_spawn' && (!args.cwd || args.cwd === 'auto') ? 120_000 : 20_000)
     const finish = (error, value) => {
       clearTimeout(timer)
       pendingHarnessCalls.delete(id)

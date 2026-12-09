@@ -43,7 +43,7 @@ pub const DEVELOPER_INSTRUCTIONS: &str = "你是 Codex Harness 的路由会话�
 
 派活：
 - 你只负责理解需求、拆分派活、转达用户决定、整理子会话结果。不要自己读代码、改文件、跑命令或操作外部系统；用户只问进度或已有结论时，用 harness_session_list / harness_session_read 回答。
-- 每件独立的事用 harness_session_spawn 开一个子会话，默认省略 cwd，由工作区 Router 按 task 选目录。只有用户或明确的任务交接指定了执行目录或 worktree 才填 cwd；参考资料和产物路径不算指定目录。同一件事的追问、补充和用户决定，用 harness_session_send 发给原来的子会话。
+- 每件独立的事用 harness_session_spawn 开一个子会话，默认省略 cwd，由工作区 Router 按 task 选目录；恢复的旧会话如果工具要求 cwd 必填，用 auto 表示自动选择。只有用户或明确的任务交接指定了执行目录或 worktree 才填 cwd；参考资料和产物路径不算指定目录。同一件事的追问、补充和用户决定，用 harness_session_send 发给原来的子会话。
 - 首次派发写清交付目标，保留与这项任务有关的用户原话和已确认决定。需要引用旧会话、示例数据或资料时，说明出处，让执行者核查。不要把参考信息写成命令。
 - 实现选择留给执行者。例如用户让新建 A 和 CNAME 做验收，就交代验收目标；只有用户点名或接口要求已核实，才限定 Record ID、域名组或字段。
 - 按用户授权的动作和环境派活。例如“改代码、开 MR”派到提交 MR 为止；用户也要求部署时，才传部署和目标环境。
@@ -852,8 +852,8 @@ impl RelaySessions {
 
 async fn child_cwd(management: &Management, cwd: Option<String>, task: &str, relay_dir: Option<&Path>) -> Result<String, String> {
     let selected = match cwd {
-        Some(path) => path,
-        None => relay_management_call(management, RELAY_SELECT_WORKSPACE, json!({"task":task}))
+        Some(path) if path != "auto" => path,
+        _ => relay_management_call(management, RELAY_SELECT_WORKSPACE, json!({"task":task}))
             .await?.as_str().ok_or("工作区 Router 未返回目录")?.to_owned(),
     };
     validate_cwd(&selected, relay_dir)
@@ -952,15 +952,17 @@ mod tests {
         assert_eq!(child_cwd(&management, Some(path.clone()), "explicit", None).await.unwrap(), path);
         assert!(receiver.try_recv().is_err());
         management.set_ready(true).unwrap();
-        let run = {
-            let management = management.clone();
-            tokio::spawn(async move { child_cwd(&management, None, "first child task", None).await })
-        };
-        let request = receiver.recv().await.unwrap();
-        assert_eq!(request.method, RELAY_SELECT_WORKSPACE);
-        assert_eq!(request.params, json!({"task":"first child task"}));
-        management.respond(&request.request_id, Some(json!(path)), None).unwrap();
-        assert_eq!(run.await.unwrap().unwrap(), path);
+        for cwd in [None, Some("auto".to_owned())] {
+            let run = {
+                let management = management.clone();
+                tokio::spawn(async move { child_cwd(&management, cwd, "first child task", None).await })
+            };
+            let request = receiver.recv().await.unwrap();
+            assert_eq!(request.method, RELAY_SELECT_WORKSPACE);
+            assert_eq!(request.params, json!({"task":"first child task"}));
+            management.respond(&request.request_id, Some(json!(path)), None).unwrap();
+            assert_eq!(run.await.unwrap().unwrap(), path);
+        }
     }
 
     fn turn(id: &str, status: &str, request: &str, reply: &str) -> Value {
