@@ -2,13 +2,13 @@
 
 本地 macOS Agent 工作台，接入 Codex App Server、Claude Provider 和 Superbot 云端会话。Harness 负责会话组织、运行状态、项目上下文与任务协作，各 Provider 负责自己的执行和历史。
 
-能力与优先级见 [产品路线图](ROADMAP.md)。优先维护高频功能、考虑完善项目文档；独立记忆系统、handover、助理和 WSL 的扩展暂缓。
+能力与优先级见 [产品路线图](ROADMAP.md)。优先维护高频功能，后续补齐 Claude 插件能力、支持 Superbot 路由子会话，并考虑完善项目文档；独立记忆系统、handover、助理和 WSL 的扩展暂缓。
 
 ## 当前能力
 
 - Git 主工作区分组；linked worktree 不会成为可选工作区。
 - 新建、恢复、搜索、重命名、归档 / 恢复 Codex 和 Claude 会话；历史从对应 Provider 读取，不迁移正文。[Superbot](docs/superbot.md) 接入公司云端会话。
-- 本机会话提供 `对话` 与 `轨迹` Tab，其他插件页签按 Provider 和作用域展示。
+- Codex 会话提供 `对话` 与 `轨迹` Tab，其他插件页签按 Provider 和作用域展示；Claude 的轨迹插件尚未开放。
 - 支持 App Server 原生插话、服务器队列、停止与审批卡片。
 - 支持从指定 turn 分支为新会话；分支复制对话历史，但不会复制或回滚工作目录中的文件。
 - Codex 原生子 Agent 活动会按会话汇总状态、任务和待审批数，可跳转或停止仍在运行的子 Agent。

@@ -14,6 +14,8 @@
 - Claude 可作为路由父会话，派发普通 Codex 子会话并接收自动回调；支持读取跨 Provider 消息引用、按任务选择子工作区，以及在父会话回答子会话问题。
 - 界面尚未开放 Claude fork、Skills 选择与 MCP 管理，见 [Provider capability](../src/features/conversation/useUnifiedHarness.ts)。后续按实际使用需求选择功能，优先级见 [产品路线图](../ROADMAP.md)。
 
+近期方向是补齐 Claude 会话可用的 Harness 插件能力：先盘点 Codex 专用插件的 service、事件和执行依赖，再逐项适配开放。当前声明仅支持 Codex 的轨迹、Luna、会话启动器是盘点对象，通用插件可见性与 Provider 原生能力分别核对；具体范围以 [产品路线图](../ROADMAP.md#当前优先级) 为准。
+
 ## 结论
 
 Codex Harness 将 Claude Code 作为原生会话 Provider 接入。Claude Agent SDK 负责会话、上下文、agent loop、工具和权限回调；独立常驻的 Node Provider daemon 负责 SDK 生命周期并把输入输出转换成精简的 Harness Provider Protocol；Rust 通过 Unix socket 连接或启动 daemon，并负责 Tauri IPC、安全边界和本地会话索引；React 只消费类型化的通用会话能力。
