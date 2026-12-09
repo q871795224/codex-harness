@@ -33,6 +33,8 @@ mod project_doc_proposals;
 mod project_doc_server;
 mod project_tools;
 mod relay_sessions;
+mod relay_superbot;
+mod relay_worker_decision;
 mod project_doc_store;
 mod quick_command;
 mod release_command;
@@ -65,7 +67,8 @@ struct AppState {
     app_server: Arc<AppServerManager>,
     async_waits: Arc<async_waits::AsyncWaits>,
     claude_runtime: Arc<ClaudeRuntime>,
-    superbot: superbot::SuperbotClient,
+    superbot: Arc<superbot::SuperbotClient>,
+    cloud_relay: Arc<relay_superbot::CloudRelay>,
     diagnostics: Arc<DiagnosticLog>,
     local_connector: LocalConnector,
     question_links: question_links::QuestionLinkInbox,
@@ -92,7 +95,17 @@ struct AppState {
 #[tauri::command]
 async fn superbot_request(state: State<'_, AppState>, request: superbot::Request) -> Result<Value, String> {
     let home = std::env::var_os("HOME").ok_or("无法定位用户目录")?;
-    state.superbot.request(&std::path::PathBuf::from(home).join(".multica/config.json"), request).await
+    let mut result = state.superbot.request(&std::path::PathBuf::from(home).join(".multica/config.json"), request).await?;
+    state.cloud_relay.annotate(&mut result)?;
+    Ok(result)
+}
+
+#[tauri::command]
+async fn relay_superbot_action(
+    relay: State<'_, Arc<relay_sessions::RelaySessions>>,
+    thread_id: String, task_id: String, action: String, message: Option<String>,
+) -> Result<Value, String> {
+    relay.cloud_action(&thread_id, &task_id, &action, message.as_deref()).await
 }
 
 #[tauri::command]
@@ -1700,22 +1713,29 @@ pub fn run() {
                     json!({ "errorCode": "initialization_failed" }));
                 std::io::Error::other(format!("无法启动项目文档服务: {error}"))
             })?;
+            let superbot = Arc::new(superbot::SuperbotClient::new()?);
+            let home = std::env::var_os("HOME").ok_or("无法定位用户目录")?;
+            let cloud_relay = Arc::new(relay_superbot::CloudRelay::new(
+                superbot.clone(), std::path::PathBuf::from(home).join(".multica/config.json"),
+                store.clone(), diagnostics.clone(),
+            ));
             let async_waits = async_waits::AsyncWaits::new(
                 store::harness_data_dir()?.join("async-waits"), store.clone(),
-                manager.clone(), claude_runtime.clone(), app.handle().clone(),
+                manager.clone(), claude_runtime.clone(), cloud_relay.clone(), app.handle().clone(),
             )?;
             let relay_dir = relay_sessions::directory_at(&store::harness_data_dir()?)
                 .ok()
                 .map(std::path::PathBuf::from);
             app.manage(Arc::new(relay_sessions::RelaySessions::new(
                 store.clone(), manager.clone(), async_waits.clone(), relay_ownership, relay_dir,
-                management.clone(),
+                management.clone(), cloud_relay.clone(),
             )));
             app.manage(AppState {
                 app_server: manager,
                 async_waits: async_waits.clone(),
                 claude_runtime,
-                superbot: superbot::SuperbotClient::new()?,
+                superbot,
+                cloud_relay,
                 diagnostics: diagnostics.clone(),
                 local_connector: LocalConnector::new(),
                 question_links: question_links::QuestionLinkInbox::default(),
@@ -1763,6 +1783,7 @@ pub fn run() {
             desktop_assistant::desktop_assistant_hide,
             desktop_pet::desktop_pet_visibility,
             superbot_request,
+            relay_superbot_action,
             async_wait_list,
             async_wait_create,
             async_wait_review,

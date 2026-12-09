@@ -6,6 +6,7 @@ import type { ThreadCodexSettings, UserInput } from '../../core/domain/codex'
 import { remoteSuperbotId, superbotThread, type SuperbotSession, type SuperbotSnapshot } from '../../core/superbot/types'
 import { superbotTranscript } from '../../core/superbot/transcript'
 import { QueueDock } from '../conversation/QueueDock'
+import { SuperbotRelayCard } from './SuperbotRelayCard'
 import type { DelayedSend } from '../conversation/useDelayedSend'
 import { Composer, type ComposerDraft } from '../conversation/Composer'
 import { ConversationHeader, ConversationView } from '../conversation/ConversationView'
@@ -36,7 +37,7 @@ export function SuperbotView({ id, session, snapshot, service, draft, onDraft, s
   const selected = session ?? snapshot?.session
   const thread = selected ? superbotThread(selected, snapshot?.pending.task_id) : null
   const active = Boolean(transcript.activeTurnId)
-  const readOnly = !selected || selected.read_only || selected.status === 'archived'
+  const readOnly = !selected || selected.read_only || selected.status === 'archived' || Boolean(selected.harnessRelayWorker?.successorThreadId)
   const canAttach = !selected?.seatalk_kind
   const canQueue = snapshot?.pending.supports_queue === true
   const canSteer = canQueue && snapshot?.pending.can_guide === true
@@ -81,6 +82,9 @@ export function SuperbotView({ id, session, snapshot, service, draft, onDraft, s
       working={active} workingTurnId={transcript.activeTurnId} workingStartedAt={activeTurn?.startedAt != null ? activeTurn.startedAt * 1000 : null}
       conversationFocusRequest={conversationFocusRequest}
       banners={<>
+        {selected?.harnessRelayWorker && <SuperbotRelayCard key={id} threadId={id} worker={selected.harnessRelayWorker}
+          disabled={active || service.busy || selected.read_only || selected.status === 'archived'}
+          onChanged={() => Promise.all([read(id), service.refresh()]).then(() => undefined)} />}
         {(localError || service.error) && <div className="composer-inline-error" role="alert">{localError || service.error}</div>}
         {!snapshot && !service.error && <p role="status">正在读取会话…</p>}
       </>} />

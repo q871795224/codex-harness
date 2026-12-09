@@ -93,7 +93,7 @@ impl Target {
                         .iter()
                         .all(|t| identifier(t) && t.starts_with(&format!("{service}.")))
             }
-            Self::Session { thread_id, turn_id } => identifier(thread_id) && identifier(turn_id),
+            Self::Session { thread_id, turn_id } => identifier(thread_id.strip_prefix("superbot:").unwrap_or(thread_id)) && identifier(turn_id),
             Self::Seatalk {
                 reference,
                 after,

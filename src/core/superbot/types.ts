@@ -3,7 +3,17 @@ import type { Thread } from '../domain/codex'
 export const DEFAULT_SUPERBOT_CONFIG: SuperbotRunConfig = { model: 'claude-opus-5-5', thinking_level: 'medium' }
 export const SUPERBOT_PREFIX = 'superbot:'
 export interface SuperbotRunConfig { reset?: boolean; model?: string | null; thinking_level?: string | null }
+export interface SuperbotRelayWorker {
+  taskId: string
+  outcome: 'reportable' | 'capabilityBlocked' | 'needsInput' | 'quotaOrAuth' | 'unknown' | null
+  label: string | null
+  actionPending: boolean
+  canRecheck: boolean
+  successorThreadId: string | null
+}
 export interface SuperbotSession {
+  harnessRelayParent?: string | null
+  harnessRelayWorker?: SuperbotRelayWorker | null
   seatalk_kind?: 'root' | 'thread' | null; seatalk_following?: boolean | null; parent_session_id?: string | null
   id: string; title: string; status: string; read_only: boolean; runtime_id: string | null
   repository_context?: { git: { url: string; base_branch?: string | null }[] } | null
@@ -47,12 +57,15 @@ export function remoteSuperbotId(id: string): string {
   return id.slice(SUPERBOT_PREFIX.length)
 }
 export function superbotThread(session: SuperbotSession, taskId?: string): Thread {
+  const worker = session.harnessRelayWorker
+  const running = taskId || (worker && !worker.outcome && !worker.successorThreadId)
   return {
+    harnessRelayParent: session.harnessRelayParent ?? undefined,
     id: superbotId(session.id), provider: 'superbot', channelSource: session.seatalk_kind ? 'seatalk' : undefined, name: session.title, preview: '', cwd: '',
     createdAt: Date.parse(session.created_at) / 1000, updatedAt: Date.parse(session.updated_at) / 1000,
     recencyAt: Date.parse(session.updated_at) / 1000,
-    status: taskId ? { type: 'active', activeFlags: [] } : { type: 'idle' },
-    ephemeral: false, canAcceptDirectInput: !session.read_only && session.status !== 'archived',
+    status: running ? { type: 'active', activeFlags: [] } : { type: 'idle' },
+    ephemeral: false, canAcceptDirectInput: !session.read_only && session.status !== 'archived' && !worker?.successorThreadId,
   }
 }
 export function mergeSuperbotMessages(previous: SuperbotMessage[], incoming: SuperbotMessage[]): SuperbotMessage[] {

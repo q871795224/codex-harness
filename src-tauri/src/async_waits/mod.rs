@@ -222,6 +222,7 @@ trait WaitTransport: Send + Sync {
 }
 struct ProviderWaitTransport {
     codex: Arc<AppServerManager>,
+    cloud: Arc<crate::relay_superbot::CloudRelay>,
     claude: Arc<ClaudeRuntime>,
     store: Arc<HarnessStore>,
 }
@@ -272,7 +273,11 @@ impl WaitTransport for ProviderWaitTransport {
         thread: &'a str,
         turn: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<Option<crate::relay_sessions::TurnReport>, String>> {
-        Box::pin(crate::relay_sessions::finished_turn(&self.codex, thread, turn))
+        if thread.starts_with(crate::relay_superbot::PREFIX) {
+            Box::pin(self.cloud.report(&self.codex, thread, turn))
+        } else {
+            Box::pin(crate::relay_sessions::finished_turn(&self.codex, thread, turn))
+        }
     }
 }
 
@@ -291,10 +296,11 @@ impl AsyncWaits {
         harness_store: Arc<HarnessStore>,
         server: Arc<AppServerManager>,
         claude: Arc<ClaudeRuntime>,
+        cloud: Arc<crate::relay_superbot::CloudRelay>,
         app: tauri::AppHandle,
     ) -> Result<Arc<Self>, String> {
         let events = app.clone();
-        let server = Arc::new(ProviderWaitTransport { codex: server, claude, store: harness_store.clone() });
+        let server = Arc::new(ProviderWaitTransport { codex: server, cloud, claude, store: harness_store.clone() });
         let this = Arc::new(Self {
             store: WaitStore::open(root)?,
             settings: Arc::new(move |thread| {
@@ -474,6 +480,9 @@ impl AsyncWaits {
                     target => check_builtin(target, &task.cwd).await,
                 };
                 apply_observation(&mut task, result, now());
+                if task.status == "waiting" && matches!(&task.target, Target::Session { thread_id, .. } if thread_id.starts_with(crate::relay_superbot::PREFIX)) {
+                    task.next_check_at = now() + 10;
+                }
                 if let Target::Sleep { wake_at } = task.target {
                     task.next_check_at = if task.status == "waiting" {
                         wake_at
@@ -653,6 +662,8 @@ fn relay_batch(task: &WaitTask) -> Option<(&str, &str)> {
 fn pending_relay_batches(tasks: &[WaitTask], at: u64) -> HashSet<(&str, &str)> {
     tasks.iter().filter(|task| {
         matches!(task.status.as_str(), "waiting" | "dispatching")
+            || (matches!(task.status.as_str(), "paused" | "expired" | "uncertain")
+                && matches!(&task.target, Target::Session { thread_id, .. } if thread_id.starts_with(crate::relay_superbot::PREFIX)))
             || (task.status == "ready" && task.next_delivery_at > at)
     }).filter_map(relay_batch).collect()
 }
@@ -664,6 +675,9 @@ fn session_observation(
         None => Observation {
             status: "waiting".into(),
             summary: "子会话仍在执行".into(),
+        },
+        Some(report) if report.status.starts_with("blocked:") => Observation {
+            status: "needsAttention".into(), summary: report.reply,
         },
         Some(report) => Observation {
             status: "ready".into(),
@@ -1184,6 +1198,37 @@ mod tests {
         assert!(!calls[0].1.contains("async-waits get"));
         assert_eq!(waits.list().unwrap().data[0].status, "delivered");
     }
+    #[tokio::test]
+    async fn blocked_cloud_worker_suppresses_parent_and_batch_across_restart_until_user_resumes() {
+        let (_dir, waits, server) = fixture();
+        for (id, child) in [("cloud-a", "superbot:a"), ("cloud-b", "superbot:b")] {
+            waits.create_session(CreateWait { id:id.into(), thread_id:"thread-1".into(), title:id.into(),
+                continuation:"整理".into(), condition:String::new(), checker_path:String::new(),
+                target:Target::Session {thread_id:child.into(),turn_id:id.into()} }, "batch").await.unwrap();
+        }
+        let report = |child: &str, turn: &str, status: &str| crate::relay_sessions::TurnReport {
+            thread_id:child.into(),turn_id:turn.into(),status:status.into(),request:String::new(),reply:"结果".into(),
+        };
+        *server.report.lock().unwrap() = Some(report("superbot:a", "cloud-a", "completed"));
+        waits.tick().await.unwrap();
+        *server.report.lock().unwrap() = Some(report("superbot:b", "cloud-b", "blocked:superbot"));
+        waits.store.nudge_sessions("superbot:b", now()).unwrap();
+        waits.tick().await.unwrap();
+        assert!(server.calls.lock().unwrap().is_empty());
+        assert_eq!(waits.list().unwrap().data.iter().find(|t| t.id=="cloud-b").unwrap().status, "paused");
+        let restarted = AsyncWaits { store:waits.store.clone(), settings:waits.settings.clone(), server:server.clone(),
+            changed:Arc::new(|| {}),error:Mutex::new(None),gate:tokio::sync::Mutex::new(()) };
+        drop(waits);
+        restarted.tick().await.unwrap();
+        assert!(server.calls.lock().unwrap().is_empty());
+        *server.report.lock().unwrap() = Some(report("superbot:b", "cloud-b", "completed"));
+        restarted.action("cloud-b", "resume").await.unwrap();
+        restarted.tick().await.unwrap();
+        restarted.tick().await.unwrap();
+        assert_eq!(server.calls.lock().unwrap().len(), 1);
+        assert!(restarted.list().unwrap().data.iter().all(|t| t.status=="delivered"));
+    }
+
     #[tokio::test]
     async fn relay_batches_wait_for_siblings_but_not_other_parent_turns() {
         let (_dir, waits, server) = fixture();

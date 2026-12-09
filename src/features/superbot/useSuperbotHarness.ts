@@ -143,6 +143,10 @@ export function useSuperbotHarness(archived: boolean) {
     await refresh()
   }), [action, refresh])
   const threads = useMemo(() => sessions.map(s => superbotThread(s, snapshots[superbotId(s.id)]?.pending.task_id)), [sessions, snapshots])
-  const activeTurnIds = useMemo(() => Object.fromEntries(Object.entries(snapshots).flatMap(([id, s]) => s.pending.task_id ? [[id, s.pending.task_id]] : [])), [snapshots])
+  const activeTurnIds = useMemo(() => Object.fromEntries([
+    ...sessions.flatMap(s => s.harnessRelayWorker && !s.harnessRelayWorker.outcome && !s.harnessRelayWorker.successorThreadId
+      ? [[superbotId(s.id), s.harnessRelayWorker.taskId]] : []),
+    ...Object.entries(snapshots).flatMap(([id, s]) => s.pending.task_id ? [[id, s.pending.task_id]] : []),
+  ]), [sessions, snapshots])
   return { settingsForThread, updateSettings, onMessageAccepted, queuedAction, loaded, sessions, threads, snapshots, models, busy, error, activeTurnIds, refresh, read, catalog, create, send, stop, rename, archive, select: setSelectedId }
 }

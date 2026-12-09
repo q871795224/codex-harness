@@ -47,7 +47,7 @@ export function useRelayChildCost(
       const result: RelayChildCost = { count: ids.length, priced: 0, estimated: 0, usd: 0, stale: 0 }
       for (let offset = 0; offset < ids.length && !disposed; offset += 4) {
         const amounts = await Promise.allSettled(
-          ids.slice(offset, offset + 4).map(id => runtime.readThreadCost(id)),
+          ids.slice(offset, offset + 4).map(id => id.startsWith('superbot:') ? Promise.resolve(null) : runtime.readThreadCost(id)),
         )
         for (const amount of amounts) {
           if (amount.status !== 'fulfilled') continue

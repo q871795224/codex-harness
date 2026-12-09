@@ -481,6 +481,15 @@ impl HarnessStore {
         Ok(changed == 1)
     }
 
+    pub(crate) fn compare_app_state(&self, key: &str, expected: &str, next: &str) -> Result<bool, String> {
+        let connection = self.connection.lock().map_err(|_| "本地状态库锁不可用")?;
+        let changed = connection.execute(
+            "UPDATE app_state SET state_value = ?3, updated_at = ?4 WHERE state_key = ?1 AND state_value = ?2",
+            params![key, expected, next, now_ms()],
+        ).map_err(|e| e.to_string())?;
+        Ok(changed == 1)
+    }
+
     pub fn set_app_state(&self, key: &str, value: &str) -> Result<(), String> {
         let connection = self
             .connection

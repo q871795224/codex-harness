@@ -127,7 +127,7 @@ pub(crate) fn build_prompt(input: PromptInput) -> Result<DecisionPrompt, String>
         examples_used: input.examples.len(),
     })
 }
-async fn post(client: &Client, endpoint: &str, path: &str, body: &str) -> Result<Value, String> {
+pub(crate) async fn post(client: &Client, endpoint: &str, path: &str, body: &str) -> Result<Value, String> {
     let mut response = client
         .post(format!("{endpoint}{path}"))
         .header("Content-Type", "application/json")

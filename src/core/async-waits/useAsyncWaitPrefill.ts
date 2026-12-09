@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { runtime } from '../runtime/bridge'
+import { notifications } from '../notifications/service'
 import type { AsyncWaitTask } from './types'
 import type { ComposerDraft } from '../../features/conversation/Composer'
 import { storedComposerDraft } from '../../features/conversation/composerDraftStorage'
@@ -42,6 +43,16 @@ export function useAsyncWaitPrefill(drafts: Record<string, ComposerDraft>, apply
       try {
         const state = await runtime.listAsyncWaits()
         if (disposed || version !== sequence) return
+        for (const task of state.data) {
+          if (task.target?.type !== 'session' || !task.target.threadId.startsWith('superbot:')) continue
+          const id = `superbot-relay:${task.id}`
+          if (['paused', 'expired', 'uncertain'].includes(task.status)) {
+            notifications.publish({ id, source: 'SuperBot 子会话', level: 'warning', diagnostic: true, state: 'pending',
+              title: 'SuperBot 子会话需要处理', message: '打开子会话补充信息、重新检查或转 Codex 接手。',
+              threadId: task.target.threadId, eventKey: `${task.id}:${task.revision}`,
+              actions: [{ kind: 'thread', target: task.target.threadId, label: '处理子会话' }] })
+          } else notifications.resolve(id)
+        }
         const pending = state.data.filter(t => t.status === 'notified' && !t.draftStaged)
         setTasks(pending)
         for (const task of pending) {

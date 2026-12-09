@@ -40,6 +40,15 @@ it('counts unknown children as unpriced, including archived children outside the
   expect(result.current?.childCost).toMatchObject({ count: 2, priced: 1, usd: 7.486389 })
 })
 
+it('does not query cloud worker costs through the local Codex protocol', async () => {
+  vi.mocked(runtime.relayChildIds).mockResolvedValue(['superbot:cloud', 'child'])
+  const { result } = renderHook(() => useRelayChildCost(parent, [], {}, true, null))
+  await settle()
+  expect(runtime.readThreadCost).toHaveBeenCalledWith('child')
+  expect(runtime.readThreadCost).not.toHaveBeenCalledWith('superbot:cloud')
+  expect(result.current?.childCost).toMatchObject({ count: 2, priced: 1 })
+})
+
 it('keeps a known group visible as unavailable when loading the child registry fails', async () => {
   const { result } = renderHook(() => useRelayChildCost(parent, [], working, true, null))
   await settle()
