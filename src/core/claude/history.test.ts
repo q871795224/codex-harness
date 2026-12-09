@@ -162,3 +162,14 @@ describe('Claude history hydration', () => {
     expect(mergeClaudeHistory(live, history).turns).toHaveLength(2)
   })
 })
+
+it('restores the child dispatch receipt after reloading Claude history', () => {
+  const content = [{ type: 'text', text: '{"threadId":"child","title":"回归","turnId":"t","status":"running"}' }]
+  const at = '2026-09-07T01:00:00.000Z'
+  const result = hydrateClaudeHistory([
+    message('user', 'u', '运行回归', at),
+    message('assistant', 'a', [{ type: 'tool_use', name: 'mcp__harness__harness_session_send', id: 'dispatch', input: {} }], at),
+    message('user', 'r', [{ type: 'tool_result', tool_use_id: 'dispatch', content }], at),
+  ])
+  expect(result.items.find(entry => entry.item.id === 'dispatch')?.item).toMatchObject({ contentItems: content, status: 'completed' })
+})

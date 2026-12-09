@@ -1,3 +1,4 @@
+import { isPureRelayDispatch, isRelayDispatchTool } from '../../core/domain/relayDispatch'
 import { isStructuredCodexTaskThread } from '../../core/runtime/structuredCodexTask'
 import { pendingRouteKey, readRouteRecord, completeRouteFeedback, recordRouteFeedback, relatedWorkspaceInput, routeWorkspace, updateRouteRecord, writeRouteRecord, type RouteRecord } from '../../core/workspace-router/service'
 import { questionRequestIdentity } from '../../core/questions/identity'
@@ -2593,6 +2594,10 @@ export function useHarness() {
             title: threadTitle(completedThread),
             status: turn.status,
             errorMessage: turn.error?.message,
+            ...(completedThread.harnessRelay && turn.status === 'completed' && isPureRelayDispatch(
+              turn.items.filter(item => isRelayDispatchTool(item.tool)),
+              turn.items.filter(item => item.type === 'agentMessage' && item.phase !== 'commentary').map(item => item.text).join('\n'),
+            ) ? { relayDispatchOnly: true } : {}),
             relayParentId: completedThread.harnessRelayParent ?? undefined,
           }
           for (const listener of turnCompletedListenersRef.current) listener(completedEvent)

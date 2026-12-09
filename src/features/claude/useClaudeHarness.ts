@@ -551,6 +551,7 @@ export function useClaudeHarness() {
             turnId: typeof params.turnId === 'string' ? params.turnId : '',
             title: session.title,
             status: 'completed',
+            ...(session.harnessRelay && params.relayDispatchOnly === true ? { relayDispatchOnly: true } : {}),
           }
           for (const listener of turnCompletedListenersRef.current) listener(completedEvent)
         }

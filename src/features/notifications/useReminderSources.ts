@@ -108,7 +108,7 @@ export function useReminderSources(sources: Sources) {
         message: '这一轮执行失败，请查看原会话后处理。', details: event.errorMessage, attention: 'action', level: 'error', diagnostic: true, state: 'done', eventKey: event.turnId })
     } else if (event.status === 'completed') {
       notifications.resolve(`failure:${event.threadId}`)
-      if (includeWatch && notifications.snapshot().records.some((record) => record.id === `watch:${event.threadId}` && record.watchThread)) {
+      if (includeWatch && !event.relayDispatchOnly && notifications.snapshot().records.some((record) => record.id === `watch:${event.threadId}` && record.watchThread)) {
         notifications.publish({ id: `watch:${event.threadId}`, source: '会话关注', threadId: event.threadId, title: event.title,
           message: '新一轮处理已结束，可以查看结果。', attention: 'result', level: 'info', eventKey: event.turnId, state: 'done' })
       }

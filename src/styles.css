@@ -329,6 +329,9 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .message { margin: 0 0 22px; }
 .message-label { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #59616e; font-size: 12px; font-weight: 620; }
 .agent-message .message-label { color: #5865a8; }
+.relay-dispatch-status, .relay-callback { margin: 8px 0; font-size: .9em; }
+.relay-dispatch-status button { color: inherit; background: none; border: 0; text-decoration: underline; cursor: pointer; }
+.relay-callback summary { cursor: pointer; }
 .conversation-turn { margin: 0 0 30px; }
 .conversation-turn + .conversation-turn { padding-top: 26px; border-top: 1px solid #eceef2; }
 .conversation-turn > .user-message { margin-bottom: 18px; }

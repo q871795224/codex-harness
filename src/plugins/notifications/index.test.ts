@@ -49,6 +49,7 @@ describe('notifications plugin', () => {
       title: '实现系统通知',
       status: 'completed',
     }
+    listeners.completed?.({ ...event, relayDispatchOnly: true })
     listeners.completed?.({ ...event, threadId: 'relay-child', relayParentId: event.threadId })
     listeners.completed?.(event)
     listeners.click?.({ threadId: 'thread-1' })

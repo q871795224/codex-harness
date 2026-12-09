@@ -26,3 +26,30 @@ it.each([false, true])('shows Claude background work without reopening the compl
   rerender(<ConversationView {...props} working={false} backgroundWorking={false} />)
   expect(screen.queryByText('后台执行中')).toBeNull()
 })
+
+it('replaces just a receipt-backed dispatch acknowledgement and keeps immediate answers and warnings', () => {
+  const open = vi.fn()
+  const receipt = { status: 'running', threadId: 'child', turnId: 'child-turn', title: '测试回归', callbackWarning: null }
+  const props = (answer: string, warning?: string): ComponentProps<typeof ConversationView> => ({
+    threadId: 'parent', relay: true, provider: 'codex', cwd: '/fixture', turns: [],
+    items: [
+      { turnId: 't', item: { id: 'call', type: 'dynamicToolCall', tool: 'harness_session_spawn', success: true,
+        contentItems: [{ type: 'inputText', text: JSON.stringify({ ...receipt, callbackWarning: warning }) }] } },
+      { turnId: 't', item: { id: 'answer', type: 'agentMessage', text: answer, phase: 'final_answer' } },
+    ], approvals: [], workspace: null, workspaces: [], workspaceChanging: false,
+    initialScrollTop: null, scrollToLatestRequest: 0, hasOlderTurns: false, loadingOlderTurns: false,
+    onAnswerApproval: vi.fn(), onLoadOlderTurns: vi.fn(), onScrollPosition: vi.fn(), onOpenThread: open,
+    onWorkspaceChange: vi.fn(), onChooseWorkspace: vi.fn(), onRawModeToggle: vi.fn(),
+    rawMode: false, working: false, workingTurnId: null, workingStartedAt: null,
+  })
+  const view = render(<ConversationView {...props('已派发。')} />)
+  screen.getByRole('button', { name: /测试回归/ }).click()
+  expect(open).toHaveBeenCalledWith('child')
+  expect(screen.queryByText('最终回答')).toBeNull()
+  expect(screen.queryByText('执行过程')).toBeNull()
+  view.rerender(<ConversationView {...props('工单链接 https://example.com/ticket/1')} />)
+  expect(screen.getByRole('link', { name: /example.com/ })).toBeTruthy()
+  view.rerender(<ConversationView {...props('已派发。', '自动回调登记失败')} />)
+  expect(screen.getByRole('alert').textContent).toContain('回调登记失败')
+  expect(screen.getByText('最终回答')).toBeTruthy()
+})

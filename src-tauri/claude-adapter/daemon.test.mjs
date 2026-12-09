@@ -786,3 +786,31 @@ lines.on('line', line => {
   await startLiveTurn(daemon, 'second')
   assert.equal((await terminalEvent(daemon, 'second')).method, 'turn/completed')
 })
+
+test('live relay dispatch keeps a receipt and suppresses completion alerts only for a pure acknowledgement', async t => {
+  const daemon = await fixture(t, `
+export function query({prompt}) {
+  return { async *[Symbol.asyncIterator]() {
+    for await (const message of prompt) {
+      const text = message.message.content
+      const name = 'mcp__harness__harness_session_spawn'
+      const receipt = {threadId:'child-1', turnId:'child-turn', title:'联调', status:'running',
+        callbackWarning:text === 'warning' ? '回调失败' : null}
+      yield {type:'assistant',message:{content:[{type:'tool_use',id:'call',name,input:{}}]}}
+      yield {type:'user',message:{content:[{type:'tool_result',tool_use_id:'call',content:[{type:'text',text:JSON.stringify(receipt)}]}]}}
+      const answer = text === 'link' ? '工单 https://example.com/t/1' : '已派发。'
+      yield {type:'assistant',message:{content:[{type:'text',text:answer}]}}
+      yield {type:'result',subtype:'success',user_message_uuid:message.uuid,result:answer}
+      yield {type:'system',subtype:'session_state_changed',state:'idle'}
+    }
+  }}
+}`)
+  for (const turnId of ['pure', 'link', 'warning']) {
+    await daemon.request('turn/start', {sessionId:'claude:dispatch',turnId,cwd:daemon.home,
+      relayInstructions:'fixture',input:[{type:'text',text:turnId}]})
+    const done = await waitFor(() => daemon.messages.find(event => event.method === 'turn/completed' && event.params.turnId === turnId))
+    const tool = daemon.messages.find(event => event.method === 'tool/completed' && event.params.turnId === turnId)
+    assert.equal(JSON.parse(tool.params.contentItems[0].text).threadId, 'child-1')
+    assert.equal(done.params.relayDispatchOnly === true, turnId === 'pure')
+  }
+})
