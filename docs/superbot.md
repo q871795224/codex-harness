@@ -31,4 +31,6 @@ Rust `superbot.rs` 是唯一 Collab 网络入口，固定访问 `https://collab.
 
 支持文字及普通会话附件，不接项目背景自动注入、Router、Git、终端、团队任务、Harness 的 SeaTalk 远程控制通道、SeaTalk 绑定/关注/同步管理、Skills/MCP 配置、用量统计和审批交互。云端工具行为由公司 Superbot 的配置决定；需要完整功能或遇到需要人工操作的任务时，可打开原 Collab 会话处理。
 
+后续方向是支持 Superbot 作为路由子会话，让合适的任务使用公司云端执行额度，减少用户本地 Codex / Claude 额度消耗。当前尚未接入路由子会话；创建、续发、结果读取、完成回调和父子导航均需适配，且继续沿用本页的云端环境和数据边界。维护优先级见 [产品路线图](../ROADMAP.md#当前优先级)。
+
 自动测试使用临时文件、localhost HTTP fixture 和模拟 IPC，不依赖公司网络或真实 token。真实服务核验覆盖登录、会话/历史读取、模型目录、公共云状态和会话元数据，以及首版空会话创建和归档；本次附件、排队、插话与停止用 localhost fixture 验证，没有向真实 Superbot 发送测试消息或上传文件。

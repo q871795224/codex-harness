@@ -4,7 +4,7 @@
 
 主文件、CLI 和按需读取的 references 一起打包；所有文件路径和内容参与版本计算，分发时逐一核对，拒绝被替换的文件或符号链接。资源以内容版本写入 Codex 的 user-Skills 目录，使用真实文件副本，不依赖源码 checkout、全局 CLI 或软链接；旧版本副本保留供历史会话使用。Codex 的发现元信息可能对共享 daemon 的其他会话可见，正文只在 Harness 显式调用后加载；不替换 daemon 的 extraRoots。当前异步调度和自动加载仅支持 Codex，Claude 沿用现有运行方式。
 
-Agent 使用原生 Skill 返回路径旁的 CLI：`python3 /absolute/path/harnessctl.py ...`。仓库开发时使用 `python3 .agents/skills/harness-runtime/harnessctl.py ...`。旧私有安装可继续调用兼容管理接口，但不再是本功能的运行依赖。自有 Skill 的统一分发规则与当前四份 Skill 的接入范围见 [Skill 分发约定](../.harness/skills.md)。
+Agent 使用原生 Skill 返回路径旁的 CLI：`python3 /absolute/path/harnessctl.py ...`。仓库开发时使用 `python3 .agents/skills/harness-runtime/harnessctl.py ...`。旧私有安装可继续调用兼容管理接口，但不再是本功能的运行依赖。自有 Skill 的统一分发规则与接入范围见 [Skill 分发约定](../.harness/skills.md)。
 
 ## 会话中途新建或加入项目
 
@@ -83,7 +83,7 @@ scope 为 `{kind:"global"}`、`{kind:"workspace",workspaceRoot}` 或 `{kind:"thr
 | 工作区Router | settings/router、router子命令、自动会话创建 | 缓存、检查、Prompt、反馈、纠正齐全；刷新可能消耗模型，切换不回滚旧任务 |
 | 项目文档精简 | plugins/read、configure的compactionThreshold、archiveModel、archiveEffort | 仅配置；整文精简由用户在界面发起 |
 | 项目决定与待办 | Codex / Claude 项目工具 | 宿主解析当前会话和项目，复用共享文档的版本、回执与条目生命周期 |
-| 会话中途建立项目 | projects申请及状态；项目元数据修改 | 绑定/整理仍走原有确认流程，真实来源thread不以当前选中会话代替 |
+| 会话中途建立项目 | projects仅查询或修改元数据；无Agent接入申请接口 | 用户在界面选择并确认后整理、保存和绑定，真实来源thread不以当前选中会话代替 |
 | 后台异步等待 | async-waits全套命令 | 已有只读检查器与续跑授权规则不变 |
 | SeaTalk远程续聊 | seatalk诊断，相关插件配置 | 核心通道与旧草稿插件独立，凭据由Bridge保管 |
 | 中间提问 | 提问通知插件的Bridge地址、account、targetId配置 | 不通过管理API代答问题或批准操作 |
@@ -92,7 +92,7 @@ scope 为 `{kind:"global"}`、`{kind:"workspace",workspaceRoot}` 或 `{kind:"thr
 
 配置组和范围以`settings list`为准；对象中的fontSizes、actionShortcuts、descriptions按键合并，Router介绍的null删除该项，其他数组整体替换。更新前可带先前settings对象作为expected；成功回包包含effect及实际值。核心UI设置通过原有setter应用，并确认存储；Router、记忆、历史和交接面板接收共享保存事件，已打开的界面随之刷新。历史响应上限需要重启，管理命令不自动重启。
 
-插件配置仅为已知内置功能提供字段白名单，读取不导出未知配置值；Bridge地址只允许无凭据的本机HTTP(S)地址。独立管理Agent浮窗及列表注意力管理仍为后续事项。
+插件配置仅为已知内置功能提供字段白名单，读取不导出未知配置值；Bridge地址只允许无凭据的本机HTTP(S)地址。[Harness 助理](harness-assistant.md) 已提供应用内浮窗和独立原生窗口，支持会话查询、归档与置顶；助理设置定位修改和定期整理等扩展暂缓，优先级见 [产品路线图](../ROADMAP.md)。
 
 ## 能力边界与源码 fallback
 

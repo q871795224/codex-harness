@@ -1,73 +1,62 @@
 # Codex Harness 产品路线图
 
-更新时间：2026-08-31
+更新时间：2026-12-09
 
-## 产品定位
+## 产品定位与取舍
 
-Codex Harness 是 Codex App Server 上的本地工作台，重点是会话组织、运行态可见性和向 IDE / MR 的交付衔接。它不重复实现 GoLand 和 GitLab 已经做得更好的 diff，也不为了对齐 Codex App、Claude Code 或其他 Harness 而复制功能。
+Codex Harness 是本地 Agent 工作台，接入 Codex App Server、Claude Provider 和 Superbot 云端会话，负责会话组织、运行状态、项目上下文与任务协作。各 Provider 的执行、权限和历史仍沿用各自运行时；具体能力按 Provider 展示。
 
-功能进入产品前至少满足一个条件：解决现有高频流程中的明确摩擦；让 App Server 已有但不可见的能力变得可操作；或降低并发 Agent 修改同一工作区的风险。
+优先维护实际使用频繁的功能，先解决日常流程中的明确摩擦。使用少的能力保留现状，扩展计划在出现具体需求后重新评估，不按历史设计自动排期。
 
-## 已完成的基础
+近期扩展方向是完善 Claude 会话的插件能力，以及支持 Superbot 作为路由子会话。项目文档是当前更有价值的上下文维护方式，优先考虑完善它。独立记忆系统、handover、助理和 WSL 暂缓扩展。
 
-- App Server daemon 复用、会话创建/恢复、分页历史、审批、队列、插话和停止。
-- Git 主工作区 / linked worktree 映射与会话导航。
-- 模型、推理强度、service tier、审批 reviewer、sandbox、Skills、MCP 和 Codex 更新管理。
-- 内置插件内核，以及会话启动器、快捷 Agent、快捷命令、终端、用量、API Workbench 等内置能力。
-- 从指定 turn 调用稳定版 `thread/fork` 创建分支，并显示来源关系与共享工作区提示。
-- Codex 原生子 Agent 活动卡片：显示动作、状态、任务摘要和目标 thread 跳转。
-- Codex 回复与 file change 到 GoLand 文件/行的快捷跳转。
-- Vitest、Rust 单元测试、`pnpm test:coverage` 和基线覆盖率门禁。
+## 已实现能力
 
-## 本轮已完成
+本节按已合入 `main` 的代码记录能力，不作为某个已安装版本的功能清单；运行实例以版本和 `harnessctl capabilities` 为准。
 
-### 交付衔接
+| 方向 | 已实现范围 | 说明与入口 |
+| --- | --- | --- |
+| 会话与 Provider | Codex daemon 复用、历史分页、审批、队列、插话、停止和 fork，模型与执行设置、Skills/MCP 管理及 CLI 更新；Claude 常驻 daemon、历史恢复、模型与推理强度；Superbot 云端会话 | [架构](.harness/architecture.md)、[Superbot](docs/superbot.md) |
+| 工作区 | Git 主工作区与 worktree 归属、工作区搜索、近 30 天使用频次排序、首次发送自动 Router、简介缓存和纠错反馈 | [Router](.harness/workspace-router.md) |
+| 项目文档 | 跨会话共享正文、决定与待办条目、修订与软删除、用户发起的中途建项/加入、整文精简归档与恢复；Codex / Claude 共用项目工具 | [条目维护](docs/project-doc-entries.md)、[中途接入](docs/project-doc-onboarding.md)、[精简](docs/project-doc-compaction.md) |
+| Agent 协作 | 原生子 Agent 活动汇总；快捷 Agent 的只读、共享写入和隔离交付；Luna 人工回传；成员与团队的有限自动协作；Codex / Claude 路由父会话派发 Codex 子会话并接收自动回调 | [交互范式与边界](.harness/agent-interaction.md) |
+| 路由会话交互 | 按任务选择子工作区、合并同批回调、父子导航、整组费用；父会话回答子会话原始问题；可点击的派发状态与可展开的回调原文 | [#300](https://github.com/q871795224/codex-harness/pull/300)、[#301](https://github.com/q871795224/codex-harness/pull/301)、[#302](https://github.com/q871795224/codex-harness/pull/302) 均已合入 |
+| 管理与异步等待 | 随 App 分发的 runtime Skill / CLI、设置与插件管理、Codex / Claude 历史和消息引用读取；持久 CI、SDP、SeaTalk、sleep 与需审批的自定义等待 | [管理入口](docs/management.md) |
+| 日常交互 | 未发送草稿、附件与引用、Markdown/Mermaid/图片预览、延迟发送、输入纠正、通知中心、SeaTalk 续聊与中间提问通知 | [架构](.harness/architecture.md)、[SeaTalk](docs/seatalk/README.md) |
+| 插件与交付 | 内置插件、终端、API Workbench、用量分析和费用展示；GoLand/文件行跳转、分支复制、PR/MR 创建入口、工作区发布命令 | [插件设计](docs/phase-2-plugin-system.md)、[GitHub 流程](.harness/github.md) |
+| 独立记忆 | 按钮提炼保存、全局/领域/工作区范围、领域关联、正文与索引查看编辑 | [已实现范围](docs/memory/phase-1/README.md) |
+| 辅助能力与实验平台 | handover 文档与新会话草稿、大肥鱼桌宠、会话助理及独立窗口；实验性 Linux `.deb` 构建与 CI | [handover](.harness/agent-interaction.md#五模式-chandover机制与存储)、[助理](docs/harness-assistant.md)、[Linux/WSL2](README.md#linux--wsl2实验性) |
+| 工程基础 | 类型化 App Server facade、事件监听生命周期、会话恢复与并发写入保护、临时目录测试、覆盖率门禁、按需加载和 Tauri CSP | [架构](.harness/architecture.md)、[测试](.harness/test.md) |
 
-- 会话标题栏提供聚焦的交付动作：打开 GoLand、复制当前分支、打开对应 GitHub PR / GitLab MR 新建页面。
-- MR 跳转必须从 Git remote 安全推导，无法识别时只展示可解释的降级动作。
-- 不新增 Harness diff；如 GoLand 未来提供稳定的 Changes/Diff 深链，再增加对应快捷入口。
+## 当前优先级
 
-### 并发写入安全
+1. 维护高频会话流程。优先处理发送/恢复、输入与提问、工作区选择、路由会话派发/回调、费用展示等实际使用中出现的问题。
+2. 完善 Claude 会话的插件能力。梳理目前只开放给 Codex 的插件及其底层依赖，逐项补齐 Claude 所需的 service、事件和界面适配，开放通用能力。轨迹、Luna、会话启动器目前声明为 Codex 专用，作为首批盘点对象；具体范围按使用频率和 Provider 能力确定，不能只改可见性声明。
+3. 支持 Superbot 作为路由子会话。让路由父会话能够把合适的任务派给公司 Superbot 云端执行，以减少用户本地 Codex / Claude 额度消耗。需要补齐子会话 Provider 选择、创建与续发、状态和结果读取、完成回调及父子导航；Superbot 沿用云端环境，本机 checkout、文件、Skills/MCP 不自动共享。该方向尚未实现，当前路由子会话仍为 Codex。
+4. 优先考虑完善项目文档。围绕已有的读取、保存、决定与待办维护、跨会话接续和精简流程收集具体卡点，再确定改动；当前不预设新的功能清单。
+5. 配套维护工程质量与文档。功能交付时同步其使用说明和实现边界；路线图只维护能力与优先级，发布门禁与测试步骤分别引用对应文档。
 
-- 为快捷 Agent Job 声明运行模式：只读、共享工作区写入、隔离交付。
-- 同一 cwd 已有写任务时，对第二个写任务给出明确冲突提示；不能把“不同会话”误认为“文件已隔离”。
-- 只有隔离交付场景需要自动 worktree；不建设通用 Worktree Center。
-- 快捷 Agent 运行记录承载隔离交付闭环：打开子会话或 GoLand、复制分支、手动清理干净的 worktree；清理不使用 `--force` 且保留分支。
+Claude 插件扩展沿用 [插件契约](src/extensions/types.ts) 与各 Provider 的能力边界；Superbot 子会话扩展沿用 [云端会话边界](docs/superbot.md) 和 [路由协作语义](.harness/agent-interaction.md#十路由会话relay)。以上为后续方向，本节不代表功能已经开放。
 
-### Agent Activity
+## 暂缓扩展
 
-- 基于 transcript 中的稳定 `collabAgentToolCall` 增加会话级 Agent Activity 汇总，不依赖 experimental 父子筛选。
-- 汇总运行中、等待审批、失败和已完成子 Agent；审批仍进入 Harness 统一审批流。
-- 仅在 App Server 明确支持 direct input 时提供输入；停止和追加任务也必须遵循原生协议能力。
+| 方向 | 保留的现状 | 暂缓内容 |
+| --- | --- | --- |
+| 独立记忆系统 | 已有保存、查看和编辑 | 自动召回、Agent 主动记忆、dream 整理、遗忘与轮转，以及统一项目文档/handover 的整合；[原 Spec](docs/memory/harness-memory-spec.md) 保留作设计参考 |
+| handover | 已有总结、交接文件与新会话草稿 | 双向链接、旧会话退役、独立总结路径和提示词接力链 |
+| 助理 | 已有会话查询、归档与置顶操作 | 设置定位修改、定期整理、使用反馈和 SeaTalk 待办跟进 |
+| Linux / WSL2 | 已有实验构建配置和 CI | WSLg 实机验收及通知、自启、IDE 等平台适配 |
 
-### 工程质量
-
-- 将 App Server method string 收口到类型化 facade，业务组件不再直接发送任意协议方法；ThreadDetail 事件更新、App Server 事件字段解析、Harness 启动状态恢复、会话恢复/新建状态组装、turn 启动/queue/steer 和审批协议映射已抽成可测试逻辑，后续继续拆分其余会话操作。
-- 停止包含待处理插话的 turn 时保留原始结构化输入，后续重发不会把图片、Skill 或文件 mention 降级为展示文本。
-- App Server 事件与传输监听统一管理生命周期；组件卸载后才完成注册的监听器会立即注销，避免页面重挂载后的重复事件。
-- 会话目录读取统一使用 state DB 分页参数；批量归档返回成功与失败明细，单个失败不会中断其余候选会话。
-- 历史 turn 分页按 App Server 的倒序页转换为 UI 时间顺序后再合并，并独立验证游标与消息归属。
-- 标题生成的流式 delta、完成 item 与 turn 回退统一通过纯状态转换处理；异常 turn payload 不再中断事件循环。
-- 为 fork、事件 reducer、并发写入保护和 IPC 错误分支增加测试；覆盖率门禁固定统计全部 `src` 生产源码，不随测试的间接 import 变化，并在真实基线上逐步提高。
-- 按真实 bundle profile 延迟加载设置页、Terminal/xterm 和 API Workbench sandbox；继续以首屏成本而非 warning 数量决定后续拆分。
-- 启用 Tauri CSP：生产 WebView 只允许本地资源与 IPC，开发态额外允许 localhost/HMR；API Workbench 脚本执行所需的 `unsafe-eval` 明确保留。
+暂缓表示当前没有扩展排期；重新投入以实际使用需求为依据。
 
 ## 明确不做
 
-- Harness 内置 diff、完整 Git 客户端或 MR review 界面。
-- `thread/revert` / 已废弃 rollback 的 UI；它们不能恢复工作目录，容易让用户误判。
+- Harness 内置 diff、完整 Git 客户端或 MR review 界面；沿用 GoLand 与代码托管平台。
+- `thread/revert` / 已废弃 rollback 的 UI；工作目录恢复不能由会话回退代替。
 - 通用 hook 管理器或允许执行任意 shell 的插件接口。
-- 外部 Harness 插件市场；在独立 WebView、权限声明和签名模型完成前只维护内置插件。
-- 仅为“竞品有”而增加 goals、sections 或手动 compact。需要先由实际使用数据证明场景。
+- 外部 Harness 插件市场；独立 WebView、权限声明和签名模型完成前只维护内置插件。
+- 仅为对齐其他产品而添加功能；新增能力先有实际使用场景。
 
-## 发布门禁
+## 验证与交付
 
-普通改动至少执行：
-
-```bash
-pnpm test
-pnpm build
-(cd src-tauri && cargo test)
-```
-
-发布时遵循 `AGENTS.md` 的完整测试、Universal App 构建、smoke test、版本和 tag 约束。版本递增和发布都需要单独授权。
+按改动范围执行 [测试与验证](.harness/test.md)，通过 [GitHub PR](.harness/github.md) 交付。正式发布使用 [harness-release](.agents/skills/harness-release/SKILL.md)；普通开发不修改版本号，不执行发布。
