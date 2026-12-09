@@ -10,6 +10,8 @@ const MAX_REQUESTS: usize = 4096;
 type Outcome = Result<Value, String>;
 type Emitter = Arc<dyn Fn(&ManagementRequest) -> Result<(), String> + Send + Sync>;
 
+pub const RELAY_SELECT_WORKSPACE: &str = "relay.selectWorkspace";
+
 fn is_read(method: &str) -> bool {
     matches!(
         method,
@@ -36,6 +38,7 @@ fn is_read(method: &str) -> bool {
             | "sessions.history"
             | "messages.get"
             | RELAY_READ_REFERENCE
+            | RELAY_SELECT_WORKSPACE
             | "plugins.list"
             | "skills.list"
             | "mcp.list"

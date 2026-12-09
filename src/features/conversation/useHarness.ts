@@ -307,6 +307,7 @@ export function useHarness() {
   const activeTurnIdsRef = useRef<Record<string, string>>({})
   const ownedActiveThreadsRef = useRef<Record<string, boolean>>({})
   const completedTurnIdsRef = useRef(new Map<string, number>())
+  const answeringQuestions = useRef(new Set<string>())
   const approvalsRef = useRef<Record<string, ApprovalRequest[]>>({})
   const detailsRef = useRef<Record<string, ThreadDetail>>({})
   const pendingDetailDeltasRef = useRef(new Map<string, PendingDetailDelta>())
@@ -2267,6 +2268,10 @@ export function useHarness() {
   }, [notify, openThread])
 
   const answerApproval = useCallback(async (request: ApprovalRequest, decision: unknown, propagateError = false) => {
+    const questionKey = request.method === ASYNC_USER_INPUT_METHOD || request.method === 'item/tool/requestUserInput'
+      ? JSON.stringify([request.threadId, request.params.turnId, request.method, request.id]) : null
+    if (questionKey && answeringQuestions.current.has(questionKey)) throw new Error('正在提交这个回答')
+    if (questionKey) answeringQuestions.current.add(questionKey)
     try {
       if (request.method === ASYNC_USER_INPUT_METHOD) {
         const input = [textInput(asyncUserInputAnswer(request, decision as UserInputResponse))]
@@ -2299,6 +2304,8 @@ export function useHarness() {
     } catch (error) {
       notify(request.method === 'item/tool/requestUserInput' || request.method === ASYNC_USER_INPUT_METHOD ? '无法提交回答' : '无法提交审批结果', 'error', error, { threadId: request.threadId })
       if (propagateError || request.method === ASYNC_USER_INPUT_METHOD || request.method === 'item/tool/requestUserInput') throw error
+    } finally {
+      if (questionKey) answeringQuestions.current.delete(questionKey)
     }
   }, [notify, persistBadge, startTurn, submitTrackedActiveInput])
 

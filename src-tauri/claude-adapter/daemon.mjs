@@ -1,4 +1,6 @@
 import net from 'node:net'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
 import { chmod, mkdir, open, readFile, rm } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -73,6 +75,13 @@ async function queryEnvironment(relay = false) {
     }
   }
   return env
+}
+
+// Older user-installed CLIs predate prompt snapshots and reject the flag.
+async function relayPromptArgs(env) {
+  if (!claudePath) return {}
+  const { stdout } = await promisify(execFile)(claudePath, ['--help'], { env, timeout: 5_000 })
+  return stdout.includes('--system-prompt-snapshot') ? { 'system-prompt-snapshot': 'off' } : {}
 }
 
 let sdk
@@ -624,7 +633,7 @@ function harnessToolCall(runtime, tool, args) {
     const timer = setTimeout(() => {
       pendingHarnessCalls.delete(id)
       reject(new Error(relay ? '路由工具回包超时，结果未知；请用列表工具核对。' : '项目工具回包超时，结果未知；请先读取项目文档核对，不要重复写入。'))
-    }, 20_000)
+    }, relay && tool === 'harness_session_spawn' && (!args.cwd || args.cwd === 'auto') ? 120_000 : 20_000)
     const finish = (error, value) => {
       clearTimeout(timer)
       pendingHarnessCalls.delete(id)
@@ -698,6 +707,7 @@ async function startTurn(params, client) {
         settingSources: runtime.relay ? [] : ['user', 'project', 'local'], permissionMode,
         ...(runtime.relay ? {
           tools: [],
+          extraArgs: await relayPromptArgs(env),
           systemPrompt: settings.relayInstructions.replaceAll('harness_session_', 'mcp__harness__harness_session_'),
         } : {}),
         ...(settings.projectTools.length ? {

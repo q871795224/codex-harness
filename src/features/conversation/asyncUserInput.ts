@@ -4,12 +4,12 @@ import { parseUserInputQuestions, type UserInputResponse } from './userInputRequ
 
 export const ASYNC_USER_INPUT_METHOD = 'harness/asyncUserInput'
 
-export function hasUnansweredAsyncInput(threadId: string, detail: ThreadDetail, activeTurnId: string | undefined, pending: PendingSteer[] = []): boolean {
-  if (!activeTurnId || detail.turns.some((turn) => turn.id === activeTurnId && turn.status !== 'inProgress')) return false
-  return detail.items.some((entry, index) => {
-    if (entry.turnId !== activeTurnId) return false
-    const request = asyncUserInputRequest(threadId, entry.item)
-    return request !== null && !asyncUserInputAnswered(request, detail.items.slice(index + 1), pending.map((steer) => steer.text))
+export function pendingAsyncQuestions(threadId: string, detail: ThreadDetail, activeTurnId: string | undefined, pending: PendingSteer[] = []): ApprovalRequest[] {
+  if (!activeTurnId || detail.turns.some(turn => turn.id === activeTurnId && turn.status !== 'inProgress')) return []
+  return detail.items.flatMap((entry, index) => {
+    if (entry.turnId !== activeTurnId) return []
+    const request = asyncUserInputRequest(threadId, entry.item, entry.turnId)
+    return request && !asyncUserInputAnswered(request, detail.items.slice(index + 1), pending.map(steer => steer.text)) ? [request] : []
   })
 }
 

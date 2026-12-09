@@ -222,13 +222,13 @@ export function query({prompt, options}) {
       while (!responses.has(current)) await new Promise(resolve => setTimeout(resolve, 1))
       yield {type:'result',subtype:'success',session_id:'native-relay',user_message_uuid:message.uuid,
         result:JSON.stringify({toolResult:responses.get(current).result, tools:options.tools,
-          allowed:options.allowedTools, instructions:options.systemPrompt, resume:options.resume ?? null,
+          allowed:options.allowedTools, snapshot:options.extraArgs?.['system-prompt-snapshot'], instructions:options.systemPrompt, resume:options.resume ?? null,
           settingSources:options.settingSources, gateway:options.env.ANTHROPIC_BASE_URL,
           token:options.env.ANTHROPIC_AUTH_TOKEN, path:options.env.PATH})}
       yield {type:'system',subtype:'session_state_changed',state:'idle'}
     }
   } }
-}`)
+}`, '#!/bin/sh\necho "--system-prompt-snapshot <on|off>"')
   assert.equal((await daemon.request('initialize')).relaySessions, true)
   await mkdir(join(daemon.home, '.claude'))
   await writeFile(join(daemon.home, '.claude', 'settings.json'), JSON.stringify({
@@ -252,7 +252,7 @@ export function query({prompt, options}) {
     ['turn-3', reference, {providerSessionId:'native-relay',effort:'high'}],
   ]) {
     await daemon.request('turn/start', {sessionId:'claude:relay',turnId,cwd:daemon.home,
-      input:[{type:'text',text}],projectTools,relayInstructions:instructions,...extra})
+      input:[{type:'text',text}],projectTools,relayInstructions:turnId === 'turn-1' ? instructions : instructions + ' Updated.',...extra})
     const rpc = await waitFor(() => daemon.messages.find(event => event.method === 'relay/toolCall' && event.params.turnId === turnId))
     const isReference = text === reference
     assert.deepEqual(rpc.params, {threadId:'claude:relay',turnId,callId:rpc.id,
@@ -275,7 +275,8 @@ export function query({prompt, options}) {
     assert.equal(result.path, process.env.PATH)
     assert.deepEqual(result.tools, [])
     assert.deepEqual(result.allowed, ['mcp__harness__harness_session_spawn', 'mcp__harness__harness_session_read_reference'])
-    assert.equal(result.instructions, 'Use mcp__harness__harness_session_spawn or mcp__harness__harness_session_read_reference.')
+    assert.equal(result.snapshot, 'off')
+    assert.equal(result.instructions, instructions.replaceAll('harness_session_', 'mcp__harness__harness_session_') + (turnId === 'turn-1' ? '' : ' Updated.'))
     assert.equal(result.resume, extra.providerSessionId ?? null)
     assert.equal(result.toolResult.content[0].text, toolText)
     if (turnId === 'turn-1') await writeFile(daemon.secrets, 'ANTHROPIC_BASE_URL=https://explicit.example')

@@ -59,6 +59,7 @@ import { RetainedTab } from './features/conversation/RetainedTab'
 import { ConversationHeader, ConversationView } from './features/conversation/ConversationView'
 import { QueueDock } from './features/conversation/QueueDock'
 import { useUnifiedHarness } from './features/conversation/useUnifiedHarness'
+import { RelayChildQuestions } from './features/conversation/RelayChildQuestions'
 import { RelayDock } from './features/navigation/RelayDock'
 import { useCodexCore } from './features/codex/useCodexCore'
 import { useCodexProviderRecovery } from './features/codex/useCodexProviderRecovery'
@@ -1089,6 +1090,10 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                 pendingSteers={currentSteers}
                 workingStartedAt={turnStartedAtMilliseconds(localProvider, currentActiveTurn?.startedAt ?? null)}
                 banners={<>
+                  {harness.currentThread.harnessRelay && <RelayChildQuestions parent={harness.currentThread}
+                    threads={harness.threads} approvals={harness.approvals} details={harness.details}
+                    activeTurnIds={harness.activeTurnIds} steers={harness.pendingSteers}
+                    sendShortcut={harness.keyboard.sendShortcut} onAnswer={harness.answerApproval} />}
                   <AsyncWaitApprovals threadId={harness.selectedThreadId ?? ''} />
                   {asyncPrefill.error && <p role="alert">异步结果预填失败：{asyncPrefill.error}</p>}
                   {asyncPrefill.tasks.filter(task => task.threadId === harness.selectedThreadId).map(task => <div key={task.id} className="async-wait-panel">「{task.title}」已结束，结果未发送。{' '}<button type="button" onClick={() => void asyncPrefill.insert(task)}>插入结果到输入框</button></div>)}
