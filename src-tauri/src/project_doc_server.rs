@@ -3,7 +3,7 @@
 
 use crate::project_doc_proposals::{self, ProposalQueue};
 use crate::project_doc_store::{ProjectDocStore, WriteOutcome};
-use crate::management::{Management, ManagementRequest, RELAY_READ_REFERENCE};
+use crate::management::{Management, ManagementRequest, RELAY_READ_REFERENCE, RELAY_SELECT_WORKSPACE};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{path::{Path, PathBuf}, sync::Arc};
@@ -259,7 +259,7 @@ async fn handle_connection(
             match management {
                 Some(manager) if !has_origin && authorization == format!("Bearer {}", manager.token) => {
                     match serde_json::from_slice::<ManagementRequest>(body) {
-                        Ok(request) if request.method == RELAY_READ_REFERENCE =>
+                        Ok(request) if matches!(request.method.as_str(), RELAY_READ_REFERENCE | RELAY_SELECT_WORKSPACE) =>
                             (400, json!({"error": "不支持的管理操作"})),
                         Ok(request) => manager.call(request).await,
                         Err(error) => (400, json!({"error": format!("管理请求无效: {error}")})),
