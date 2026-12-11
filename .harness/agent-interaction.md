@@ -180,8 +180,9 @@
 路由会话是用户主动新建的一类 Codex 或 Claude 会话：用户只跟它说话，它把事情拆给若干子会话去做，并整理子会话结果。参考 DeepSeek Super-agent 的 Router / Worker 分层，Router 只路由、不干活、不轮询。
 
 - 入口：侧栏中间的路由会话按钮跟随右侧所选 Provider。选中 Superbot 时提示暂不支持。`harnessctl sessions create --relay` 创建 Codex 路由会话。会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
-- Codex 路由能力：原生层在 `thread/start` 识别该目录，注册 `harness_session_spawn / send / read / list` 四个 dynamicTools，并写入固定 `developerInstructions`。`developerInstructions` 只在一次加载内有效，路由会话每次 `thread/resume` 由原生层补传。Claude 路由会话由原生层按持久化会话标记配置同一组 SDK MCP 工具和固定系统指令。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话均没有这组工具。
-- Claude 路由会话额外提供只读的 `harness_session_read_reference`。用户贴出 Codex 或 Claude 消息引用后，工具精确定位消息，并可按页读取该会话的用户和助理正文。历史读取沿用应用的管理服务，按原引用定位，可跨工作区和读取已归档会话。
+- 会话主区的「路由会话」页签展示首轮请求流程，点用户输入到父会话的连线查看对应请求。Codex 与 Claude 共用可编辑的父会话指令，恢复默认后使用当前版本内置指令。Claude 在下一轮创建查询时加载，Codex 在新建或由 App Server 重新加载会话时读取。已经加载的 Codex 会话沿用当前指令，单纯切换界面或恢复连接不强制重载。
+- 路由父会话共用 `harness_session_spawn / send / read / list / read_reference`。Codex 在 `thread/start` 注册 dynamicTools 并传入 `developerInstructions`，恢复时补传指令。现有 Codex 会话沿用创建时的工具。Claude 在 SDK 会话内 MCP 注册同一组工具并传入 `systemPrompt`。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话没有这组工具。
+- `harness_session_read_reference` 通过应用的只读管理服务精确定位用户贴出的 Codex 或 Claude 引用，并可按页查该会话的用户和助理正文。用法由共享工具描述和参数提供，支持跨工作区和已归档会话。
 - 新任务统一先派给 SuperBot 云端普通会话，父会话不选择 Provider。记录父子关系（`relayParent:` / `relayChildren:`），不把本机目录、Skills、凭据或项目背景自动上传。`cwd` 仅保留用户明确指定的本机接手目录；真正选择 Codex 接手时才调用工作区 Router。
 - SuperBot 回调先经 Decision 2B 分类：可汇报结果、能力不足、待补充/批准、额度/认证受阻、未知。分类只判断执行停点，不代替产物验收；否定的业务结论仍可正常汇报。空回复、执行失败、分类失败、候选概率未超过半数或输入超限不得按成功回传。
 - 受阻时暂停回调并发普通通知，不启动父会话、不填父会话草稿。用户在云端子会话页补充并继续、重新检查（也可核对在 Collab 的直接续聊结果），或手动选择 Codex 接手。暂停状态和同批次阻塞在重启后保留；同批次其他结果等处置完成后统一回传，其他批次独立运行。
