@@ -2,10 +2,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { runtime } from '../../core/runtime/bridge'
-import { Markdown } from './Markdown'
+import { Markdown, MarkdownLocalFilesContext } from './Markdown'
 import { imageSource } from './MarkdownImage'
 
-vi.mock('../../core/runtime/bridge', () => ({ runtime: { readMarkdownImage: vi.fn() } }))
+vi.mock('../../core/runtime/bridge', () => ({
+  runtime: { readMarkdownImage: vi.fn(), openWorkspacePath: vi.fn() },
+}))
 beforeEach(() => {
   vi.mocked(runtime.readMarkdownImage).mockResolvedValue(new Uint8Array([137, 80, 78, 71]).buffer)
   vi.stubGlobal('URL', class extends URL {
@@ -41,6 +43,41 @@ it('resolves encoded relative and file URLs without rereading on a streamed text
   expect(runtime.readMarkdownImage).toHaveBeenCalledTimes(1)
   rerender(<Markdown text="![图](file:///tmp/%E4%B8%AD%E6%96%87%20%E5%9B%BE.png)" />)
   await waitFor(() => expect(runtime.readMarkdownImage).toHaveBeenLastCalledWith('/tmp/中文 图.png', undefined))
+})
+
+it.each([
+  ['/repo/output/light.png', '/repo/output/light.png'],
+  ['<output/浅色 截图.JPG>', 'output/浅色 截图.JPG'],
+  ['file:///tmp/screenshot.webp', '/tmp/screenshot.webp'],
+  ['screen.gif', 'screen.gif'],
+])('previews a regular local image link to %s and opens the full image', async (href, path) => {
+  render(<Markdown text={`交付截图 [**浅色截图**](${href})`} cwd="/repo" />)
+  const image = await screen.findByRole('img', { name: '浅色截图' })
+  expect(runtime.readMarkdownImage).toHaveBeenCalledWith(path, '/repo')
+  fireEvent.load(image)
+  fireEvent.click(screen.getByRole('button', { name: '查看大图：浅色截图' }))
+  expect(screen.getByRole('dialog', { name: '查看图片：浅色截图' })).toBeTruthy()
+})
+
+it('keeps the local link available when a preview cannot be loaded', async () => {
+  vi.mocked(runtime.readMarkdownImage).mockRejectedValueOnce(new Error('无法识别图片格式'))
+  vi.mocked(runtime.openWorkspacePath).mockResolvedValueOnce(undefined)
+  render(<Markdown text="[截图](output/screenshot.png)" cwd="/repo" />)
+  expect(await screen.findByRole('status')).toHaveProperty('textContent', '图片加载失败：无法识别图片格式')
+  fireEvent.click(screen.getByRole('button', { name: '截图' }))
+  expect(runtime.openWorkspacePath).toHaveBeenCalledWith('goland', '/repo', 'output/screenshot.png', undefined)
+})
+
+it('leaves remote images, unsupported formats, and cloud session links as ordinary links', () => {
+  const { rerender } = render(<Markdown text="[远程图片](https://example.com/image.png) [矢量图](icon.svg)" cwd="/repo" />)
+  expect(screen.getByRole('link', { name: /远程图片/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: '矢量图' })).toBeTruthy()
+  rerender(<MarkdownLocalFilesContext.Provider value={false}>
+    <Markdown text="[云端图片](/repo/output/screenshot.png)" cwd="/repo" />
+  </MarkdownLocalFilesContext.Provider>)
+  expect(screen.getByText('云端图片')).toBeTruthy()
+  expect(screen.queryByRole('img')).toBeNull()
+  expect(runtime.readMarkdownImage).not.toHaveBeenCalled()
 })
 
 it('shows missing-file and decode failures instead of a broken image or enabled zoom button', async () => {
