@@ -37,6 +37,7 @@ struct ClaudeConnection {
     alive: Arc<AtomicBool>,
     supports_relay: AtomicBool,
     supports_wait_continuations: AtomicBool,
+    supports_composer_skills: AtomicBool,
 }
 
 pub struct ClaudeRuntime {
@@ -158,7 +159,16 @@ impl ClaudeRuntime {
         } else {
             false
         };
+        if method == "provider/skills" {
+            params["runtimePlugin"] = json!(crate::runtime_skill::claude_plugin_at(
+                &crate::store::harness_data_dir()?.join("claude-skills"))?);
+        }
         let connection = self.connection().await?;
+        if method == "turn/start" && params["input"].as_array().is_some_and(|input|
+            input.iter().any(|item| item["type"] == "claudeSkill"))
+            && !connection.supports_composer_skills.load(Ordering::Acquire) {
+            return Err("Claude Provider 正在等待空闲升级，请稍后重试 Skill 选择".into());
+        }
         if relay && !connection.supports_relay.load(Ordering::Acquire) {
             return Err("Claude Provider 尚不支持路由会话，请等待运行中的会话结束后重试".into());
         }
@@ -290,6 +300,7 @@ impl ClaudeRuntime {
         );
         connection.supports_relay.store(result["relaySessions"] == true, Ordering::Release);
         connection.supports_wait_continuations.store(result["waitContinuations"] == true, Ordering::Release);
+        connection.supports_composer_skills.store(result["composerSkills"] == true, Ordering::Release);
         *guard = Some(connection.clone());
         Ok(connection)
     }
@@ -364,6 +375,7 @@ impl ClaudeRuntime {
             alive: alive.clone(),
             supports_relay: AtomicBool::new(false),
             supports_wait_continuations: AtomicBool::new(false),
+            supports_composer_skills: AtomicBool::new(false),
         });
         let app = self.app.clone();
         let diagnostics = self.diagnostics.clone();

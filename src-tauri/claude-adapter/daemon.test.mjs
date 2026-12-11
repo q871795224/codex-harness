@@ -28,6 +28,7 @@ export function query({ prompt, options }) {
       }
     },
     async initializationResult() { return { models: [{ value: 'fixture', description: snapshot }] } },
+    async reloadSkills() { return {skills:[{name:'fixture-skill'}]} },
     async supportedCommands() { return [{ name: 'fixture-skill', description: 'Fixture skill', argumentHint: 'file' }] },
     async getContextUsage() { return { model: snapshot } },
   }
@@ -962,4 +963,129 @@ test('official SDK fork truncates at the selected assistant UUID and leaves the 
   assert.equal(history.messages.length,2)
   assert.equal(history.messages[1].message.content[0].text,'fixture-1')
   assert.equal(await readFile(join(folder,id+'.jsonl'),'utf8'),before)
+})
+
+test('Claude picker excludes terminal commands and hidden skills, retaining manual-only skills and plugins', async t => {
+  const daemon = await fixture(t, `
+export function query({options}) { return {
+ async supportedCommands() { return [
+  {name:'visible',description:'Visible',argumentHint:''},
+  {name:'manual',description:'Manual',argumentHint:'args'},
+  {name:'harness:runtime',description:options.plugins?.[0]?.path,argumentHint:''},
+  {name:'init',description:'Native prompt skill',argumentHint:'',builtin:true},
+  {name:'clear',description:'TUI action',argumentHint:'',builtin:true} ] },
+ async reloadSkills() { return {skills:[{name:'visible'},{name:'hidden'},{name:'init'}]} },
+ close() {}
+} }
+`)
+  const result = await daemon.request('provider/skills', { cwd: daemon.home, runtimePlugin: '/fixture/plugin' })
+  assert.deepEqual(result.data.map(skill => skill.name), ['visible', 'manual', 'harness:runtime', 'init'])
+  assert.equal(result.data[2].description, '/fixture/plugin')
+})
+
+test('selected Claude skills append native no-query commands once before text and images', async t => {
+  const daemon = await fixture(t, `
+export function query({prompt}) { const inputs=[]; return {
+ async supportedCommands() { return [{name:'manual'}, {name:'plugin:visible'}] },
+ async reloadSkills() { return {skills:[{name:'plugin:visible'}]} },
+ async *[Symbol.asyncIterator]() { for await(const message of prompt) {
+  inputs.push(message)
+  if(message.shouldQuery===false) continue
+  yield {type:'result',subtype:'success',result:JSON.stringify(inputs),user_message_uuid:message.uuid}
+  yield {type:'system',subtype:'session_state_changed',state:'idle'}
+ } }
+} }
+`)
+  const image = join(daemon.home, '图 片.png')
+  await writeFile(image, 'fixture-image')
+  await daemon.request('turn/start', { sessionId: 'selected', turnId: 'selected', cwd: daemon.home, input: [
+    { type: 'text', text: '$manual $plugin:visible review this image' }, { type: 'localImage', path: image },
+    { type: 'claudeSkill', name: 'manual', cwd: daemon.home },
+    { type: 'claudeSkill', name: 'plugin:visible', cwd: daemon.home },
+    { type: 'claudeSkill', name: 'manual', cwd: daemon.home },
+  ] })
+  const completed = await waitFor(() => daemon.messages.find(message => message.method === 'turn/completed'))
+  const inputs = JSON.parse(completed.params.result)
+  assert.equal(inputs.length, 3)
+  assert.deepEqual(inputs.slice(0, 2).map(input => [input.message.content, input.shouldQuery]), [['/manual', false], ['/plugin:visible', false]])
+  assert.ok(inputs.slice(0, 2).every(input => input.uuid.startsWith('c1a0de00-5c11-4a00-')))
+  assert.equal(inputs[2].message.content[0].text, '$manual $plugin:visible review this image')
+  assert.equal(inputs[2].message.content[1].type, 'image')
+  assert.equal(daemon.messages.filter(message => message.method === 'message/user').length, 1)
+})
+
+test('rejects missing and stale Claude selections before any prompt is queued, keeping retry possible', async t => {
+  const daemon = await fixture(t)
+  const base = { sessionId: 'reject', cwd: daemon.home, input: [{ type: 'text', text: '$missing' }] }
+  await assert.rejects(daemon.request('turn/start', { ...base, turnId: 'unknown', input: [...base.input,
+    { type: 'claudeSkill', name: 'missing', cwd: daemon.home }] }), /已不可用/)
+  const other = join(daemon.home, 'other'); await mkdir(other)
+  await assert.rejects(daemon.request('turn/start', { ...base, turnId: 'stale', input: [...base.input,
+    { type: 'claudeSkill', name: 'fixture-skill', cwd: other }] }), /工作区已变化/)
+  await assert.rejects(daemon.request('turn/start', { ...base, turnId: 'codex', input: [...base.input,
+    { type: 'skill', name: 'fixture-skill', path: '/codex/SKILL.md' }] }), /Claude 原生 Skill/)
+  assert.equal(daemon.messages.filter(message => message.method === 'message/user').length, 0)
+  await daemon.request('turn/start', { ...base, turnId: 'retry' })
+  await waitFor(() => daemon.messages.find(message => message.method === 'turn/completed'))
+})
+
+test('native Skill preparation stays out of projected history without hiding ordinary Claude commands', async t => {
+  const daemon = await fixture(t, `
+export async function getSessionMessages() { return [
+ {type:'user',uuid:'c1a0de00-5c11-4a00-8111-000000000001',message:{role:'user',content:'<command-name>/manual</command-name>'}},
+ {type:'user',uuid:'ordinary-command',message:{role:'user',content:'/ordinary'}},
+ {type:'user',uuid:'real-user',message:{role:'user',content:'$manual task'}},
+ {type:'assistant',uuid:'answer',message:{role:'assistant',content:'answer'}}
+] }
+export function query() {}
+`)
+  const history = await daemon.request('session/history', { providerSessionId: 'fixture' })
+  assert.deepEqual(history.messages.map(message => message.uuid), ['ordinary-command', 'real-user', 'answer'])
+})
+
+test('file search respects Git ignores and nested cwd, matches Unicode/spaces and drops deleted paths', async t => {
+  const daemon = await fixture(t)
+  const { execFileSync } = await import('node:child_process')
+  execFileSync('git', ['init', '-q', daemon.home])
+  await mkdir(join(daemon.home, 'src'))
+  await writeFile(join(daemon.home, '.gitignore'), 'ignored/\n')
+  await mkdir(join(daemon.home, 'ignored'))
+  await writeFile(join(daemon.home, 'ignored', 'secret.ts'), 'ignored')
+  await writeFile(join(daemon.home, 'src', '文件 search.ts'), 'file')
+  await writeFile(join(daemon.home, 'src', 'gone.ts'), 'file')
+  execFileSync('git', ['-C', daemon.home, 'add', '.'])
+  await rm(join(daemon.home, 'src', 'gone.ts'))
+  const result = await daemon.request('provider/files', { cwd: join(daemon.home, 'src'), query: '文件' })
+  assert.equal(result.files.length, 1)
+  assert.equal(result.files[0].path, '文件 search.ts')
+  assert.equal(result.files[0].match_type, 'file')
+  assert.deepEqual((await daemon.request('provider/files', { cwd: daemon.home, query: 'secret' })).files, [])
+  assert.deepEqual((await daemon.request('provider/files', { cwd: daemon.home, query: 'gone' })).files, [])
+})
+
+test('non-Git file search bounds traversal, skips symlink directories and isolates workspace caches', async t => {
+  const daemon = await fixture(t)
+  const first = join(daemon.home, 'first'), second = join(daemon.home, 'second')
+  await mkdir(first); await mkdir(second)
+  await mkdir(join(first, 'node_modules'))
+  await writeFile(join(first, 'node_modules', 'skip.ts'), '')
+  await writeFile(join(first, 'Composer.tsx'), '')
+  await writeFile(join(second, 'Other.tsx'), '')
+  await symlink(second, join(first, 'linked'), 'dir')
+  const matches = await daemon.request('provider/files', { cwd: first, query: 'cmpsr' })
+  assert.deepEqual(matches.files.map(file => file.path), ['Composer.tsx'])
+  assert.deepEqual((await daemon.request('provider/files', { cwd: first, query: 'skip' })).files, [])
+  assert.deepEqual((await daemon.request('provider/files', { cwd: first, query: 'other' })).files, [])
+  assert.deepEqual((await daemon.request('provider/files', { cwd: second, query: 'other' })).files.map(file => file.path), ['Other.tsx'])
+  await assert.rejects(daemon.request('provider/files', { cwd: '.', query: '' }), /绝对路径/)
+})
+
+test('reads the current command catalog after native reload instead of retaining removed manual skills', async t => {
+  const daemon = await fixture(t, `
+export function query() { let reloaded=false; return {
+ async supportedCommands() { return reloaded ? [] : [{name:'removed',description:'Old',argumentHint:''}] },
+ async reloadSkills() { reloaded=true; return {skills:[]} }, close() {}
+} }
+`)
+  assert.deepEqual((await daemon.request('provider/skills', { cwd: daemon.home })).data, [])
 })

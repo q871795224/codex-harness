@@ -37,7 +37,7 @@ export function capabilitiesForProvider(provider: ConversationProvider): Convers
       queue: true,
       steer: true,
       fork: true,
-      skills: false,
+      skills: true,
       mcpManagement: false,
     }
   }

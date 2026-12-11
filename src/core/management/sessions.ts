@@ -57,7 +57,7 @@ export function conversationMessage(id: string, entry: ThreadItemEntry, maxChars
   if (item.type !== 'userMessage' && item.type !== 'agentMessage') return null
   const text = item.type === 'agentMessage' ? item.text ?? '' : (item.content ?? []).map(input => {
     if (input.type === 'text') return input.text
-    if (input.type === 'skill') return `[Skill: ${input.name}]`
+    if (input.type === 'skill' || input.type === 'claudeSkill') return `[Skill: ${input.name}]`
     if (input.type === 'mention') return `[文件: ${input.path}]`
     return '[图片输入]'
   }).join('\n')

@@ -357,3 +357,80 @@ it('shows the countdown, freezes the pending draft, and allows cancellation befo
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('test')
   } finally { vi.useRealTimers() }
 })
+
+it('searches Claude files through its Provider and sends the absolute path, including spaces and Unicode', async () => {
+  const { runtime } = await import('../../core/runtime/bridge')
+  const { appServer } = await import('../../core/runtime/appServerClient')
+  const codex = vi.spyOn(appServer, 'fuzzyFileSearch')
+  const search = vi.spyOn(runtime, 'searchClaudeFiles').mockResolvedValue({ files: [{ root: '/repo', path: 'dir/文 件.txt', file_name: '文 件.txt', match_type: 'file' }] })
+  const onSend = vi.fn().mockResolvedValue(undefined)
+  render(<Composer {...props} provider="claude" workspaceRoot="/repo" onSend={onSend} />)
+  const input = screen.getByPlaceholderText('给 Claude 发送消息') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '@文件', selectionStart: 3 } })
+  const option = await screen.findByRole('option', { name: /文 件.txt/ })
+  await act(async () => { fireEvent.click(option) })
+  expect(input.value).toBe('[文 件.txt] ')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送消息' })) })
+  expect(onSend.mock.calls[0][0]).toEqual([{ type: 'text', text: '/repo/dir/文 件.txt ', text_elements: [] }])
+  expect(codex).not.toHaveBeenCalled()
+  search.mockRestore(); codex.mockRestore()
+})
+
+it('selects a Claude native Skill, retains its workspace in the draft and sends a typed selection', async () => {
+  const { runtime } = await import('../../core/runtime/bridge')
+  const { appServer } = await import('../../core/runtime/appServerClient')
+  const codex = vi.spyOn(appServer, 'listSkills')
+  const load = vi.spyOn(runtime, 'listClaudeSkills').mockResolvedValue({ data: [{ name: 'plugin:review', description: 'Review changes', argumentHint: '' }] })
+  const onSend = vi.fn().mockResolvedValue(undefined)
+  let draft: ComposerDraft | undefined
+  render(<Composer {...props} provider="claude" workspaceRoot="/repo" onSend={onSend} onDraftChange={value => { draft = value }} />)
+  const input = screen.getByPlaceholderText('给 Claude 发送消息') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '$review', selectionStart: 7 } })
+  fireEvent.click(await screen.findByRole('option', { name: /plugin:review/ }))
+  expect(draft?.attachments[0].claudeCwd).toBe('/repo')
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送消息' })) })
+  expect(onSend.mock.calls[0][0]).toContainEqual({ type: 'claudeSkill', name: 'plugin:review', cwd: '/repo' })
+  expect(onSend.mock.calls[0][0].some((item: { type: string }) => item.type === 'skill')).toBe(false)
+  expect(codex).not.toHaveBeenCalled()
+  load.mockRestore(); codex.mockRestore()
+})
+
+it('deleting a Claude Skill selection cancels activation and failed sends retain the draft', async () => {
+  const onSend = vi.fn().mockRejectedValue(new Error('fixture unavailable'))
+  const path = 'claude-skill:%2Frepo/demo'
+  render(<Composer {...props} provider="claude" workspaceRoot="/repo" onSend={onSend} initialDraft={{
+    text: '$demo manual $demo', collapsedPastes: [{ start: 0, end: 5, label: '$demo', content: '$demo', reference: { kind: 'skill', name: 'demo', path } }],
+    attachments: [{ kind: 'skill', name: 'demo', path, claudeCwd: '/repo' }],
+  }} />)
+  const input = screen.getByPlaceholderText('给 Claude 发送消息') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: 'manual $demo' } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送消息' })) })
+  expect(onSend.mock.calls[0][0]).toEqual([{ type: 'text', text: 'manual $demo', text_elements: [] }])
+  expect(input.value).toBe('manual $demo')
+})
+
+it('rejects a restored Claude Skill from a different workspace without clearing the draft', async () => {
+  const onSend = vi.fn()
+  render(<Composer {...props} provider="claude" workspaceRoot="/other" onSend={onSend} initialDraft={{ text: '$demo', collapsedPastes: [],
+    attachments: [{ kind: 'skill', name: 'demo', path: 'claude-skill:%2Frepo/demo', claudeCwd: '/repo' }] }} />)
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '发送消息' })) })
+  expect(onSend).not.toHaveBeenCalled()
+  expect(screen.getByText(/Skill 的 Provider 或工作区已变化/)).toBeTruthy()
+  expect((screen.getByPlaceholderText('给 Claude 发送消息') as HTMLTextAreaElement).value).toBe('$demo')
+})
+
+it('does not move the caret back when typing a Skill trigger before the file-selection frame runs', async () => {
+  const { runtime } = await import('../../core/runtime/bridge')
+  const search = vi.spyOn(runtime, 'searchClaudeFiles').mockResolvedValue({ files: [{ root: '/repo', path: 'a.ts', file_name: 'a.ts', match_type: 'file' }] })
+  const load = vi.spyOn(runtime, 'listClaudeSkills').mockResolvedValue({ data: [] })
+  const frames: FrameRequestCallback[] = []
+  const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.push(callback); return frames.length })
+  render(<Composer {...props} provider="claude" workspaceRoot="/repo" />)
+  const input = screen.getByPlaceholderText('给 Claude 发送消息') as HTMLTextAreaElement
+  fireEvent.change(input, { target: { value: '@a', selectionStart: 2 } })
+  fireEvent.click(await screen.findByRole('option', { name: /a.ts/ }))
+  fireEvent.change(input, { target: { value: '[a.ts] $', selectionStart: 8 } })
+  act(() => { frames.forEach(frame => frame(0)) })
+  expect(input.selectionStart).toBe(8)
+  search.mockRestore(); load.mockRestore(); raf.mockRestore()
+})

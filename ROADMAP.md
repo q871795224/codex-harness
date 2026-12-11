@@ -8,7 +8,7 @@ Codex Harness 是本地 Agent 工作台，接入 Codex App Server、Claude Provi
 
 优先维护实际使用频繁的功能，先解决日常流程中的明确摩擦。使用少的能力保留现状，扩展计划在出现具体需求后重新评估，不按历史设计自动排期。
 
-Claude 已补齐异步任务、首次工作区 Router、会话 fork，以及原生计划和子 Agent 展示；Superbot 路由子会话也已完成。下一步继续补齐 Claude 的文件与 Skill 选择。项目文档是当前更有价值的上下文维护方式，优先考虑完善它。独立记忆系统、handover、助理和 WSL 暂缓扩展。
+Claude 已补齐异步任务、首次工作区 Router、会话 fork，以及原生计划和子 Agent 展示；Superbot 路由子会话也已完成。Claude 的文件搜索与 Skill 选择也已补齐，下一阶段按 P3 继续评估。项目文档是当前更有价值的上下文维护方式，优先考虑完善它。独立记忆系统、handover、助理和 WSL 暂缓扩展。
 
 ## 已实现能力
 
@@ -16,7 +16,7 @@ Claude 已补齐异步任务、首次工作区 Router、会话 fork，以及原�
 
 | 方向 | 已实现范围 | 说明与入口 |
 | --- | --- | --- |
-| 会话与 Provider | Codex daemon 复用、历史分页、审批、队列、插话、停止和 fork，模型与执行设置、Skills/MCP 管理及 CLI 更新；Claude 常驻 daemon、历史恢复、模型与推理强度、原生计划与子 Agent 导航/停止、会话 fork；Superbot 云端会话 | [架构](.harness/architecture.md)、[Superbot](docs/superbot.md) |
+| 会话与 Provider | Codex daemon 复用、历史分页、审批、队列、插话、停止和 fork，模型与执行设置、Skills/MCP 管理及 CLI 更新；Claude 常驻 daemon、历史恢复、模型与推理强度、原生计划与子 Agent 导航/停止、会话 fork、`@` 文件搜索与 `$skill` 选择；Superbot 云端会话 | [架构](.harness/architecture.md)、[Superbot](docs/superbot.md) |
 | 工作区 | Git 主工作区与 worktree 归属、工作区搜索、近 30 天使用频次排序、Codex / Claude 首次发送自动 Router、简介缓存和纠错反馈 | [Router](.harness/workspace-router.md) |
 | 项目文档 | 跨会话共享正文、决定与待办条目、修订与软删除、用户发起的中途建项/加入、整文精简归档与恢复；Codex / Claude 共用项目工具 | [条目维护](docs/project-doc-entries.md)、[中途接入](docs/project-doc-onboarding.md)、[精简](docs/project-doc-compaction.md) |
 | Agent 协作 | 原生子 Agent 活动汇总；快捷 Agent 的只读、共享写入和隔离交付；Luna 人工回传；成员与团队的有限自动协作；Codex / Claude 路由父会话派发 Codex / Superbot 子会话并接收自动回调 | [交互范式与边界](.harness/agent-interaction.md) |
@@ -31,10 +31,11 @@ Claude 已补齐异步任务、首次工作区 Router、会话 fork，以及原�
 ## 当前优先级
 
 1. 维护高频会话流程。优先处理发送/恢复、输入与提问、工作区选择、路由会话派发/回调、费用展示等实际使用中出现的问题。
-2. Claude P2：补齐 `@` 文件搜索与 `$skill` 选择，沿用共享 Composer 和各 Provider 的原生发现能力。P1 的异步任务、首次 Router 和 fork 已完成，见 [使用与验证](docs/claude-p1.md)。
-3. Claude P3：轨迹、Luna、MCP、用量分析、长历史和失败恢复。Claude 会话启动器（Radar 插件）明确不做；结构化提问已确认 SDK 支持，排期另定。
-4. 优先考虑完善项目文档。围绕已有的读取、保存、决定与待办维护、跨会话接续和精简流程收集具体卡点，再确定改动；当前不预设新的功能清单。
-5. 配套维护工程质量与文档。功能交付时同步其使用说明和实现边界；路线图只维护能力与优先级，发布门禁与测试步骤分别引用对应文档。
+2. Claude P3：轨迹、Luna、MCP、用量分析、长历史和失败恢复。Claude 会话启动器（Radar 插件）明确不做；结构化提问已确认 SDK 支持，排期另定。
+3. 优先考虑完善项目文档。围绕已有的读取、保存、决定与待办维护、跨会话接续和精简流程收集具体卡点，再确定改动；当前不预设新的功能清单。
+4. 配套维护工程质量与文档。功能交付时同步其使用说明和实现边界；路线图只维护能力与优先级，发布门禁与测试步骤分别引用对应文档。
+
+Claude P1 的异步任务、首次 Router 和 fork 见 [使用与验证](docs/claude-p1.md)，P2 的文件与 Skill 选择见 [使用与验证](docs/claude-p2.md)。
 
 Claude 插件扩展沿用 [插件契约](src/extensions/types.ts) 与各 Provider 的能力边界；Superbot 子会话扩展沿用 [云端会话边界](docs/superbot.md) 和 [路由协作语义](.harness/agent-interaction.md#十路由会话relay)。未完成项按上述优先级推进，已完成范围以本页实现清单及使用文档为准。
 

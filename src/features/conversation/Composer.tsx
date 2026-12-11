@@ -111,6 +111,8 @@ export interface ComposerActionApi {
 }
 
 export interface ComposerAttachment {
+  /** Claude Skill origin, retained in drafts and rechecked at dispatch after Router. */
+  claudeCwd?: string
   path: string
   name: string
   kind: 'image' | 'file' | 'skill'
@@ -123,6 +125,7 @@ export interface ComposerDraft {
 }
 
 interface ComposerSuggestion {
+  claudeCwd?: string
   kind: 'image' | 'file' | 'skill' | 'command' | 'plugin'
   name: string
   path?: string
@@ -212,7 +215,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
   const yoloEnabled = provider === 'claude'
     ? claudeSettings?.permissionMode === 'bypassPermissions'
     : isYoloMode(settings)
-  const imageUnsupported = attachments.some((item) => item.kind === 'image') && selectedModel !== null && !selectedModel.inputModalities.includes('image')
+  const imageUnsupported = provider === 'codex' && attachments.some((item) => item.kind === 'image') && selectedModel !== null && !selectedModel.inputModalities.includes('image')
   const expandedText = useMemo(() => expandCollapsedPastes(text, collapsedPastes), [collapsedPastes, text])
   const hasContent = Boolean(expandedText.trim() || attachments.length)
   const visibleAttachments = attachments.filter((attachment) => !collapsedPastes.some((paste) => paste.reference?.kind === 'skill' && paste.reference.path === attachment.path))
@@ -225,7 +228,6 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
   const suggestions = useMemo<ComposerSuggestion[]>(() => {
     if (provider === 'superbot' || !trigger || suggestionsDismissed) return []
     if (trigger.kind === 'file') {
-      if (provider === 'claude') return []
       return fileMatches
         .filter((match) => match.match_type === 'file')
         .slice(0, 8)
@@ -248,13 +250,13 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
         collapseAsPaste: item.collapseAsPaste,
       }))
     }
-    if (provider === 'claude') return []
     const query = trigger.query.toLocaleLowerCase()
     return skills
       .filter((skill) => skill.enabled && (!query || skill.name.toLocaleLowerCase().includes(query) || skill.description.toLocaleLowerCase().includes(query)))
       .slice(0, 8)
-      .map((skill) => ({ kind: 'skill', name: skill.name, path: skill.path, detail: skill.description }))
-  }, [attachments.length, claudeModels, fileMatches, models, pluginItems, provider, selectedClaudeModel, selectedModel, skills, suggestionsDismissed, trigger])
+      .map((skill) => ({ kind: 'skill', name: skill.name, path: skill.path, detail: skill.description,
+        ...(provider === 'claude' ? { claudeCwd: workspaceRoot! } : {}) }))
+  }, [attachments.length, claudeModels, fileMatches, models, pluginItems, provider, selectedClaudeModel, selectedModel, skills, suggestionsDismissed, trigger, workspaceRoot])
   const suggestionsOpen = Boolean(trigger && !(assistant && trigger.kind === 'command') && !suggestionsDismissed && !(trigger.kind === 'command' && attachments.length > 0))
 
   useLayoutEffect(() => { onDraftChangeRef.current = onDraftChange }, [onDraftChange])
@@ -376,19 +378,34 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
   }, [])
 
   useEffect(() => {
-    setSkills([])
-    setLoadedSkillsRoot(null)
-  }, [workspaceRoot])
+    setSuggestionBusy(false)
+    setSuggestionError(null)
+  }, [provider, workspaceRoot, triggerKind])
 
   useEffect(() => {
-    if (provider !== 'codex' || triggerKind !== 'skill' || !workspaceRoot || loadedSkillsRoot === workspaceRoot) return
+    setSkills([])
+    setLoadedSkillsRoot(null)
+  }, [workspaceRoot, provider])
+
+  const loadSkills = async (): Promise<CodexSkill[]> => {
+    if (provider === 'claude') {
+      const result = await runtime.listClaudeSkills(workspaceRoot!)
+      return result.data.map(skill => ({ ...skill, enabled: true, scope: 'claude', pluginId: null,
+        path: `claude-skill:${encodeURIComponent(workspaceRoot!)}/${encodeURIComponent(skill.name)}` }))
+    }
+    const result = await appServer.listSkills(workspaceRoot!)
+    return result.data.flatMap(entry => entry.skills)
+  }
+
+  useEffect(() => {
+    if (provider === 'superbot' || triggerKind !== 'skill' || !workspaceRoot || loadedSkillsRoot === workspaceRoot) return
     let disposed = false
     setSuggestionBusy(true)
     setSuggestionError(null)
-    void appServer.listSkills(workspaceRoot)
+    void loadSkills()
       .then((result) => {
         if (disposed) return
-        setSkills(result.data.flatMap((entry) => entry.skills))
+        setSkills(result)
         setLoadedSkillsRoot(workspaceRoot)
       })
       .catch((error) => { if (!disposed) setSuggestionError(error instanceof Error ? error.message : String(error)) })
@@ -397,7 +414,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
   }, [loadedSkillsRoot, provider, triggerKind, workspaceRoot])
 
   useEffect(() => {
-    if (provider !== 'codex' || triggerKind !== 'file' || !workspaceRoot) {
+    if (provider === 'superbot' || triggerKind !== 'file' || !workspaceRoot) {
       setFileMatches([])
       return undefined
     }
@@ -406,7 +423,10 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
     const timeout = window.setTimeout(() => {
       setSuggestionBusy(true)
       setSuggestionError(null)
-      void appServer.fuzzyFileSearch(triggerQuery, [workspaceRoot], crypto.randomUUID()).then((result) => {
+      const search = provider === 'claude'
+        ? runtime.searchClaudeFiles(workspaceRoot, triggerQuery)
+        : appServer.fuzzyFileSearch(triggerQuery, [workspaceRoot], crypto.randomUUID())
+      void search.then((result) => {
         if (!disposed) setFileMatches(result.files)
       }).catch((error) => {
         if (!disposed) setSuggestionError(error instanceof Error ? error.message : String(error))
@@ -461,6 +481,11 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
 
   const submitDraft = async () => {
     if (!hasContent || disabled || busy || imageUnsupported || (!supportsFollowUp && working)) return
+    if (attachments.some(item => item.kind === 'skill' && (provider === 'claude'
+      ? item.claudeCwd !== workspaceRoot : item.claudeCwd !== undefined))) {
+      setActionError('Skill 的 Provider 或工作区已变化，请移除后重新选择。')
+      return
+    }
     const sentDraft = currentDraftRef.current
     const command = assistant || provider === 'superbot' ? null : parseComposerCommand(expandedText, attachments.length > 0)
     if (command) {
@@ -559,7 +584,8 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
         setAttachmentBusy(false)
       }
     }
-    const replacement = suggestionReplacement(suggestion)
+    const replacement = provider === 'claude' && suggestion.kind === 'file'
+      ? suggestion.path! : suggestionReplacement(suggestion)
     const label = suggestion.kind === 'file' ? `[${suggestion.name}]` : replacement
     const next = replaceComposerTrigger(text, trigger, label)
     const nextPastes = reconcilePasteEdit(collapsedPastes, trigger.start, trigger.end, next.text.length - text.length)
@@ -575,10 +601,13 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
     setCursor(next.cursor)
     setAttachments((current) => !shouldAttachSuggestion(suggestion.kind) || current.some((item) => item.kind === suggestion.kind && item.path === suggestion.path)
       ? current
-      : [...current, { kind: suggestion.kind, name: suggestion.name, path: suggestion.path! }])
+      : [...current, { kind: suggestion.kind, name: suggestion.name, path: suggestion.path!,
+        ...(suggestion.claudeCwd !== undefined ? { claudeCwd: suggestion.claudeCwd } : {}) }])
     setFileMatches([])
     setSuggestionsDismissed(suggestion.kind === 'command' && Boolean(suggestion.complete))
     requestAnimationFrame(() => {
+      // Typing can advance before this frame; retain the newer caret and trigger.
+      if (currentDraftRef.current.text !== next.text) return
       ref.current?.focus()
       ref.current?.setSelectionRange(next.cursor, next.cursor)
     })
@@ -612,8 +641,8 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
     }
     setActionError(null)
     try {
-      const result = await appServer.listSkills(workspaceRoot)
-      const skill = result.data.flatMap((entry) => entry.skills)
+      const result = await loadSkills()
+      const skill = result
         .find((candidate) => candidate.enabled && candidate.name === skillName)
       if (!skill) {
         setActionError(`Skill ${skillName} 未启用或不可用。`)
@@ -630,7 +659,8 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
       setCursor(nextText.length)
       setAttachments((current) => current.some((item) => item.kind === 'skill' && item.name === skill.name)
         ? current
-        : [...current, { kind: 'skill', name: skill.name, path: skill.path }])
+        : [...current, { kind: 'skill', name: skill.name, path: skill.path,
+          ...(provider === 'claude' ? { claudeCwd: workspaceRoot } : {}) }])
       requestAnimationFrame(() => {
         ref.current?.focus()
         ref.current?.setSelectionRange(nextText.length, nextText.length)

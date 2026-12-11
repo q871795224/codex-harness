@@ -2,7 +2,7 @@
 
 本地 macOS Agent 工作台，接入 Codex App Server、Claude Provider 和 Superbot 云端会话。Harness 负责会话组织、运行状态、项目上下文与任务协作，各 Provider 负责自己的执行和历史。
 
-能力与优先级见 [产品路线图](ROADMAP.md)。优先维护高频功能，后续补齐 Claude 插件能力、支持 Superbot 路由子会话，并考虑完善项目文档；独立记忆系统、handover、助理和 WSL 的扩展暂缓。
+能力与优先级见 [产品路线图](ROADMAP.md)。优先维护高频功能，后续按 P3 补齐 Claude 插件能力，并考虑完善项目文档；Superbot 路由子会话已支持；独立记忆系统、handover、助理和 WSL 的扩展暂缓。
 
 ## 当前能力
 
@@ -19,7 +19,7 @@
 - 输入框支持延迟发送、输入纠正和未发送草稿恢复；通知中心集中展示需要处理的事项。
 - 独立记忆支持按钮提炼保存与文件查看编辑，尚未接入自动召回；handover 支持交接文件与新会话草稿。
 - macOS [桌面宠物](docs/desktop-pet.md)，内置大肥鱼、可选原画动作和通知角标；单击角色打开独立助理窗口。
-- 输入框支持图片 / 文件、模型、推理强度、审批模式和上下文窗口；模型、Skills 与 MCP 默认项在设置中管理。
+- 输入框支持图片 / 文件、模型、推理强度、审批模式和上下文窗口；Codex / Claude 支持 `@` 文件搜索与 `$skill` 选择，Claude 说明见 [P2](docs/claude-p2.md)。模型、Skills 与 MCP 默认项按 Provider 能力管理。
 - 点击本地文件链接或文件修改列表中的文件时，常见视频、音频、图片、PDF 和办公文档由系统默认应用打开，代码文件在 GoLand 中打开并支持跳转到指定行。
 - 会话标题栏可打开 GoLand、复制当前分支，并从 `origin` 跳转到 GitHub PR 或 GitLab MR 创建页。
 - 本地 UI 状态只保存到 `~/.codex-harness/state.sqlite`，不复制会话正文或凭据。
