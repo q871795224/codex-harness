@@ -4,12 +4,11 @@ import { useSettingsReload } from '../../core/runtime/settingsEvents'
 import { InputCorrectionSettings } from './InputCorrectionSettings'
 import { CompassSettings } from './CompassSettings'
 import { RouterSettings } from './RouterSettings'
-import { RelayPromptSettings } from './RelayPromptSettings'
 import { HistorySettings } from './HistorySettings'
 import type { useCodexUpdate } from '../codex/useCodexUpdate'
 import { MemorySettings } from './MemorySettings'
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
-import { Activity, ArrowDown, ArrowUp, Blocks, BrainCircuit, CircleHelp, FolderOpen, GitBranch, GripVertical, Keyboard, LoaderCircle, MessageSquareText, Minus, Moon, Palette, PawPrint, Plus, Power, RefreshCw, Server, Sparkles, Sun, Type, X } from 'lucide-react'
+import { Activity, ArrowDown, ArrowUp, Blocks, BrainCircuit, CircleHelp, FolderOpen, GripVertical, Keyboard, LoaderCircle, MessageSquareText, Minus, Moon, Palette, PawPrint, Plus, Power, RefreshCw, Server, Sparkles, Sun, Type, X } from 'lucide-react'
 import { usePluginHost } from '../../core/plugins/react'
 import type { CodexSkill, FollowUpMode, FontSize, FontSizeArea, FontSizePreferences, HarnessActionId, HarnessActionShortcuts, RecapGenerationSettings, RuntimeVersions, SendShortcut, Theme, Thread, ThreadTitleGenerationSettings, Workspace } from '../../core/domain/codex'
 import { DEFAULT_FONT_SIZES, DEFAULT_RECAP_GENERATION, DEFAULT_THREAD_TITLE_GENERATION, MAX_FONT_SIZE, MIN_FONT_SIZE, threadTitle } from '../../core/domain/codex'
@@ -82,7 +81,7 @@ interface PluginSettingsDialogProps {
   onClose: () => void
 }
 
-type SettingsPage = 'desktop-pet' | 'input-correction' | 'router' | 'relay' | 'history' | 'workspaces' | 'appearance' | 'conversation-stats' | 'keyboard' | 'models' | 'compass' | 'thread-title' | 'recap' | 'memory' | 'handover' | 'skills' | 'mcp'
+type SettingsPage = 'desktop-pet' | 'input-correction' | 'router' | 'history' | 'workspaces' | 'appearance' | 'conversation-stats' | 'keyboard' | 'models' | 'compass' | 'thread-title' | 'recap' | 'memory' | 'handover' | 'skills' | 'mcp'
 
 const fontSizeAreas: Array<{ area: FontSizeArea; label: string }> = [
   { area: 'navigation', label: '导航与列表' },
@@ -108,7 +107,6 @@ export function SettingsDialog({ workspaces, onAddWorkspace, onRemoveWorkspace, 
     compass: { heading: 'Compass', kicker: 'LLM' },
     'thread-title': { heading: '会话标题', kicker: 'AUTOMATION' },
     router: { heading: '工作区 Router', kicker: 'AUTOMATION' },
-    relay: { heading: '路由会话', kicker: 'AUTOMATION' },
     recap: { heading: '会话回顾', kicker: 'AUTOMATION' },
     'input-correction': { heading: '输入纠正', kicker: 'CONVERSATION' },
     memory: { heading: '记忆', kicker: 'MEMORY' },
@@ -188,7 +186,6 @@ export function SettingsDialog({ workspaces, onAddWorkspace, onRemoveWorkspace, 
               <MessageSquareText size={16} />会话标题
             </button>
             <button type="button" className={page === 'router' ? 'selected' : ''} aria-current={page === 'router' ? 'page' : undefined} onClick={() => setPage('router')}><FolderOpen size={16} />工作区 Router</button>
-            <button type="button" className={page === 'relay' ? 'selected' : ''} aria-current={page === 'relay' ? 'page' : undefined} onClick={() => setPage('relay')}><GitBranch size={16} />路由会话</button>
             <button type="button" className={page === 'recap' ? 'selected' : ''} aria-current={page === 'recap' ? 'page' : undefined} onClick={() => setPage('recap')}>
               <Sparkles size={16} />会话回顾
             </button>
@@ -227,7 +224,6 @@ export function SettingsDialog({ workspaces, onAddWorkspace, onRemoveWorkspace, 
           {page === 'compass' && <CompassSettings />}
           {page === 'thread-title' && <ThreadTitleSettings codex={codex} settings={threadTitleGeneration} onChange={onThreadTitleGeneration} />}
           {page === 'router' && <RouterSettings models={codex.models} workspaces={workspaces} />}
-          {page === 'relay' && <RelayPromptSettings />}
           {page === 'recap' && <RecapSettings codex={codex} settings={recapGeneration} onChange={onRecapGeneration} />}
           {page === 'memory' && <MemorySettings models={codex.models} />}
           {page === 'input-correction' && <InputCorrectionSettings />}

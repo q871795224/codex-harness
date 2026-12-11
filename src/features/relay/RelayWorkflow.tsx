@@ -1,14 +1,15 @@
 import { useEffect, useId, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
 import { runtime, type RelayParentPromptSettings } from '../../core/runtime/bridge'
-import './RelayPromptSettings.css'
+import './RelayWorkflow.css'
 
+const providerIds = ['codex', 'claude'] as const
 const providers = {
   codex: { name: 'Codex', instructions: 'developerInstructions', input: 'turn/start.input', tools: 'dynamicTools' },
   claude: { name: 'Claude', instructions: 'systemPrompt', input: 'role: user', tools: 'SDK MCP' },
 }
 
-export function RelayPromptSettings() {
+export function RelayWorkflow() {
   const id = useId()
   const [provider, setProvider] = useState<keyof typeof providers>('codex')
   const [settings, setSettings] = useState<RelayParentPromptSettings | null>(null)
@@ -51,21 +52,27 @@ export function RelayPromptSettings() {
     }
   }
 
-  return <div className="settings-section relay-prompt-settings">
-    <div className="relay-prompt-flow" role="group" aria-label="首轮请求流程">
-      <span className="relay-prompt-source">用户输入</span>
-      <span className="relay-prompt-connector" aria-hidden="true"><ArrowRight size={16} /></span>
-      <div className="relay-prompt-branches">
-        {Object.entries(providers).map(([key, node]) => <button key={key} type="button"
-          aria-label={node.name + " 父会话"} aria-pressed={provider === key} aria-controls={id + '-request'}
-          onClick={() => setProvider(key === 'claude' ? 'claude' : 'codex')}>
-          <strong>{node.name}</strong><span>父会话</span>
-        </button>)}
+  return <div className="relay-workflow">
+    <section className="relay-prompt-flow" aria-labelledby={id + '-flow'}>
+      <h2 id={id + '-flow'}>首轮请求流程</h2>
+      <div className="relay-flow-diagram">
+        <span className="relay-flow-node relay-flow-source">用户输入</span>
+        <div className="relay-flow-branches">
+          {providerIds.map(key => <div key={key} className="relay-flow-lane">
+            <button type="button" className="relay-flow-edge"
+              aria-label={'发往 ' + providers[key].name + ' 父会话的首轮请求'}
+              aria-pressed={provider === key} aria-controls={id + '-request'}
+              onClick={() => setProvider(key)}>
+              <span>首轮请求</span><ArrowRight aria-hidden="true" size={20} />
+            </button>
+            <span className="relay-flow-node"><strong>{providers[key].name}</strong><span>父会话</span></span>
+          </div>)}
+        </div>
       </div>
-    </div>
+    </section>
 
     <section id={id + '-request'} className="relay-prompt-inspector" aria-labelledby={id + '-heading'}>
-      <header><h3 id={id + '-heading'}>{detail.name} 父会话</h3><span>首轮请求</span></header>
+      <header><h2 id={id + '-heading'}>发往 {detail.name} 父会话</h2></header>
       <ol className="relay-prompt-parts" aria-label="消息与指令">
         {provider === 'codex' && <li className="relay-prompt-placeholder"><code>{'{{Codex 原生基础指令}}'}</code></li>}
         <li className="relay-prompt-editor">
@@ -74,7 +81,7 @@ export function RelayPromptSettings() {
             <code>{detail.instructions}</code>
           </div>
           <textarea id={id + '-prompt'} value={draft} disabled={!settings || saving}
-            aria-describedby={id + '-scope'} spellCheck={false} rows={8}
+            aria-describedby={id + '-scope'} spellCheck={false} rows={12}
             onChange={event => edit(event.target.value)} />
           <p id={id + '-scope'}>Codex 和 Claude 共用这段指令。</p>
         </li>
