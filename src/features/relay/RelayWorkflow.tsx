@@ -1,7 +1,13 @@
 import { useEffect, useId, useState } from 'react'
 import { ArrowRight } from 'lucide-react'
-import { runtime, type RelayParentPromptSettings } from '../../core/runtime/bridge'
+import { runtime, type RelayDispatchPrompt, type RelayDispatchPromptSettings, type RelayParentPromptSettings } from '../../core/runtime/bridge'
+import { RelayDispatchInspector, relayPromptWithPreferences, type DispatchEdge, type DispatchMode } from './RelayDispatchInspector'
 import './RelayWorkflow.css'
+
+const dispatchEdges = [
+  { id: 'superbot', name: 'SuperBot', source: '父会话', label: '派发 / 续派' },
+  { id: 'codexChild', name: '本机 Codex', source: 'SuperBot 受阻', label: '用户选择接手' },
+] as const
 
 const providerIds = ['codex', 'claude'] as const
 const providers = {
@@ -11,13 +17,25 @@ const providers = {
 
 export function RelayWorkflow() {
   const id = useId()
-  const [provider, setProvider] = useState<keyof typeof providers>('codex')
+  const [edge, setEdge] = useState<keyof typeof providers | DispatchEdge>('codex')
+  const [mode, setMode] = useState<DispatchMode>('first')
+  const [dispatch, setDispatch] = useState<RelayDispatchPromptSettings | null>(null)
+  const [dispatchDraft, setDispatchDraft] = useState<RelayDispatchPrompt | null>(null)
+  const [dispatchLoadError, setDispatchLoadError] = useState<string | null>(null)
   const [settings, setSettings] = useState<RelayParentPromptSettings | null>(null)
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const detail = providers[provider]
+  const provider = edge === 'codex' || edge === 'claude' ? edge : null
+  const detail = provider ? providers[provider] : null
+  const dispatchEdge = edge === 'superbot' || edge === 'codexChild' ? edge : null
+  const dispatchInfo = dispatchEdges.find(item => item.id === dispatchEdge)
+  const savedPreferences = dispatch?.prompt.preferences ?? ''
+  let parentPreview = relayPromptWithPreferences(draft, savedPreferences, dispatch?.preferencesHeading ?? '')
+  if (provider === 'claude') {
+    parentPreview = parentPreview.replaceAll('harness_session_', 'mcp__harness__harness_session_')
+  }
 
   useEffect(() => {
     let disposed = false
@@ -26,6 +44,11 @@ export function RelayWorkflow() {
       setSettings(result)
       setDraft(result.prompt)
     }).catch(error => { if (!disposed) setError(String(error)) })
+    void runtime.relayDispatchPromptSettings().then(result => {
+      if (disposed) return
+      setDispatch(result)
+      setDispatchDraft(result.prompt)
+    }).catch(error => { if (!disposed) setDispatchLoadError(String(error)) })
     return () => { disposed = true }
   }, [])
 
@@ -52,68 +75,115 @@ export function RelayWorkflow() {
     }
   }
 
+  async function saveDispatch() {
+    if (!dispatchDraft || saving) return
+    setSaving(true)
+    setError(null)
+    setStatus('')
+    try {
+      const result = await runtime.saveRelayDispatchPrompt(dispatchDraft)
+      setDispatch(result)
+      setDispatchDraft(result.prompt)
+      setStatus('已保存。子会话使用创建时的设定。Claude 父会话下一轮读取，Codex 父会话在新建或重新加载时读取。')
+    } catch (error) {
+      setError(String(error))
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return <div className="relay-workflow">
-    <section className="relay-prompt-flow" aria-labelledby={id + '-flow'}>
-      <h2 id={id + '-flow'}>首轮请求流程</h2>
-      <div className="relay-flow-diagram">
-        <span className="relay-flow-node relay-flow-source">用户输入</span>
-        <div className="relay-flow-branches">
-          {providerIds.map(key => <div key={key} className="relay-flow-lane">
+    <div className="relay-workflow-map">
+      <section className="relay-prompt-flow" aria-labelledby={id + '-flow'}>
+        <h2 id={id + '-flow'}>首轮请求流程</h2>
+        <div className="relay-flow-diagram">
+          <span className="relay-flow-node relay-flow-source">用户输入</span>
+          <div className="relay-flow-branches">
+            {providerIds.map(key => <div key={key} className="relay-flow-lane">
+              <button type="button" className="relay-flow-edge"
+                aria-label={'发往 ' + providers[key].name + ' 父会话的首轮请求'}
+                aria-pressed={edge === key} aria-controls={id + '-request'}
+                onClick={() => setEdge(key)}>
+                <span>首轮请求</span><ArrowRight aria-hidden="true" size={20} />
+              </button>
+              <span className="relay-flow-node"><strong>{providers[key].name}</strong><span>父会话</span></span>
+            </div>)}
+          </div>
+        </div>
+      </section>
+
+      <section className="relay-prompt-flow" aria-labelledby={id + '-dispatch-flow'}>
+        <h2 id={id + '-dispatch-flow'}>子会话请求</h2>
+        <div className="relay-dispatch-diagram">
+          {dispatchEdges.map(item => <div key={item.id} className="relay-flow-lane">
+            <span className="relay-flow-node">{item.source}</span>
             <button type="button" className="relay-flow-edge"
-              aria-label={'发往 ' + providers[key].name + ' 父会话的首轮请求'}
-              aria-pressed={provider === key} aria-controls={id + '-request'}
-              onClick={() => setProvider(key)}>
-              <span>首轮请求</span><ArrowRight aria-hidden="true" size={20} />
+              aria-label={'查看 ' + item.name + ' 子会话请求'}
+              aria-pressed={edge === item.id} aria-controls={id + '-request'}
+              onClick={() => {
+                if (edge !== item.id) setMode('first')
+                setEdge(item.id)
+              }}>
+              <span>{item.label}</span><ArrowRight aria-hidden="true" size={20} />
             </button>
-            <span className="relay-flow-node"><strong>{providers[key].name}</strong><span>父会话</span></span>
+            <span className="relay-flow-node"><strong>{item.name}</strong><span>子会话</span></span>
           </div>)}
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
 
     <section id={id + '-request'} className="relay-prompt-inspector" aria-labelledby={id + '-heading'}>
-      <header><h2 id={id + '-heading'}>发往 {detail.name} 父会话</h2></header>
-      <ol className="relay-prompt-parts" aria-label="消息与指令">
-        {provider === 'codex' && <li className="relay-prompt-placeholder"><code>{'{{Codex 原生基础指令}}'}</code></li>}
-        <li className="relay-prompt-editor">
-          <div className="relay-prompt-field">
-            <label htmlFor={id + '-prompt'}>Harness 父会话指令</label>
-            <code>{detail.instructions}</code>
-          </div>
-          <textarea id={id + '-prompt'} value={draft} disabled={!settings || saving}
-            aria-describedby={id + '-scope'} spellCheck={false} rows={12}
-            onChange={event => edit(event.target.value)} />
-          <p id={id + '-scope'}>Codex 和 Claude 共用这段指令。</p>
-        </li>
-        <li className="relay-prompt-placeholder"><code>{'{{用户输入}}'}</code><code>{detail.input}</code></li>
-      </ol>
+      <header><h2 id={id + '-heading'}>{detail ? '发往 ' + detail.name + ' 父会话' : dispatchInfo?.name + ' 子会话'}</h2></header>
+      {detail && <>
+        <ol className="relay-prompt-parts" aria-label="消息与指令">
+          {provider === 'codex' && <li className="relay-prompt-placeholder"><code>{'{{Codex 原生基础指令}}'}</code></li>}
+          <li className="relay-prompt-editor">
+            <div className="relay-prompt-field">
+              <label htmlFor={id + '-prompt'}>Harness 父会话指令</label>
+              <code>{detail.instructions}</code>
+            </div>
+            <textarea id={id + '-prompt'} value={draft} disabled={!settings || saving}
+              aria-describedby={id + '-scope'} spellCheck={false} rows={12}
+              onChange={event => edit(event.target.value)} />
+            <p id={id + '-scope'}>Codex 和 Claude 共用这段指令。</p>
+          </li>
+          <li className="relay-prompt-placeholder"><code>{'{{用户输入}}'}</code><code>{detail.input}</code></li>
+        </ol>
 
-      <details className="relay-prompt-tools">
-        <summary>工具定义 <code>{detail.tools}</code></summary>
-        {provider === 'codex' && <p>显示新建会话注册的工具。已有 Codex 会话沿用创建时的工具。</p>}
-        {settings?.tools.map(tool => {
-          const name = provider === 'claude' ? 'mcp__harness__' + tool.name : tool.name
-          const definition = provider === 'codex'
-            ? tool
-            : { name, description: tool.description, inputSchema: tool.inputSchema }
-          return <details key={tool.name}>
-            <summary><code>{name}</code></summary>
-            <pre>{JSON.stringify(definition, null, 2)}</pre>
-          </details>
-        })}
-      </details>
-      {provider === 'claude' && settings && <details className="relay-prompt-tools">
-        <summary>查看 Claude 指令预览</summary>
-        <pre>{draft.replaceAll('harness_session_', 'mcp__harness__harness_session_')}</pre>
-      </details>}
+        <details className="relay-prompt-tools">
+          <summary>工具定义 <code>{detail.tools}</code></summary>
+          {provider === 'codex' && <p>显示新建会话注册的工具。已有 Codex 会话沿用创建时的工具。</p>}
+          {settings?.tools.map(tool => {
+            const name = provider === 'claude' ? 'mcp__harness__' + tool.name : tool.name
+            const definition = provider === 'codex'
+              ? tool
+              : { name, description: tool.description, inputSchema: tool.inputSchema }
+            return <details key={tool.name}>
+              <summary><code>{name}</code></summary>
+              <pre>{JSON.stringify(definition, null, 2)}</pre>
+            </details>
+          })}
+        </details>
+        {(provider === 'claude' || savedPreferences.trim()) && settings && <details className="relay-prompt-tools">
+          <summary>查看合成指令</summary>
+          <pre>{parentPreview}</pre>
+        </details>}
 
-      <div className="title-prompt-actions">
-        <button type="button" disabled={!settings || saving || draft === settings.defaultPrompt}
-          onClick={() => { if (settings) edit(settings.defaultPrompt) }}>恢复默认</button>
-        <button type="button" className="primary" disabled={!settings || saving || !draft.trim() || draft === settings.prompt}
-          onClick={() => void save()}>{saving ? '保存中…' : '保存设置'}</button>
-      </div>
-      {!settings && !error && <p role="status">正在读取父会话指令…</p>}
+        <div className="title-prompt-actions">
+          <button type="button" disabled={!settings || saving || draft === settings.defaultPrompt}
+            onClick={() => { if (settings) edit(settings.defaultPrompt) }}>恢复默认</button>
+          <button type="button" className="primary" disabled={!settings || saving || !draft.trim() || draft === settings.prompt}
+            onClick={() => void save()}>{saving ? '保存中…' : '保存设置'}</button>
+        </div>
+        {!settings && !error && <p role="status">正在读取父会话指令…</p>}
+      </>}
+      {dispatchEdge && <>
+        <RelayDispatchInspector edge={dispatchEdge} mode={mode} onMode={setMode} settings={dispatch}
+          draft={dispatchDraft} onEdit={value => { setDispatchDraft(value); setStatus(''); setError(null) }}
+          onSave={() => void saveDispatch()} saving={saving} />
+        {!dispatch && !dispatchLoadError && <p role="status">正在读取派发设置…</p>}
+        {dispatchLoadError && <p role="alert">{dispatchLoadError}</p>}
+      </>}
       {status && <p role="status">{status}</p>}
       {error && <p role="alert">{error}</p>}
     </section>

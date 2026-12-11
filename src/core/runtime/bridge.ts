@@ -128,6 +128,19 @@ export interface RelayParentPromptSettings {
   tools: { type: 'function'; name: string; description: string; inputSchema: JsonObject }[]
 }
 
+export interface RelayDispatchPrompt {
+  superbotPrefix: string
+  codexInstructions: string
+  preferences: string
+}
+
+export interface RelayDispatchPromptSettings {
+  prompt: RelayDispatchPrompt
+  defaults: RelayDispatchPrompt
+  preferencesHeading: string
+  codexHandoffPreview: string
+}
+
 export const runtime = {
   projectOnboardingRequests: () => invoke<StoredOnboardingRequest[]>('project_onboarding_requests'),
   projectDocPendingOnboardings: () => invoke<Array<OnboardingReceipt & {requestId: string; threadId: string; name: string}>>('project_doc_pending_onboardings'),
@@ -148,6 +161,8 @@ export const runtime = {
   assistantWorkspaceDirectory: () => invoke<string>('assistant_workspace_directory'),
   relayParentPromptSettings: () => invoke<RelayParentPromptSettings>('relay_parent_prompt_settings'),
   saveRelayParentPrompt: (prompt: string | null) => invoke<RelayParentPromptSettings>('relay_save_parent_prompt', { prompt }),
+  relayDispatchPromptSettings: () => invoke<RelayDispatchPromptSettings>('relay_dispatch_prompt_settings'),
+  saveRelayDispatchPrompt: (prompt: RelayDispatchPrompt) => invoke<RelayDispatchPromptSettings>('relay_save_dispatch_prompt', { prompt }),
   relayWorkspaceDirectory: () => invoke<string>('relay_workspace_directory'),
   relayChildIds: (threadId: string) => invoke<string[]>('relay_child_ids', { threadId }),
 

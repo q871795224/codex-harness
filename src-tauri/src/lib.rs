@@ -768,6 +768,16 @@ fn relay_save_parent_prompt(state: State<'_, AppState>, prompt: Option<String>) 
 }
 
 #[tauri::command]
+fn relay_dispatch_prompt_settings(state: State<'_, AppState>) -> Result<relay_sessions::DispatchPromptSettings, String> {
+    relay_sessions::dispatch_prompt_settings(&state.store)
+}
+
+#[tauri::command]
+fn relay_save_dispatch_prompt(state: State<'_, AppState>, prompt: relay_sessions::DispatchPrompt) -> Result<relay_sessions::DispatchPromptSettings, String> {
+    relay_sessions::save_dispatch_prompt(&state.store, prompt)
+}
+
+#[tauri::command]
 fn relay_workspace_directory() -> Result<String, String> {
     relay_sessions::directory_at(&store::harness_data_dir()?)
 }
@@ -1827,6 +1837,8 @@ pub fn run() {
             workspace_router_general_directory,
             relay_parent_prompt_settings,
             relay_save_parent_prompt,
+            relay_dispatch_prompt_settings,
+            relay_save_dispatch_prompt,
             relay_workspace_directory,
             relay_child_ids,
             retain_thread_cost,

@@ -17,9 +17,16 @@ const settings = {
   }],
 }
 
+const dispatch = {
+  prompt: { superbotPrefix: 'SuperBot 内置前缀', codexInstructions: 'Codex 内置指令', preferences: '' },
+  defaults: { superbotPrefix: 'SuperBot 内置前缀', codexInstructions: 'Codex 内置指令', preferences: '' },
+  preferencesHeading: '派发偏好：',
+  codexHandoffPreview: '用户选择 Codex 接手。{{原任务}}',
+}
+
 beforeEach(() => {
   vi.resetAllMocks()
-  vi.mocked(invoke).mockResolvedValueOnce(settings)
+  vi.mocked(invoke).mockResolvedValueOnce(settings).mockResolvedValueOnce(dispatch)
 })
 afterEach(cleanup)
 
@@ -59,7 +66,7 @@ it('saves the shared draft through IPC and can reset to the built-in prompt', as
 
   fireEvent.click(screen.getByRole('button', { name: '恢复默认' }))
   expect(screen.getByDisplayValue(settings.defaultPrompt)).toBe(field)
-  expect(invoke).toHaveBeenCalledTimes(2)
+  expect(invoke).toHaveBeenCalledTimes(3)
   vi.mocked(invoke).mockResolvedValueOnce({ ...settings, prompt: settings.defaultPrompt })
   fireEvent.click(save)
   await waitFor(() => expect(invoke).toHaveBeenLastCalledWith('relay_save_parent_prompt', { prompt: null }))
@@ -74,4 +81,27 @@ it('keeps the draft available for retry when saving fails', async () => {
   fireEvent.click(screen.getByRole('button', { name: '保存设置' }))
   expect((await screen.findByRole('alert')).textContent).toBe('保存失败')
   expect(screen.getByDisplayValue('新指令')).toBe(field)
+})
+
+it('previews and saves the same preference for SuperBot, Codex takeover and the parent', async () => {
+  render(<RelayWorkflow />)
+  fireEvent.click(screen.getByRole('button', { name: '查看 SuperBot 子会话请求' }))
+  const prefix = await screen.findByDisplayValue(dispatch.prompt.superbotPrefix)
+  fireEvent.change(prefix, { target: { value: '我的首派前缀' } })
+  fireEvent.change(screen.getByLabelText('派发偏好（父子会话共用）'), { target: { value: '优先开 Draft MR' } })
+  expect(screen.getByText(/我的首派前缀.*优先开 Draft MR.*{{父会话生成的 task}}/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '查看 本机 Codex 子会话请求' }))
+  expect(screen.getByDisplayValue('优先开 Draft MR')).toBeTruthy()
+  fireEvent.change(screen.getByLabelText('Codex 子会话固定指令'), { target: { value: '我的接手指令' } })
+  expect(screen.getByText(/我的接手指令.*优先开 Draft MR.*用户选择 Codex 接手/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '续派' }))
+  expect(screen.getByText('{{父会话生成的 message}}')).toBeTruthy()
+  expect(screen.queryByText(/我的接手指令/)).toBeNull()
+  const saved = { superbotPrefix: '我的首派前缀', codexInstructions: '我的接手指令', preferences: '优先开 Draft MR' }
+  vi.mocked(invoke).mockResolvedValueOnce({ ...dispatch, prompt: saved })
+  fireEvent.click(screen.getByRole('button', { name: '保存派发设置' }))
+  await screen.findByText(/已保存/)
+  expect(invoke).toHaveBeenLastCalledWith('relay_save_dispatch_prompt', { prompt: saved })
+  fireEvent.click(screen.getByRole('button', { name: '发往 Codex 父会话的首轮请求' }))
+  expect(screen.getByText(/调用 harness_session_spawn.*优先开 Draft MR/)).toBeTruthy()
 })
