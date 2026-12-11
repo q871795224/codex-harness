@@ -1,44 +1,13 @@
 import { useEffect, useId, useState } from 'react'
-import { ArrowDown, Repeat2 } from 'lucide-react'
 import { runtime, type RelayDispatchPrompt, type RelayDispatchPromptSettings, type RelayParentPromptSettings } from '../../core/runtime/bridge'
-import { RelayDispatchInspector, relayPromptWithPreferences, type DispatchEdge, type DispatchMode } from './RelayDispatchInspector'
+import { RelayDispatchInspector, relayPromptWithPreferences, type DispatchEdge } from './RelayDispatchInspector'
+import { RelayWorkflowGraph, type RelayGraphRequest } from './RelayWorkflowGraph'
 import './RelayWorkflow.css'
 
 const childProviders = {
   superbot: { name: 'SuperBot', firstLabel: '首次派发', firstTitle: 'SuperBot 首次派发' },
   codexChild: { name: '本机 Codex', firstLabel: '接手首轮', firstTitle: '本机 Codex 接手' },
 } satisfies Record<DispatchEdge, { name: string; firstLabel: string; firstTitle: string }>
-
-function FlowArrow({ label, name, selected, controls, onClick }: {
-  label: string
-  name: string
-  selected: boolean
-  controls: string
-  onClick: () => void
-}) {
-  return <button type="button" className="relay-flow-edge"
-    aria-label={name} aria-pressed={selected} aria-controls={controls} onClick={onClick}>
-    <span>{label}</span><ArrowDown aria-hidden="true" size={16} />
-  </button>
-}
-
-function SwitchableFlowNode({ label, provider, alternate, controls, note, onSwitch }: {
-  label: string
-  provider: string
-  alternate: string
-  controls: string
-  note?: string
-  onSwitch: () => void
-}) {
-  return <div className="relay-flow-switchable">
-    <span className="relay-flow-node">
-      <strong>{label}</strong><span>{provider}</span>{note && <small>{note}</small>}
-    </span>
-    <button type="button" className="relay-flow-provider"
-      aria-label={'切换' + label + '预览到 ' + alternate} aria-controls={controls}
-      title={'切换预览到 ' + alternate} onClick={onSwitch}><Repeat2 aria-hidden="true" size={16} /></button>
-  </div>
-}
 
 const providers = {
   codex: { name: 'Codex', instructions: 'developerInstructions', input: 'turn/start.input', tools: 'dynamicTools' },
@@ -47,7 +16,7 @@ const providers = {
 
 export function RelayWorkflow() {
   const id = useId()
-  const [edge, setEdge] = useState<'parent' | DispatchMode>('parent')
+  const [edge, setEdge] = useState<RelayGraphRequest>('parent')
   const [childProvider, setChildProvider] = useState<DispatchEdge>('superbot')
   const [provider, setProvider] = useState<keyof typeof providers>('codex')
   const [dispatch, setDispatch] = useState<RelayDispatchPromptSettings | null>(null)
@@ -128,30 +97,16 @@ export function RelayWorkflow() {
   return <div className="relay-workflow">
     <section className="relay-prompt-flow" aria-labelledby={id + '-flow'}>
       <h2 id={id + '-flow'}>路由流程</h2>
-      <div className="relay-flow-diagram">
-        <span className="relay-flow-node relay-flow-source">用户输入</span>
-        <FlowArrow label="首轮请求" name="查看父会话首轮请求"
-          controls={inspectorId} selected={edge === 'parent'} onClick={() => setEdge('parent')} />
-        <SwitchableFlowNode label="父会话" provider={providers[provider].name} alternate={providers[alternate].name}
-          controls={inspectorId} onSwitch={() => {
-            setProvider(alternate)
-            setEdge('parent')
-          }} />
-
-        <span className="relay-flow-stem" aria-hidden="true" />
-        <div className="relay-flow-branches">
-          <FlowArrow label={child.firstLabel} name={'查看 ' + child.firstTitle}
-            controls={inspectorId} selected={edge === 'first'} onClick={() => setEdge('first')} />
-          <FlowArrow label="续派" name={'查看 ' + followUpTitle}
-            controls={inspectorId} selected={edge === 'followUp'} onClick={() => setEdge('followUp')} />
-        </div>
-        <span className="relay-flow-stem" aria-hidden="true" />
-        <SwitchableFlowNode label="子会话" provider={child.name} alternate={childProviders[alternateChild].name}
-          note="默认 SuperBot，fallback Codex" controls={inspectorId} onSwitch={() => {
-            setChildProvider(alternateChild)
-            if (edge === 'parent') setEdge('first')
-          }} />
-      </div>
+      <RelayWorkflowGraph controls={inspectorId} selected={edge} onSelect={setEdge}
+        firstLabel={child.firstLabel} firstTitle={child.firstTitle} followUpTitle={followUpTitle}
+        parent={{ name: providers[provider].name, alternate: providers[alternate].name, onSwitch: () => {
+          setProvider(alternate)
+          setEdge('parent')
+        } }}
+        child={{ name: child.name, alternate: childProviders[alternateChild].name, onSwitch: () => {
+          setChildProvider(alternateChild)
+          if (edge === 'parent') setEdge('first')
+        } }} />
     </section>
 
     <section id={inspectorId} className="relay-prompt-inspector" aria-labelledby={id + '-heading'}>

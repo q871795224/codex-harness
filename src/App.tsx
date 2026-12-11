@@ -9,7 +9,6 @@ import { HarnessAssistant } from './features/assistant/HarnessAssistant'
 import { SuperbotView } from './features/superbot/SuperbotView'
 import { useAsyncWaitPrefill } from './core/async-waits/useAsyncWaitPrefill'
 import { RouterSettings } from './features/settings/RouterSettings'
-import { RelayWorkflow } from './features/relay/RelayWorkflow'
 import { useRouterSummaries } from './core/workspace-router/react'
 import { useSeaTalkSync } from './core/seatalk/react'
 import { RouterFeedbackCard } from './features/conversation/RouterFeedbackCard'
@@ -101,6 +100,7 @@ const CONVERSATION_TAB_ORDER_KEY = 'conversationTabOrder'
 // 项目文档服务是无状态桥接封装，模块级单例即可（绑定走 appState，读写直连 Rust store）。
 const projectDocs = createProjectDocService()
 const memory = createMemoryService(notifications)
+const RelayWorkflow = lazy(() => import('./features/relay/RelayWorkflow').then((module) => ({ default: module.RelayWorkflow })))
 const SettingsDialog = lazy(() => import('./features/settings/SettingsDialog').then((module) => ({ default: module.SettingsDialog })))
 const PluginSettingsDialog = lazy(() => import('./features/settings/SettingsDialog').then((module) => ({ default: module.PluginSettingsDialog })))
 
@@ -1137,7 +1137,9 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
               <RouterSettings models={codex.models} workspaces={harness.workspaces} initialSection="workspaces" standalone />
             </RetainedTab>
             <RetainedTab active={tab === RELAY_TAB_KEY}>
-              <RelayWorkflow />
+              <Suspense fallback={null}>
+                <RelayWorkflow />
+              </Suspense>
             </RetainedTab>
             {pluginTabs.map((entry) => (
               <RetainedTab key={`${entry.instanceId}:${entry.contribution.id}`} active={selectedPluginTab === entry}>

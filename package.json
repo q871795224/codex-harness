@@ -25,6 +25,7 @@
     "@tauri-apps/plugin-opener": "^2.0.0",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0",
+    "@xyflow/react": "12.12.1",
     "buffer": "6.0.3",
     "events": "3.3.0",
     "hast-util-to-text": "^4.0.3",
