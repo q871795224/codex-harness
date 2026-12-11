@@ -1,4 +1,4 @@
-import { isRelayDispatchTool } from '../domain/relayDispatch'
+import { claudeToolCompletion, claudeToolItem } from './nativeProgress'
 import { textInput, type JsonObject, type ThreadDetail, type ThreadItem, type ThreadItemEntry, type Turn, type UserInput } from '../domain/codex'
 import type { ClaudeSessionMessage } from './types'
 
@@ -9,11 +9,13 @@ export interface ClaudeHistoryDetail {
 
 export function hydrateClaudeHistory(
   messages: ClaudeSessionMessage[],
+  { settleTools = true, separateAssistantMessages = false, unresolvedToolStatus = 'completed' }: { settleTools?: boolean; separateAssistantMessages?: boolean; unresolvedToolStatus?: string } = {},
 ): ClaudeHistoryDetail {
   const turns: Turn[] = []
   let currentTurn: Turn | null = null
 
   messages.forEach((message, index) => {
+    if (message.parentToolUseId) return
     if (message.type === 'user') {
       const content = userInputs(message)
       if (content.length > 0) {
@@ -37,11 +39,12 @@ export function hydrateClaudeHistory(
 
     if (message.type !== 'assistant' || !currentTurn) return
     touchTurn(currentTurn, message.timestamp)
-    applyAssistantContent(currentTurn, message, index)
+    applyAssistantContent(currentTurn, message, index, separateAssistantMessages)
   })
 
   for (const turn of turns) {
-    turn.items = turn.items.map((item) => item.status === 'inProgress' ? { ...item, status: 'completed' } : item)
+    if (!settleTools) continue
+    turn.items = turn.items.map((item) => item.status === 'inProgress' ? { ...item, status: unresolvedToolStatus } : item)
   }
 
   return {
@@ -149,10 +152,11 @@ function touchTurn(turn: Turn, timestamp: string | null): void {
     : Math.max(0, turn.completedAt - turn.startedAt)
 }
 
-function applyAssistantContent(turn: Turn, message: ClaudeSessionMessage, index: number): void {
+function applyAssistantContent(turn: Turn, message: ClaudeSessionMessage, index: number, separate = false): void {
+  const suffix = separate ? messageUuid(message, index) : undefined
   const content = messageContent(message)
   if (typeof content === 'string') {
-    addAssistantText(turn, content, message.uuid)
+    addAssistantText(turn, content, message.uuid, suffix)
     return
   }
   if (!Array.isArray(content)) return
@@ -160,26 +164,27 @@ function applyAssistantContent(turn: Turn, message: ClaudeSessionMessage, index:
   content.forEach((block, blockIndex) => {
     if (!isRecord(block)) return
     if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
-      addAssistantText(turn, block.text, message.uuid)
+      addAssistantText(turn, block.text, message.uuid, suffix)
       return
     }
     if (block.type !== 'tool_use' || typeof block.name !== 'string') return
     const itemId = typeof block.id === 'string' && block.id
       ? block.id
       : `${messageUuid(message, index)}:tool:${blockIndex}`
-    addTurnItem(turn, historyToolItem(itemId, block.name, block.input, 'inProgress'))
+    addTurnItem(turn, claudeToolItem(itemId, block.name, block.input, 'inProgress'))
   })
 }
 
-function addAssistantText(turn: Turn, text: string, providerMessageId: string): void {
-  const itemId = `${turn.id}:assistant`
+function addAssistantText(turn: Turn, text: string, providerMessageId: string, suffix?: string): void {
+  const itemId = `${turn.id}:assistant${suffix ? ':' + suffix : ''}`
+  const phase = suffix ? 'commentary' as const : 'final_answer' as const
   const existing = turn.items.find((item) => item.id === itemId)
   if (existing?.type === 'agentMessage') {
-    addTurnItem(turn, { ...existing, text: joinText(existing.text ?? '', text), phase: 'final_answer' })
+    addTurnItem(turn, { ...existing, text: joinText(existing.text ?? '', text), phase })
     return
   }
   const user = turn.items.find(item => item.type === 'userMessage')
-  addTurnItem(turn, { id: itemId, type: 'agentMessage', text, phase: 'final_answer',
+  addTurnItem(turn, { id: itemId, type: 'agentMessage', text, phase,
     providerMessageId: providerMessageId || null, providerTurnId: user?.providerMessageId ?? null })
 }
 
@@ -190,8 +195,7 @@ function applyToolResults(turn: Turn, message: ClaudeSessionMessage): void {
     if (!isRecord(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue
     const existing = turn.items.find((item) => item.id === block.tool_use_id)
     if (existing) {
-      addTurnItem(turn, { ...existing, status: block.is_error === true ? 'failed' : 'completed',
-        ...(isRelayDispatchTool(existing.tool) && Array.isArray(block.content) ? { contentItems: block.content } : {}) })
+      addTurnItem(turn, claudeToolCompletion(existing, block.is_error === true, message.toolUseResult, block.content))
     } else {
       addTurnItem(turn, {
         id: block.tool_use_id,
@@ -200,17 +204,6 @@ function applyToolResults(turn: Turn, message: ClaudeSessionMessage): void {
       })
     }
   }
-}
-
-function historyToolItem(id: string, tool: string, input: unknown, status: string): ThreadItem {
-  const record = isRecord(input) ? input : {}
-  if (tool === 'Bash' && typeof record.command === 'string') {
-    return { id, type: 'commandExecution', command: record.command, status }
-  }
-  if ((tool === 'Edit' || tool === 'Write') && typeof record.file_path === 'string') {
-    return { id, type: 'fileChange', tool, status, changes: [{ path: record.file_path, kind: tool.toLowerCase() }] }
-  }
-  return { id, type: 'dynamicToolCall', tool, status, prompt: safeInputSummary(record) }
 }
 
 function upsertEntry(entries: ThreadItemEntry[], next: ThreadItemEntry): void {
@@ -275,11 +268,6 @@ function parseTimestamp(timestamp: string | null): number | null {
 
 function isRecord(value: unknown): value is JsonObject {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
-}
-
-function safeInputSummary(input: JsonObject): string | null {
-  const keys = Object.keys(input)
-  return keys.length > 0 ? keys.join(', ') : null
 }
 
 function joinText(left: string, right: string): string {

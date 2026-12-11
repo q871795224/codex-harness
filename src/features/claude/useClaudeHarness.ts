@@ -857,6 +857,7 @@ function sessionThread(session: ClaudeSessionRecord, active = false): Thread {
   return {
     id: session.id,
     provider: 'claude',
+    sessionId: session.providerSessionId ?? undefined,
     harnessRelay: session.harnessRelay,
     preview: '',
     cwd: session.cwd,

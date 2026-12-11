@@ -10,20 +10,27 @@ interface RelayDockProps {
   threadStates: Record<string, ThreadUiState>
   workingThreadIds: Record<string, boolean>
   waitingThreadIds?: Record<string, boolean>
+  nativeAgents?: Array<{ id: string; title: string; status: string }>
+  selectedAgentId?: string
+  onOpenAgent?: (id: string) => void
+  onBackFromAgent?: () => void
   onOpen: (threadId: string) => void
 }
 
 const titleOf = (thread: Thread) => thread.name || thread.preview || '新会话'
 
 /** Right-side jump list: a relay shows its children, a child shows its relay. */
-export function RelayDock({ current, threads, threadStates, workingThreadIds, waitingThreadIds = {}, onOpen }: RelayDockProps) {
+export function RelayDock({ current, threads, threadStates, workingThreadIds, waitingThreadIds = {}, nativeAgents = [], selectedAgentId, onOpenAgent, onBackFromAgent, onOpen }: RelayDockProps) {
   const { parent, children } = relayNeighbors(current, threads)
-  if (!current || (!parent && children.length === 0)) return null
+  if (!current || (!parent && children.length === 0 && nativeAgents.length === 0)) return null
   const badgeOf = (thread: Thread) => resolveThreadBadge(thread, threadStates[thread.id]?.badge ?? null,
     workingThreadIds[thread.id] === true, waitingThreadIds[thread.id] === true)
   return (
-    <nav className="relay-dock" aria-label={parent ? '所属路由会话' : '子会话'}>
-      {parent ? (
+    <nav className="relay-dock" aria-label={selectedAgentId ? '子 Agent 导航' : parent ? '所属路由会话' : '子会话'}>
+      {selectedAgentId && <button type="button" className="relay-dock-entry relay-dock-back" onClick={onBackFromAgent} title={`返回主会话：${titleOf(current)}`}>
+        <ArrowLeft size={14} /><span className="relay-dock-back-text"><small>返回主会话</small><span className="relay-dock-parent-title">{titleOf(current)}</span></span>
+      </button>}
+      {!selectedAgentId && (parent ? (
         <button type="button" className="relay-dock-entry relay-dock-back" onClick={() => onOpen(parent.id)} title={`返回路由会话：${titleOf(parent)}`}>
           <ArrowLeft size={14} aria-hidden />
           <span className="relay-dock-back-text">
@@ -31,7 +38,7 @@ export function RelayDock({ current, threads, threadStates, workingThreadIds, wa
             <span className="relay-dock-parent-title"><StatusDot badge={badgeOf(parent)} /><span className="relay-dock-title">{titleOf(parent)}</span></span>
           </span>
         </button>
-      ) : (
+      ) : children.length > 0 ? (
         <details key={current.id} open>
           <summary className="relay-dock-label">子会话 {children.length}<ChevronDown size={13} aria-hidden /></summary>
           <div className="relay-dock-entries">{children.map((child) => (
@@ -41,7 +48,16 @@ export function RelayDock({ current, threads, threadStates, workingThreadIds, wa
             </button>
           ))}</div>
         </details>
-      )}
+      ) : null)}
+      {nativeAgents.length > 0 && <details open>
+        <summary className="relay-dock-label">子 Agent {nativeAgents.length}<ChevronDown size={13} aria-hidden /></summary>
+        <div className="relay-dock-entries">{nativeAgents.map(agent => <button key={agent.id} type="button"
+          className="relay-dock-entry" title={agent.title} aria-current={selectedAgentId === agent.id ? 'page' : undefined}
+          onClick={() => onOpenAgent?.(agent.id)}>
+          <span className="relay-dock-status"><StatusDot badge={agent.status === 'running' ? 'working' : agent.status === 'failed' ? 'error' : agent.status === 'completed' ? 'success' : null} /></span>
+          <span className="relay-dock-title">{agent.title}</span>
+        </button>)}</div>
+      </details>}
     </nav>
   )
 }

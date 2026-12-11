@@ -137,3 +137,9 @@ rg --no-filename '"area":"codex-cost"' ~/.codex-harness/logs/harness-*.jsonl | t
 `cargo test --lib` 覆盖指定云端任务归并、发送结果未知、跨实例处置去重、受阻批次重启后不回传、用户恢复后仅回传一次，以及分类接口的本地 HTTP fixture。所有凭据、SQLite 和日志使用临时目录，云端网络测试不读取进程中的真实 `MULTICA_TOKEN`。
 
 手动执行 `cargo test --lib relay_worker_decision::tests::live_worker_outcomes -- --ignored --nocapture`，使用合成需求调用已部署的 Decision 2B；验证肯定/否定结果、缺本机工具、待补充/批准、额度/登录异常和只承诺未来执行。它不创建 Collab 会话或启动 SuperBot。前端对应处置卡片、通知不填父草稿、IPC 和跨 Provider 父子导航由 Vitest 验证，UI 改动需 `pnpm build`。
+
+## Claude 原生进度与子 Agent
+
+`pnpm test` 覆盖任务快照回放、失败/未确认工具过滤、原生 Task ID、子消息隔离、单 Agent 停止不影响父会话/同级任务、历史 attachment 链恢复、路径越界拒绝、重连刷新和返回保留草稿。daemon fixture 使用临时 HOME、假 SDK 和临时 JSONL，不访问用户历史或调用真实模型。
+
+`tests/visual/claude-native-progress.html` 直接渲染生产会话组件、原生进度组件和右侧导航，bridge 使用内存 fixture。按 `tests/visual/README.md` 运行浏览器检查；这验证渲染与交互，不替代真实 SDK 控制链验证。

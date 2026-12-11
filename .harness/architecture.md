@@ -185,3 +185,11 @@ Fork 继承来源会话的项目绑定，在打开分支前落盘；首次发送
 - CI／SDP 终态通知并预填未发送草稿，不自动启动会话；已有草稿保留，提供手动插入。SeaTalk、sleep 和获批自定义任务自动继续来源 Codex 会话，忙时排队。后续操作不扩大原授权。
 - 任务正文、检查脚本和摘要位于 `~/.codex-harness/async-waits/` 原子文件，OS 文件锁协调稳定版／开发版。应用关闭或休眠后恢复补查，不承诺离线监控。脚本只读且不调用模型，以当前用户权限运行，固定超时与输出上限。
 - 仅 `app_server.rs` 封装来源校验、恢复和启动协议。续跑前写发送意图，结果未知不自动重发；用户停止或归档来源会话时暂停自动继续。
+
+## Claude 原生进度与子 Agent
+
+- `core/claude/nativeProgress.ts` 从已成功完成的 `TodoWrite`、`TaskCreate`、`TaskUpdate` 和 `TaskList` 生成计划快照；Task 使用原生 ID，失败或未确认的工具调用不修改计划。计划展示在执行过程上方，原始工具记录仍可展开检查。
+- Claude daemon 将 `task_started/progress/updated/notification` 投影为会话所属的原生 Agent 元数据，过滤 Bash 和后台维护任务。子 Agent 的 `parent_tool_use_id` 消息不进入主会话正文，也不覆盖主会话 Provider ID；近期子消息仅在 daemon 内存中缓存并与原生历史合并。
+- `session/agents`、`session/agentHistory`、`session/stopAgent` 经既有 Claude request bridge 提供列表、只读历史和定向停止；停止只调用所属 query 的 `stopTask(taskId)`，不降级为父会话 interrupt。以 Provider 终态确认停止，查询不存在或任务已结束时拒绝操作。
+- 历史子 Agent 通过 SDK `listSubagents/getSubagentMessages` 发现并关联发起工具。当前 SDK 会遗漏经过 attachment/API 诊断记录的子历史链，且主历史投影会丢弃 `toolUseResult`；daemon 限定在 Claude 配置目录的对应 session JSONL 内恢复子消息和工具结果元数据，主会话的分支正文仍由 SDK 选取。拒绝路径越界，单文件限制 64 MiB，写入中的不完整末行等下一次刷新读取；不修改原生历史，不将正文复制进 Harness 状态库。
+- `features/claude/useNativeAgents.ts` 观察当前父会话并处理重连；`NativeAgentView` 复用共享会话组件，右侧复用 `RelayDock`。子 Agent 不注册为普通 Harness 会话。当前只开放查看、导航和单独停止；SDK 公开输入类型未提供已验证的子 Agent 定向发送入口，不显示消息输入框。

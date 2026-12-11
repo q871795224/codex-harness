@@ -1,3 +1,6 @@
+import { useNativeAgents } from './features/claude/useNativeAgents'
+import { NativeAgentContext } from './features/claude/nativeAgentContext'
+import { NativeAgentView } from './features/claude/NativeAgentView'
 import { useDesktopAssistantHost } from './features/desktop-pet/desktopAssistantHost'
 import type { AssistantSession } from './features/assistant/sessionAssistant'
 import type { AssistantMutation } from './core/desktop-pet/assistantTypes'
@@ -266,6 +269,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   teams: TeamsService
   codex: ReturnType<typeof useCodexCore>
 }) {
+  const nativeAgents = useNativeAgents(harness.currentThread, harness.isCurrentWorking, harness.currentDetail?.items)
   const superbotConversation = harness.selectedProvider === 'superbot'
   const localProvider = harness.selectedProvider === 'claude' ? 'claude' : 'codex'
   const restoreCodexProvider = useCodexProviderRecovery(harness.phase === 'ready')
@@ -631,6 +635,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       if (threadId) { setNotificationsOpen(false); void harness.selectThread(threadId, 'keyboard-shortcut') }
       return
     }
+    if (nativeAgents.selected && (actionId === 'composer.focus' || tabIndexForAction(actionId) !== null)) nativeAgents.close()
     const tabIndex = tabIndexForAction(actionId)
     if (tabIndex !== null) {
       const tabId = orderedTabIds[tabIndex]
@@ -655,7 +660,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     else if (actionId === 'tab.focus.toggle' && tabFocusable && !notificationsOpen) {
       setFocusedTab((current) => current === tab ? null : tab)
     }
-  }, [harness.createThread, harness.navigation.sidebarCollapsed, harness.newThreadProvider, harness.selectThread, harness.setSidebarCollapsed, orderedTabIds, tab, tabFocusable, visibleThreadIds, notificationsOpen, focusTarget])
+  }, [harness.createThread, harness.navigation.sidebarCollapsed, harness.newThreadProvider, harness.selectThread, harness.setSidebarCollapsed, orderedTabIds, tab, tabFocusable, visibleThreadIds, notificationsOpen, focusTarget, nativeAgents.selected, nativeAgents.close])
 
   useEffect(() => {
     if (settingsOpen || pluginsOpen || mode === 'team') return undefined
@@ -883,7 +888,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         sidebarListSplitRatio={harness.navigation.sidebarListSplitRatio}
         creatingThread={Boolean(harness.busy.createThread)}
         archivingOldThreads={Boolean(harness.busy.archiveOldThreads)}
-        onSelectThread={(threadId) => { setNotificationsOpen(false); void harness.selectThread(threadId, 'sidebar') }}
+        onSelectThread={(threadId) => { nativeAgents.close(); setNotificationsOpen(false); void harness.selectThread(threadId, 'sidebar') }}
         onSelectWorkspace={harness.setSelectedWorkspaceRoot}
         onArchiveOldThreads={() => void harness.archiveOldThreads()}
         onNewThread={(provider) => { setNotificationsOpen(false); void harness.createThread(provider) }}
@@ -913,12 +918,14 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         sidebarWidth={harness.navigation.sidebarWidth}
         onToggle={() => harness.setSidebarCollapsed(!harness.navigation.sidebarCollapsed)}
       />
+      <NativeAgentContext.Provider value={{ agents: nativeAgents.agents, open: nativeAgents.open }}>
       <main className="main-pane">
         {notificationsOpen && <NotificationCenter store={notifications} currentThreadId={harness.selectedThreadId} selectedId={selectedNotificationId}
           reminderThread={petVisible && harness.currentThread && harness.viewMode === 'active' ? {
             id: harness.currentThread.id, title: threadTitle(harness.currentThread), cwd: harness.currentThread.cwd,
           } : undefined} onBack={() => setNotificationsOpen(false)} onAction={handleNotificationAction} />}
-        <div className="notification-conversation" hidden={notificationsOpen}>
+        <div className="notification-conversation" hidden={notificationsOpen || Boolean(nativeAgents.selected)}>
+        {nativeAgents.error && localProvider === 'claude' && <div role="alert" className="native-agent-feedback">无法读取子 Agent：{nativeAgents.error}<button type="button" onClick={nativeAgents.refresh}>重试</button></div>}
         <OperationFeedback store={notifications} threadId={harness.selectedThreadId} />
         {superbotConversation && harness.selectedThreadId ? <SuperbotView
           key={harness.selectedThreadId} id={harness.selectedThreadId}
@@ -1311,8 +1318,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
           </Fragment>
         ) : <EmptyState hasWorkspaces={harness.workspaces.length > 0} onNewThread={() => void harness.createThread(harness.newThreadProvider)} onWorkspace={() => void harness.chooseWorkspace()} />}
         </div>
+        {!notificationsOpen && nativeAgents.selected && harness.currentThread && <NativeAgentView
+          key={`${harness.currentThread.id}:${nativeAgents.selected.id}`} parent={harness.currentThread} agent={nativeAgents.selected}
+          pendingApprovals={currentApprovals.length} onBack={nativeAgents.close} />}
       </main>
-      {quickPanelsVisible && harness.currentThread && (
+      {quickPanelsVisible && !nativeAgents.selected && harness.currentThread && (
         <div className="notification-quick-panels" hidden={notificationsOpen}>
           <QuickCommandPanel workspaceRoot={workspace?.root} threadId={harness.selectedThreadId} commands={quickCommands} release={superbotConversation ? undefined : workspaceRelease} anchorBottom={quickPanelBottom} />
           <QuickActionPanel
@@ -1334,8 +1344,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       {!notificationsOpen && (
         <RelayDock current={harness.currentThread} threads={harness.threads} threadStates={harness.threadStates}
           workingThreadIds={harness.workingThreadIds} waitingThreadIds={harness.waitingThreadIds}
-          onOpen={(threadId) => void harness.selectThread(threadId, 'sidebar')} />
+          nativeAgents={nativeAgents.agents} selectedAgentId={nativeAgents.selected?.id}
+          onOpenAgent={nativeAgents.open} onBackFromAgent={nativeAgents.close}
+          onOpen={(threadId) => { nativeAgents.close(); void harness.selectThread(threadId, 'sidebar') }} />
       )}
+      </NativeAgentContext.Provider>
       <HarnessNotificationSources harness={harness} petVisible={petVisible} />
       <HarnessAssistant hideLauncher={petVisible} harness={harness} codex={codex} disabled={harness.phase !== 'ready'}
         pinned={harness.navigation.pinnedThreadIds} onMutate={mutateAssistantSession} />

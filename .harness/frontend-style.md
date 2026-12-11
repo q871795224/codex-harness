@@ -90,3 +90,9 @@
 - 桌宠隐藏时，入口固定在应用右下角，打开应用内浮层；沿用设置弹层的虚化背景与深浅主题，不占用会话或团队视图布局。浮层可拖动，保持在主窗口可视范围；Escape、关闭按钮或点击背景收起后焦点回到入口。
 - 桌宠显示时收起应用内入口，单击角色打开 `desktop-assistant` 原生独立窗口。独立窗口复用 `HarnessAssistant` 的 standalone 模式、完整 Composer、主题和字号；关闭或 Escape 只隐藏窗口，执行继续。不把原生窗口拖动和尺寸约束写成应用内浮层行为。
 - 桌宠样式集中在 `features/desktop-pet/desktopPet.css`，大肥鱼裁剪参数统一来自共享 `layout.json`，不随动画调整窗口或角标。窗口、权限和素材约定见 [desktop-pet.md](desktop-pet.md)。
+
+## Claude 原生计划与子 Agent
+
+- 原生计划独立显示在对应轮次的执行过程上方，沿用 `process-group` 的表面、边框与主题，计划和日志分别折叠。
+- 原生子 Agent 的工具条目在执行过程内部提供常显“进入”按钮；右侧复用 `RelayDock`，与路由派出的子会话并列分组。进入后中央复用 `ConversationHeader` 和 `ConversationView`，右侧保留返回主会话及同级跳转。
+- 子 Agent 视图不卸载父会话，保留其草稿和滚动位置。停止按钮只控制选中任务，先确认、后等待 Provider 终态；历史状态未知时不显示停止操作。当前不提供定向消息输入。
