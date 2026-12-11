@@ -40,7 +40,6 @@
 }
 .relay-workflow h2 { margin: 0; font-size: 1.18em; font-weight: 650; }
 .relay-flow-diagram {
-  --relay-child-width: 104px;
   --relay-stem-height: 18px;
   display: grid;
   justify-items: center;
@@ -61,8 +60,9 @@
   white-space: nowrap;
 }
 .relay-flow-node span { color: var(--relay-muted); font-size: .86em; }
+.relay-flow-node small { color: var(--relay-muted); font-size: .78em; }
 .relay-flow-source { min-height: 42px; font-weight: 600; }
-.relay-flow-parent { position: relative; }
+.relay-flow-switchable { position: relative; }
 .relay-flow-provider {
   position: absolute;
   inset: 50% auto auto calc(100% + 8px);
@@ -81,54 +81,19 @@
 .relay-flow-provider:hover { color: var(--relay-active); border-color: var(--relay-active); }
 
 .relay-flow-stem { height: var(--relay-stem-height); border-inline-start: 1px solid var(--relay-wire); }
-.relay-flow-workers {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: 100%;
-}
-.relay-flow-workers::before {
-  content: '';
-  position: absolute;
-  inset: 0 25% auto 12.5%;
-  border-block-start: 1px solid var(--relay-wire);
-  pointer-events: none;
-}
 .relay-flow-branches {
-  position: relative;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding-block-end: var(--relay-stem-height);
-}
-.relay-flow-branches::before, .relay-flow-branches::after {
-  content: '';
-  position: absolute;
-  pointer-events: none;
-}
-.relay-flow-branches::before {
-  inset: auto 25% var(--relay-stem-height);
-  border-block-start: 1px solid var(--relay-wire);
-}
-.relay-flow-branches::after {
-  inset: auto auto 0 50%;
-  height: var(--relay-stem-height);
-  border-inline-start: 1px solid var(--relay-wire);
+  width: min(100%, 320px);
+  background: linear-gradient(var(--relay-wire), var(--relay-wire)) top center / 50% 1px no-repeat,
+              linear-gradient(var(--relay-wire), var(--relay-wire)) bottom center / 50% 1px no-repeat;
 }
 .relay-flow-branches .relay-flow-edge::before { inset-block-end: 0; }
+.relay-flow-branches .relay-flow-edge svg { inset-block-end: 2px; }
 .relay-flow-branches .relay-flow-edge:first-child span {
-  inset-inline: calc(50% + 7px) 0;
-  white-space: nowrap;
+  inset-inline: 0 calc(50% + 10px);
+  text-align: end;
 }
-.relay-flow-codex-incoming { display: flex; }
-
-.relay-flow-children {
-  position: relative;
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  justify-items: center;
-}
-.relay-flow-children .relay-flow-node { width: var(--relay-child-width); min-width: 0; }
 .relay-flow-edge {
   position: relative;
   display: block;
@@ -159,24 +124,6 @@
 .relay-flow-edge:is(:hover, :focus-visible, [aria-pressed='true']) { color: var(--relay-active); }
 .relay-flow-edge:is(:hover, [aria-pressed='true'])::before { border-color: var(--relay-active); border-width: 2px; }
 .relay-flow-edge[aria-pressed='true'] span { font-weight: 650; }
-.relay-flow-edge.relay-flow-takeover {
-  position: absolute;
-  inset: 50% calc(25% + var(--relay-child-width) / 2) auto;
-  transform: translateY(-50%);
-  width: auto;
-  min-height: 38px;
-}
-.relay-flow-takeover::before {
-  inset: 50% 3px auto 0;
-  border-inline-start: 0;
-  border-block-start: 1px dashed var(--relay-wire);
-}
-.relay-flow-takeover svg { inset: 50% 0 auto auto; transform: translateY(-50%); }
-.relay-flow-takeover span {
-  inset: auto auto calc(50% + 6px) 50%;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
 .relay-flow-edge:focus-visible { outline: 2px solid var(--relay-active); outline-offset: -2px; }
 .relay-prompt-inspector p { color: var(--relay-muted); }
 
@@ -212,9 +159,9 @@
 
 @media (max-width: 600px) {
   .relay-prompt-flow { padding: 12px; }
-  .relay-flow-diagram { --relay-child-width: 92px; }
   .relay-flow-node { padding-inline: 8px; }
-  .relay-flow-edge:not(.relay-flow-takeover) span { inset-inline-start: calc(50% + 7px); }
+  .relay-flow-edge span { inset-inline-start: calc(50% + 7px); }
+  .relay-flow-branches .relay-flow-edge:first-child span { inset-inline-start: 0; }
 }
 
 .relay-dispatch-fields { display: grid; gap: 8px; margin: 12px 0; }
