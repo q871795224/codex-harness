@@ -122,6 +122,12 @@ export function diagnosticErrorCode(error: unknown): DiagnosticErrorCode {
 
 export type CompassApi = 'chatCompletions' | 'responses'
 
+export interface RelayParentPromptSettings {
+  prompt: string
+  defaultPrompt: string
+  tools: { type: 'function'; name: string; description: string; inputSchema: JsonObject }[]
+}
+
 export const runtime = {
   projectOnboardingRequests: () => invoke<StoredOnboardingRequest[]>('project_onboarding_requests'),
   projectDocPendingOnboardings: () => invoke<Array<OnboardingReceipt & {requestId: string; threadId: string; name: string}>>('project_doc_pending_onboardings'),
@@ -140,6 +146,8 @@ export const runtime = {
   saveCompassModel: (model: string) => invoke<string>('compass_save_model', { model }),
   probeCompass: (api: CompassApi) => invoke<void>('compass_probe', { api }),
   assistantWorkspaceDirectory: () => invoke<string>('assistant_workspace_directory'),
+  relayParentPromptSettings: () => invoke<RelayParentPromptSettings>('relay_parent_prompt_settings'),
+  saveRelayParentPrompt: (prompt: string | null) => invoke<RelayParentPromptSettings>('relay_save_parent_prompt', { prompt }),
   relayWorkspaceDirectory: () => invoke<string>('relay_workspace_directory'),
   relayChildIds: (threadId: string) => invoke<string[]>('relay_child_ids', { threadId }),
 

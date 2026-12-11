@@ -1,0 +1,95 @@
+.relay-prompt-settings {
+  --relay-canvas: #f5f7fb;
+  --relay-panel: #fff;
+  --relay-line: #d6ddea;
+  --relay-ink: #29334a;
+  --relay-muted: #56627b;
+  --relay-active: #3458bd;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  color: var(--relay-ink);
+  font-size: calc(13px + var(--h-settings-font-offset, 0px));
+}
+
+.app-shell[data-theme='dark'] .relay-prompt-settings {
+  --relay-canvas: #202530;
+  --relay-panel: #292f3b;
+  --relay-line: #434e61;
+  --relay-ink: #e2e8f5;
+  --relay-muted: #aebbd1;
+  --relay-active: #a3b9ff;
+}
+
+.relay-prompt-flow {
+  display: grid;
+  grid-template-columns: auto 42px minmax(0, 240px);
+  justify-content: center;
+  align-items: center;
+  min-height: 116px;
+  padding: 16px;
+  border: 1px solid var(--relay-line);
+  border-radius: 9px;
+  background-color: var(--relay-canvas);
+  background-image: radial-gradient(var(--relay-line) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.relay-prompt-source, .relay-prompt-branches button {
+  padding: 8px 12px;
+  border: 1px solid var(--relay-line);
+  border-radius: 6px;
+  background: var(--relay-panel);
+  color: var(--relay-ink);
+}
+.relay-prompt-connector { display: grid; place-items: center; color: var(--relay-muted); }
+.relay-prompt-branches { position: relative; display: grid; gap: 8px; padding-inline-start: 16px; }
+.relay-prompt-branches::before {
+  content: '';
+  position: absolute;
+  inset: 24% auto 24% 0;
+  width: 16px;
+  border: 1px solid var(--relay-line);
+  border-inline-end: 0;
+}
+.relay-prompt-branches button { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
+.relay-prompt-branches button[aria-pressed='true'] { border-color: var(--relay-active); color: var(--relay-active); }
+.relay-prompt-branches span, .relay-prompt-inspector header span, .relay-prompt-inspector p { color: var(--relay-muted); }
+.relay-prompt-inspector { min-width: 0; }
+.relay-prompt-inspector header, .relay-prompt-field, .relay-prompt-placeholder { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 12px; flex-wrap: wrap; }
+.relay-prompt-inspector h3 { margin: 0; font-size: calc(16px + var(--h-settings-font-offset, 0px)); }
+.relay-prompt-parts { display: grid; gap: 8px; padding: 0; margin: 12px 0; list-style: none; }
+.relay-prompt-parts > li, .relay-prompt-tools { padding: 9px 12px; border: 1px solid var(--relay-line); border-radius: 6px; background: var(--relay-canvas); }
+.relay-prompt-parts .relay-prompt-editor { background: var(--relay-panel); border-inline-start: 2px solid var(--relay-active); }
+.relay-prompt-field label { font-weight: 650; }
+.relay-prompt-editor p { margin: 5px 0 0; }
+.relay-prompt-inspector :is(code, pre, textarea) { font-family: var(--h-font-mono); overflow-wrap: anywhere; }
+.relay-prompt-field code, .relay-prompt-placeholder code, .relay-prompt-tools code { font-size: .92em; }
+.relay-prompt-editor textarea {
+  display: block;
+  width: 100%;
+  min-height: 140px;
+  padding: 8px 10px;
+  margin-top: 8px;
+  border: 1px solid var(--relay-line);
+  border-radius: 4px;
+  background: var(--relay-canvas);
+  color: inherit;
+  line-height: 1.55;
+  resize: vertical;
+}
+.relay-prompt-tools { margin-bottom: 8px; }
+.relay-prompt-tools summary { cursor: pointer; overflow-wrap: anywhere; }
+.relay-prompt-tools summary:focus-visible { outline: 2px solid var(--relay-active); outline-offset: 2px; }
+.relay-prompt-tools > summary code { margin-inline-start: 6px; color: var(--relay-muted); }
+.relay-prompt-tools details { margin: 8px 0 2px; }
+.relay-prompt-tools pre { max-height: 320px; overflow: auto; white-space: pre-wrap; background: var(--relay-panel); padding: 10px; }
+.relay-prompt-inspector [role='alert'] { color: inherit; }
+
+@media (min-width: 1000px) {
+  .relay-prompt-settings { grid-template-columns: 246px minmax(0, 1fr); align-items: start; }
+  .relay-prompt-flow { grid-template-columns: auto 22px minmax(0, 1fr); padding-inline: 10px; }
+  .relay-prompt-branches { padding-inline-start: 9px; }
+  .relay-prompt-branches::before { width: 9px; }
+  .relay-prompt-branches button { padding-inline: 6px; gap: 4px; white-space: nowrap; }
+}

@@ -758,6 +758,16 @@ fn assistant_workspace_directory() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn relay_parent_prompt_settings(state: State<'_, AppState>) -> Result<relay_sessions::ParentPromptSettings, String> {
+    relay_sessions::parent_prompt_settings(&state.store)
+}
+
+#[tauri::command]
+fn relay_save_parent_prompt(state: State<'_, AppState>, prompt: Option<String>) -> Result<relay_sessions::ParentPromptSettings, String> {
+    relay_sessions::save_parent_prompt(&state.store, prompt.as_deref())
+}
+
+#[tauri::command]
 fn relay_workspace_directory() -> Result<String, String> {
     relay_sessions::directory_at(&store::harness_data_dir()?)
 }
@@ -1815,6 +1825,8 @@ pub fn run() {
             workspace_router_directory,
             assistant_workspace_directory,
             workspace_router_general_directory,
+            relay_parent_prompt_settings,
+            relay_save_parent_prompt,
             relay_workspace_directory,
             relay_child_ids,
             retain_thread_cost,
