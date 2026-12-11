@@ -57,7 +57,7 @@ export function PersistentUserInputCard({ request, navigation, sendShortcut, onA
         // Claim before emitting the draft change: remounting the conversation
         // must not append the same clicked answer again.
         questionDrafts.markNavigationApplied(key, targeted.sequence)
-        await questionDrafts.append(key, question.id, option.label, secrets)
+        await questionDrafts.append(key, question.id, option.label, secrets, question.multiSelect === true)
         if (cancelled) return
         setMessage('答案已填入问题表单，请检查后手动提交。')
       } else setMessage('已定位问题，请在表单内回答。')

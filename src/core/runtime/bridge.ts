@@ -1,3 +1,4 @@
+import { approvalRequestFromSnapshot } from '../claude/approvalState'
 import type { DesktopAssistantOperations, DesktopAssistantRequest, DesktopAssistantSnapshot } from '../desktop-pet/assistantTypes'
 import { nativeSeaTalkUrl } from '../domain/seatalkLinks'
 import type { DesktopPetLayout } from '../desktop-pet/types'
@@ -45,7 +46,7 @@ import type { TerminalEvent, TerminalSessionInfo } from '../terminal/types'
 import type { WorkspaceAppId, WorkspaceDeliveryContext } from '../app-launcher/types'
 import type { CodexUpdateStage, CodexUpdateStatus } from '../codex-update/types'
 import type { AnalyticsCosts, AnalyticsThreadUsage, CodexAnalyticsCounterMode, CodexAnalyticsCounterStatus, CodexAnalyticsQuery, CodexAnalyticsSnapshot } from '../codex-analytics/types'
-import type { ClaudeSkill, ClaudeFileMatch, ClaudeNativeAgent, ClaudeAdapterEvent, ClaudeContextUsage, ClaudeModel, ClaudeRuntimeStatus, ClaudeSessionHistory, ClaudeSessionInput, ClaudeSessionRecord, ClaudeTransportEvent, ClaudeTurnStartInput } from '../claude/types'
+import type { ClaudePendingApproval, ClaudeSkill, ClaudeFileMatch, ClaudeNativeAgent, ClaudeAdapterEvent, ClaudeContextUsage, ClaudeModel, ClaudeRuntimeStatus, ClaudeSessionHistory, ClaudeSessionInput, ClaudeSessionRecord, ClaudeTransportEvent, ClaudeTurnStartInput } from '../claude/types'
 import type { ProjectDocSnapshot, ProjectDocWriteOutcome, ProjectMeta, ProjectVersion } from '../../features/project-doc/types'
 import type { ProjectDocProposal } from '../project-docs/types'
 import type { SectionKey } from '../../features/project-doc/document'
@@ -802,6 +803,9 @@ export const runtime = {
     return listen('questions:links-available', handler)
   },
   pendingUserInput(locator: QuestionLocator): Promise<ApprovalRequest | null> {
+    if (locator.thread.startsWith('claude:')) return this.claudeRequest<ClaudePendingApproval | null>('question/pending',
+      { sessionId: locator.thread, turnId: locator.turn, requestId: locator.request })
+      .then(pending => pending ? approvalRequestFromSnapshot(pending) : null)
     return invoke('pending_user_input', { threadId: locator.thread, turnId: locator.turn, requestId: locator.request })
   },
   sendQuestionNotification(baseUrl: string, account: string, targetId: string, input: QuestionNotification): Promise<void> {

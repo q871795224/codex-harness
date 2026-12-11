@@ -1,3 +1,4 @@
+import { claudeQuestions, CLAUDE_QUESTION_METHOD } from './questions'
 import type { ApprovalRequest, JsonObject } from '../domain/codex'
 import type { ClaudeAdapterEvent, ClaudePendingApproval } from './types'
 
@@ -88,11 +89,12 @@ function makeApprovalRequest(
   const command = toolName === 'Bash' && typeof input.command === 'string' ? input.command : undefined
   return {
     id: requestId,
-    method: 'claude/tool/requestApproval',
+    method: toolName === 'AskUserQuestion' ? CLAUDE_QUESTION_METHOD : 'claude/tool/requestApproval',
     threadId: sessionId,
     params: {
       toolName,
       input,
+      ...(toolName === 'AskUserQuestion' ? { questions: claudeQuestions(input) } : {}),
       ...(turnId ? { turnId } : {}),
       ...(command ? { command } : {}),
       ...(suggestions.length > 0 ? { suggestions } : {}),

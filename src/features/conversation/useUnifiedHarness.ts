@@ -1,3 +1,4 @@
+import type { QuestionEvent } from '../../core/questions/types'
 import { useClaudeRouting } from '../claude/useClaudeRouting'
 import { nextConversationProvider, type ConversationProvider } from '../../core/domain/conversationProvider'
 import { useSuperbotHarness } from '../superbot/useSuperbotHarness'
@@ -471,6 +472,12 @@ export function useUnifiedHarness() {
     await Promise.all([codex.refresh(), claude.refresh(codex.viewMode === 'archived'), superbot.refresh().catch(() => undefined)])
   }, [claude, codex, superbot.refresh])
 
+  const onUserInputRequested = useCallback((listener: (event: QuestionEvent) => void) => {
+    const stopCodex = codex.onUserInputRequested(listener)
+    const stopClaude = claude.onUserInputRequested(listener)
+    return () => { stopCodex(); stopClaude() }
+  }, [codex.onUserInputRequested, claude.onUserInputRequested])
+
   const resetThread = useCallback(async () => {
     if (selectedProvider === 'superbot') await createThread('superbot')
     else if (selectedProvider === 'claude') await createThread('claude')
@@ -489,6 +496,7 @@ export function useUnifiedHarness() {
 
   return {
     ...codex,
+    onUserInputRequested,
     superbot,
     threads,
     details,

@@ -1089,3 +1089,69 @@ export function query() { let reloaded=false; return {
 `)
   assert.deepEqual((await daemon.request('provider/skills', { cwd: daemon.home })).data, [])
 })
+
+const questionSdk = `
+export function query({prompt,options}) { let permissionAbort; return {
+ async interrupt() { permissionAbort?.abort() },
+ async *[Symbol.asyncIterator]() { for await(const message of prompt) {
+  permissionAbort=new AbortController()
+  let decision
+  try {
+   if(options.permissionMode==='bypassPermissions') {
+    const result=await options.canUseTool('Bash',{command:'fixture'},{signal:permissionAbort.signal})
+    if(result.behavior!=='allow') throw Error('Bypass must still allow ordinary tools')
+   }
+   decision=await options.canUseTool('AskUserQuestion',{questions:[
+    {question:'Choose fixture?',header:'Fixture',options:[{label:'A'},{label:'B'}],multiSelect:true}
+   ]},{signal:permissionAbort.signal})
+  } catch { decision={cancelled:true} }
+  yield {type:'result',subtype:'success',user_message_uuid:message.uuid,result:JSON.stringify(decision)}
+  yield {type:'system',subtype:'session_state_changed',state:'idle'}
+ } }
+} }
+`
+for (const mode of ['default', 'bypassPermissions']) test(`native questions wait for answers in ${mode} and preserve canonical input`, async t => {
+  const daemon = await fixture(t, questionSdk)
+  await daemon.request('turn/start', { sessionId: 'question-session', turnId: 'question-turn', cwd: daemon.home, permissionMode: mode, input: [{ type: 'text', text: 'fixture' }] })
+  const event = await waitFor(() => daemon.messages.find(message => message.method === 'approval/requested'))
+  assert.equal(event.params.toolName, 'AskUserQuestion')
+  assert.equal(daemon.messages.filter(message => message.method === 'turn/completed').length, 0)
+  const locator = { sessionId: 'question-session', turnId: 'question-turn', requestId: event.params.requestId }
+  assert.equal((await daemon.request('question/pending', locator)).toolName, 'AskUserQuestion')
+  assert.equal(await daemon.request('question/pending', { ...locator, turnId: 'wrong-turn' }), null)
+  assert.equal(await daemon.request('question/pending', { ...locator, sessionId: 'other-session' }), null)
+  assert.equal((await daemon.request('initialize')).pendingApprovals.length, 1)
+  await assert.rejects(daemon.request('approval/respond', { requestId: locator.requestId, allow: true, updatedInput: { answers: {} } }), /请回答所有/)
+  assert.notEqual(await daemon.request('question/pending', locator), null)
+  await daemon.request('approval/respond', { requestId: locator.requestId, allow: true, updatedInput: { questions: ['tampered'], answers: { 'Choose fixture?': 'A, B' } } })
+  const done = await waitFor(() => daemon.messages.find(message => message.method === 'turn/completed'))
+  const result = JSON.parse(done.params.result)
+  assert.equal(result.behavior, 'allow')
+  assert.equal(result.updatedInput.questions[0].question, 'Choose fixture?')
+  assert.deepEqual(result.updatedInput.answers, { 'Choose fixture?': 'A, B' })
+  assert.equal(await daemon.request('question/pending', locator), null)
+  await assert.rejects(daemon.request('approval/respond', { requestId: locator.requestId, allow: true }), /已不存在/)
+  assert.equal(daemon.messages.filter(message => message.method === 'approval/requested' && !message.replayed).length, 1)
+})
+
+test('skipping a question returns a denial allowing the model to continue', async t => {
+  const daemon = await fixture(t, questionSdk)
+  await daemon.request('turn/start', { sessionId: 'skip', turnId: 'skip', cwd: daemon.home, permissionMode: 'bypassPermissions', input: [{ type: 'text', text: 'fixture' }] })
+  const event = await waitFor(() => daemon.messages.find(message => message.method === 'approval/requested'))
+  await daemon.request('approval/respond', { requestId: event.params.requestId, allow: false })
+  const done = await waitFor(() => daemon.messages.find(message => message.method === 'turn/completed'))
+  const result = JSON.parse(done.params.result)
+  assert.equal(result.behavior, 'deny')
+  assert.match(result.message, /用户跳过/)
+  assert.equal(result.interrupt, undefined)
+})
+
+test('stopping a pending question expires the request and rejects a late answer', async t => {
+  const daemon = await fixture(t, questionSdk)
+  await daemon.request('turn/start', { sessionId: 'stop-question', turnId: 'stop-question', cwd: daemon.home, input: [{ type: 'text', text: 'fixture' }] })
+  const event = await waitFor(() => daemon.messages.find(message => message.method === 'approval/requested'))
+  await daemon.request('turn/interrupt', { sessionId: 'stop-question' })
+  await waitFor(() => daemon.messages.find(message => message.method === 'approval/expired'))
+  await assert.rejects(daemon.request('approval/respond', { requestId: event.params.requestId, allow: true }), /已不存在/)
+  assert.equal(await daemon.request('question/pending', { sessionId: 'stop-question', turnId: 'stop-question', requestId: event.params.requestId }), null)
+})

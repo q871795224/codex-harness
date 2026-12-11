@@ -740,9 +740,12 @@ async function startTurn(params, client) {
           mcpServers: { harness: harnessServer(runtime, settings.projectTools) },
           allowedTools: settings.projectTools.map(tool => `mcp__harness__${tool.name}`),
         } : {}),
-        ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true }
-          : { canUseTool: (toolName, input, context) => approvalRequest(sessionId,
-            activeTurns.get(sessionId)?.turnId ?? runtime.lastTurnId, toolName, input, context) }),
+        ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}),
+        // AskUserQuestion is an interaction callback even in bypass mode. Without
+        // canUseTool the CLI removes it from the model's available tools.
+        canUseTool: (toolName, input, context) => permissionMode === 'bypassPermissions' && toolName !== 'AskUserQuestion'
+          ? Promise.resolve({ behavior: 'allow', updatedInput: input })
+          : approvalRequest(sessionId, activeTurns.get(sessionId)?.turnId ?? runtime.lastTurnId, toolName, input, context),
         maxTurns: settings.maxTurns, includePartialMessages: true, forwardSubagentText: true, abortController,
         env: { ...env, CODEX_HARNESS_THREAD_ID: sessionId },
       } })
@@ -1271,14 +1274,32 @@ async function handle(client, request) {
     respond(client, id, {})
     return
   }
+  if (method === 'question/pending') {
+    const pending = pendingApprovals.get(params.requestId)
+    respond(client, id, pending && pending.toolName === 'AskUserQuestion'
+      && pending.sessionId === params.sessionId && pending.turnId === params.turnId
+      ? approvalEventParams(pending) : null)
+    return
+  }
   if (method === 'approval/respond') {
     const pending = pendingApprovals.get(params.requestId)
     if (!pending) throw new Error('Claude approval 已不存在')
+    let updatedInput = params.updatedInput ?? params.input ?? {}
+    if (pending.toolName === 'AskUserQuestion' && params.allow) {
+      const answers = updatedInput.answers
+      const questions = pending.input.questions
+      if (!Array.isArray(questions) || !questions.length || !answers || typeof answers !== 'object' || Array.isArray(answers)
+        || Object.keys(answers).length !== new Set(questions.map(question => question.question)).size
+        || questions.some(question => typeof answers[question.question] !== 'string' || !answers[question.question].trim())) {
+        throw new Error('请回答所有 Claude 问题')
+      }
+      updatedInput = { ...pending.input, answers }
+    }
     pendingApprovals.delete(params.requestId)
     const outcome = params.allow ? 'allowed' : 'denied'
     pending.resolve(params.allow
-      ? { behavior: 'allow', updatedInput: params.updatedInput ?? params.input ?? {} }
-      : { behavior: 'deny', message: params.message || 'User declined in Codex Harness' })
+      ? { behavior: 'allow', updatedInput }
+      : { behavior: 'deny', message: params.message || (pending.toolName === 'AskUserQuestion' ? '用户跳过了这些问题，请根据已有信息继续。' : 'User declined in Codex Harness') })
     const resolution = emit('approval/resolved', { ...approvalEventParams(pending), outcome })
     respond(client, id, { resolvedSeq: resolution.seq })
     return

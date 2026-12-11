@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | 产品能力、维护优先级与暂缓方向 | [../ROADMAP.md](../ROADMAP.md) | 讨论功能取舍、后续规划或更新产品文档时 |
 | 了解模块边界、IPC、App Server、插件和 daemon | [architecture.md](architecture.md) | 改动跨层流程、运行时或插件宿主前 |
+| Claude 结构化提问 | [../docs/claude-questions.md](../docs/claude-questions.md)；实现见 [architecture.md](architecture.md#claude-结构化提问) | 调整 AskUserQuestion、共享提问卡片或答案回传前 |
 | Claude 文件搜索与 Skill 选择 | [../docs/claude-p2.md](../docs/claude-p2.md)；实现见 [architecture.md](architecture.md#claude-p2-输入能力) | 调整 Claude Composer 建议、Skill 发现或显式调用前 |
 | Claude 异步任务、首次工作区选择与会话分支 | [../docs/claude-p1.md](../docs/claude-p1.md)；实现见 [architecture.md](architecture.md#claude-p1-会话能力) | 调整 Claude 续跑、Router 或 fork 前 |
 | Claude 原生执行计划、子 Agent 导航与单独停止 | [../docs/claude-native-progress.md](../docs/claude-native-progress.md)；实现见 [architecture.md](architecture.md#claude-原生进度与子-agent) | 调整 Claude 原生任务展示、历史读取或子 Agent 控制前 |

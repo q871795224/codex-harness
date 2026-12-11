@@ -2,13 +2,13 @@
 
 本地 macOS Agent 工作台，接入 Codex App Server、Claude Provider 和 Superbot 云端会话。Harness 负责会话组织、运行状态、项目上下文与任务协作，各 Provider 负责自己的执行和历史。
 
-能力与优先级见 [产品路线图](ROADMAP.md)。优先维护高频功能，后续按 P3 补齐 Claude 插件能力，并考虑完善项目文档；Superbot 路由子会话已支持；独立记忆系统、handover、助理和 WSL 的扩展暂缓。
+能力与优先级见 [产品路线图](ROADMAP.md)。优先维护高频功能，近期考虑完善项目文档；Claude P3 保留为有空再做的低优先级储备，Superbot 路由子会话已支持；独立记忆系统、handover、助理和 WSL 的扩展暂缓。
 
 ## 当前能力
 
 - Git 主工作区分组；linked worktree 不会成为可选工作区。
 - 新建、恢复、搜索、重命名、归档 / 恢复 Codex 和 Claude 会话；历史从对应 Provider 读取，不迁移正文。[Superbot](docs/superbot.md) 接入公司云端会话。
-- Codex 会话提供 `对话` 与 `轨迹` Tab，其他插件页签按 Provider 和作用域展示；Claude 的轨迹插件尚未开放。
+- Codex 会话提供 `对话` 与 `轨迹` Tab，其他插件页签按 Provider 和作用域展示；Claude 的轨迹插件尚未开放，列入低优先级 P3。
 - 支持 App Server 原生插话、服务器队列、停止与审批卡片。
 - 支持从指定 turn 分支为新会话；分支复制对话历史，但不会复制或回滚工作目录中的文件。
 - Codex 原生子 Agent 活动会按会话汇总状态、任务和待审批数，可跳转或停止仍在运行的子 Agent。
@@ -19,7 +19,7 @@
 - 输入框支持延迟发送、输入纠正和未发送草稿恢复；通知中心集中展示需要处理的事项。
 - 独立记忆支持按钮提炼保存与文件查看编辑，尚未接入自动召回；handover 支持交接文件与新会话草稿。
 - macOS [桌面宠物](docs/desktop-pet.md)，内置大肥鱼、可选原画动作和通知角标；单击角色打开独立助理窗口。
-- 输入框支持图片 / 文件、模型、推理强度、审批模式和上下文窗口；Codex / Claude 支持 `@` 文件搜索与 `$skill` 选择，Claude 说明见 [P2](docs/claude-p2.md)。模型、Skills 与 MCP 默认项按 Provider 能力管理。
+- 输入框支持图片 / 文件、模型、推理强度、审批模式和上下文窗口；Codex / Claude 支持 `@` 文件搜索与 `$skill` 选择，Claude 说明见 [P2](docs/claude-p2.md)。Claude [结构化提问](docs/claude-questions.md) 复用现有提问卡片，支持单选、多选和手填答案。模型、Skills 与 MCP 默认项按 Provider 能力管理。
 - 点击本地文件链接或文件修改列表中的文件时，常见视频、音频、图片、PDF 和办公文档由系统默认应用打开，代码文件在 GoLand 中打开并支持跳转到指定行。
 - 会话标题栏可打开 GoLand、复制当前分支，并从 `origin` 跳转到 GitHub PR 或 GitLab MR 创建页。
 - 本地 UI 状态只保存到 `~/.codex-harness/state.sqlite`，不复制会话正文或凭据。

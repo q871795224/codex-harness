@@ -8,7 +8,7 @@ import type { HarnessPlugin, PluginInstanceRecord, PluginSettingsProps } from '.
 export const questionNotificationsPlugin: HarnessPlugin = {
   manifest: {
     schemaVersion: 1, id: 'builtin.question-notifications', name: 'SeaTalk 提问通知',
-    description: 'Codex 中间提问时逐题通知；点击只打开问题和预填答案，仍需在 Harness 内提交。',
+    description: 'Codex / Claude 中间提问时逐题通知；点击只打开问题和预填答案，仍需在 Harness 内提交。',
     version: '1.0.0', engine: { codexHarness: '^0.10.0' }, supportedScopes: ['global'],
     permissions: ['localhost:bridge-agent'],
   },

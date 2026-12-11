@@ -66,3 +66,17 @@ describe('unsent question answers', () => {
     expect(saved).not.toContain('token')
   })
 })
+
+it('restores multi-choice drafts and adds linked options without losing existing selections or custom text', async () => {
+  const saved = new Map<string, string>()
+  const storage = { load: async (key: string) => saved.get(key) ?? null, save: async (key: string, value: string) => { saved.set(key, value) } }
+  const first = createQuestionDrafts(storage)
+  await first.load('multi', new Set())
+  first.update('multi', 'q', { value: '说明', other: true, selected: ['A'] }, new Set())
+  await first.append('multi', 'q', 'B', new Set(), true)
+  const restored = createQuestionDrafts(storage)
+  await restored.load('multi', new Set())
+  expect(restored.snapshot('multi')).toEqual({ q: { value: '说明', other: true, selected: ['A', 'B'] } })
+  const notifications = await questionNotifications({ request: { ...request, threadId: 'claude:1', method: 'claude/tool/requestUserInput' }, title: 'Claude' })
+  expect(notifications[0].locator).toMatchObject({ thread: 'claude:1', request: '7', kind: 'tool' })
+})
