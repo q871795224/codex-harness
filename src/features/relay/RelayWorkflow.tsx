@@ -1,12 +1,12 @@
 import { useEffect, useId, useState } from 'react'
-import { ArrowRight } from 'lucide-react'
+import { ArrowDown } from 'lucide-react'
 import { runtime, type RelayDispatchPrompt, type RelayDispatchPromptSettings, type RelayParentPromptSettings } from '../../core/runtime/bridge'
 import { RelayDispatchInspector, relayPromptWithPreferences, type DispatchEdge, type DispatchMode } from './RelayDispatchInspector'
 import './RelayWorkflow.css'
 
 const dispatchEdges = [
-  { id: 'superbot', name: 'SuperBot', source: '父会话', label: '派发 / 续派' },
-  { id: 'codexChild', name: '本机 Codex', source: 'SuperBot 受阻', label: '用户选择接手' },
+  { id: 'superbot', name: 'SuperBot', label: '派发 / 续派' },
+  { id: 'codexChild', name: '本机 Codex', label: '受阻后，用户选择接手' },
 ] as const
 
 const providerIds = ['codex', 'claude'] as const
@@ -93,44 +93,37 @@ export function RelayWorkflow() {
   }
 
   return <div className="relay-workflow">
-    <div className="relay-workflow-map">
-      <section className="relay-prompt-flow" aria-labelledby={id + '-flow'}>
-        <h2 id={id + '-flow'}>首轮请求流程</h2>
-        <div className="relay-flow-diagram">
-          <span className="relay-flow-node relay-flow-source">用户输入</span>
-          <div className="relay-flow-branches">
-            {providerIds.map(key => <div key={key} className="relay-flow-lane">
-              <button type="button" className="relay-flow-edge"
-                aria-label={'发往 ' + providers[key].name + ' 父会话的首轮请求'}
-                aria-pressed={edge === key} aria-controls={id + '-request'}
-                onClick={() => setEdge(key)}>
-                <span>首轮请求</span><ArrowRight aria-hidden="true" size={20} />
-              </button>
-              <span className="relay-flow-node"><strong>{providers[key].name}</strong><span>父会话</span></span>
-            </div>)}
-          </div>
-        </div>
-      </section>
-
-      <section className="relay-prompt-flow" aria-labelledby={id + '-dispatch-flow'}>
-        <h2 id={id + '-dispatch-flow'}>子会话请求</h2>
-        <div className="relay-dispatch-diagram">
-          {dispatchEdges.map(item => <div key={item.id} className="relay-flow-lane">
-            <span className="relay-flow-node">{item.source}</span>
+    <section className="relay-prompt-flow" aria-labelledby={id + '-flow'}>
+      <h2 id={id + '-flow'}>路由流程</h2>
+      <div className="relay-flow-diagram">
+        <span className="relay-flow-node relay-flow-source">用户输入</span>
+        <span className="relay-flow-stem" aria-hidden="true" />
+        <div className="relay-flow-branches">
+          {providerIds.map(key => <div key={key} className="relay-flow-lane">
             <button type="button" className="relay-flow-edge"
-              aria-label={'查看 ' + item.name + ' 子会话请求'}
-              aria-pressed={edge === item.id} aria-controls={id + '-request'}
-              onClick={() => {
-                if (edge !== item.id) setMode('first')
-                setEdge(item.id)
-              }}>
-              <span>{item.label}</span><ArrowRight aria-hidden="true" size={20} />
+              aria-label={'发往 ' + providers[key].name + ' 父会话的首轮请求'}
+              aria-pressed={edge === key} aria-controls={id + '-request'}
+              onClick={() => setEdge(key)}>
+              <span>首轮请求</span><ArrowDown aria-hidden="true" size={16} />
             </button>
-            <span className="relay-flow-node"><strong>{item.name}</strong><span>子会话</span></span>
+            <span className="relay-flow-node"><strong>{providers[key].name}</strong><span>父会话</span></span>
+            <span className="relay-flow-stem" aria-hidden="true" />
           </div>)}
         </div>
-      </section>
-    </div>
+        {dispatchEdges.map(item => <div key={item.id} className="relay-flow-lane">
+          <button type="button" className="relay-flow-edge"
+            aria-label={'查看 ' + item.name + ' 子会话请求'}
+            aria-pressed={edge === item.id} aria-controls={id + '-request'}
+            onClick={() => {
+              if (edge !== item.id) setMode('first')
+              setEdge(item.id)
+            }}>
+            <span>{item.label}</span><ArrowDown aria-hidden="true" size={16} />
+          </button>
+          <span className="relay-flow-node"><strong>{item.name}</strong><span>子会话</span></span>
+        </div>)}
+      </div>
+    </section>
 
     <section id={id + '-request'} className="relay-prompt-inspector" aria-labelledby={id + '-heading'}>
       <header><h2 id={id + '-heading'}>{detail ? '发往 ' + detail.name + ' 父会话' : dispatchInfo?.name + ' 子会话'}</h2></header>

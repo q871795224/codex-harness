@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { invoke } from '@tauri-apps/api/core'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { RelayWorkflow } from './RelayWorkflow'
@@ -39,7 +39,12 @@ it('shows the first-turn fields and host tools for the selected provider', async
   expect(screen.getByText('dynamicTools')).toBeTruthy()
   expect(screen.queryByText(/会话历史/)).toBeNull()
   expect(screen.queryByRole('button', { name: 'Claude 父会话' })).toBeNull()
-  const codexEdge = screen.getByRole('button', { name: '发往 Codex 父会话的首轮请求' })
+  const graph = within(screen.getByRole('region', { name: '路由流程' }))
+  expect(graph.getByText('用户输入')).toBeTruthy()
+  expect(graph.getAllByRole('button')).toHaveLength(4)
+  expect(graph.getByRole('button', { name: '查看 SuperBot 子会话请求' })).toBeTruthy()
+  expect(graph.getByRole('button', { name: '查看 本机 Codex 子会话请求' })).toBeTruthy()
+  const codexEdge = graph.getByRole('button', { name: '发往 Codex 父会话的首轮请求' })
   expect(codexEdge.getAttribute('aria-pressed')).toBe('true')
 
   fireEvent.click(screen.getByRole('button', { name: '发往 Claude 父会话的首轮请求' }))
