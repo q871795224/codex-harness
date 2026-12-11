@@ -180,7 +180,7 @@
 路由会话是用户主动新建的一类 Codex 或 Claude 会话：用户只跟它说话，它把事情拆给若干子会话去做，并整理子会话结果。参考 DeepSeek Super-agent 的 Router / Worker 分层，Router 只路由、不干活、不轮询。
 
 - 入口：侧栏中间的路由会话按钮跟随右侧所选 Provider。选中 Superbot 时提示暂不支持。`harnessctl sessions create --relay` 创建 Codex 路由会话。会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
-- 会话主区的「路由会话」页签用同一张图连接用户输入、父会话和子会话，点击连线查看对应请求。Codex 与 Claude 共用可编辑的父会话指令，恢复默认后使用当前版本内置指令。Claude 在下一轮创建查询时加载，Codex 在新建或由 App Server 重新加载会话时读取。已经加载的 Codex 会话沿用当前指令，单纯切换界面或恢复连接不强制重载。
+- 会话主区的「路由会话」页签用同一张图连接用户输入、父会话和子会话，点击连线查看首轮请求、首次派发、续派或接手。父会话节点旁的按钮切换 Codex 与 Claude 的请求预览。两者共用可编辑的父会话指令，恢复默认后使用当前版本内置指令。Claude 在下一轮创建查询时加载，Codex 在新建或由 App Server 重新加载会话时读取。已经加载的 Codex 会话沿用当前指令，单纯切换界面或恢复连接不强制重载。
 - 「子会话请求」连线展示 SuperBot 首派、本机 Codex 接手和对应续派。设置中的同一份派发偏好在父会话指令末尾、SuperBot 首派前缀和新建 Codex 子会话的固定指令中使用，任务明确要求与授权优先。SuperBot 和本机 Codex 的固定指令分别可编辑。续派只传本轮消息，已创建的子会话沿用首轮上下文。云端历史解析只用前缀字节长度与摘要剥离首条消息的前缀，不额外保存云端正文。
 - 路由父会话共用 `harness_session_spawn / send / read / list / read_reference`。Codex 在 `thread/start` 注册 dynamicTools 并传入 `developerInstructions`，恢复时补传指令。现有 Codex 会话沿用创建时的工具。Claude 在 SDK 会话内 MCP 注册同一组工具并传入 `systemPrompt`。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话没有这组工具。
 - `harness_session_read_reference` 通过应用的只读管理服务精确定位用户贴出的 Codex 或 Claude 引用，并可按页查该会话的用户和助理正文。用法由共享工具描述和参数提供，支持跨工作区和已归档会话。

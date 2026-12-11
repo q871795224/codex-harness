@@ -8,10 +8,9 @@ export function relayPromptWithPreferences(base: string, preferences: string, he
   return preferences.trim() ? `${base}\n\n${heading}\n${preferences.trim()}` : base
 }
 
-export function RelayDispatchInspector({ edge, mode, onMode, settings, draft, onEdit, onSave, saving }: {
+export function RelayDispatchInspector({ edge, mode, settings, draft, onEdit, onSave, saving }: {
   edge: DispatchEdge
   mode: DispatchMode
-  onMode: (mode: DispatchMode) => void
   settings: RelayDispatchPromptSettings | null
   draft: RelayDispatchPrompt | null
   onEdit: (draft: RelayDispatchPrompt) => void
@@ -32,11 +31,6 @@ export function RelayDispatchInspector({ edge, mode, onMode, settings, draft, on
     : ''
 
   return <>
-    <div className="relay-dispatch-mode" role="group" aria-label="派发类型">
-      <button type="button" aria-pressed={mode === 'first'} onClick={() => onMode('first')}>{superbot ? '首次派发' : '接手首轮'}</button>
-      <button type="button" aria-pressed={mode === 'followUp'} onClick={() => onMode('followUp')}>续派</button>
-    </div>
-
     {mode === 'followUp' ? <>
       <p>父会话通过 send 把本轮补充发给原子会话。</p>
       <ol className="relay-prompt-parts" aria-label="续派请求">

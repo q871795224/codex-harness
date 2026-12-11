@@ -1,15 +1,31 @@
 import { useEffect, useId, useState } from 'react'
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, ArrowLeft, Repeat2 } from 'lucide-react'
 import { runtime, type RelayDispatchPrompt, type RelayDispatchPromptSettings, type RelayParentPromptSettings } from '../../core/runtime/bridge'
 import { RelayDispatchInspector, relayPromptWithPreferences, type DispatchEdge, type DispatchMode } from './RelayDispatchInspector'
 import './RelayWorkflow.css'
 
-const dispatchEdges = [
-  { id: 'superbot', name: 'SuperBot', label: '派发 / 续派' },
-  { id: 'codexChild', name: '本机 Codex', label: '受阻后，用户选择接手' },
-] as const
+const dispatchRequests = {
+  superbotFirst: { edge: 'superbot', mode: 'first', title: 'SuperBot 首次派发' },
+  superbotFollowUp: { edge: 'superbot', mode: 'followUp', title: 'SuperBot 续派' },
+  codexTakeover: { edge: 'codexChild', mode: 'first', title: '本机 Codex 接手' },
+  codexFollowUp: { edge: 'codexChild', mode: 'followUp', title: '本机 Codex 续派' },
+} as const satisfies Record<string, { edge: DispatchEdge; mode: DispatchMode; title: string }>
 
-const providerIds = ['codex', 'claude'] as const
+type WorkflowEdge = 'parent' | keyof typeof dispatchRequests
+
+function FlowArrow({ label, name, selected, controls, onClick }: {
+  label: string
+  name: string
+  selected: boolean
+  controls: string
+  onClick: () => void
+}) {
+  return <button type="button" className="relay-flow-edge"
+    aria-label={name} aria-pressed={selected} aria-controls={controls} onClick={onClick}>
+    <span>{label}</span><ArrowDown aria-hidden="true" size={16} />
+  </button>
+}
+
 const providers = {
   codex: { name: 'Codex', instructions: 'developerInstructions', input: 'turn/start.input', tools: 'dynamicTools' },
   claude: { name: 'Claude', instructions: 'systemPrompt', input: 'role: user', tools: 'SDK MCP' },
@@ -17,8 +33,8 @@ const providers = {
 
 export function RelayWorkflow() {
   const id = useId()
-  const [edge, setEdge] = useState<keyof typeof providers | DispatchEdge>('codex')
-  const [mode, setMode] = useState<DispatchMode>('first')
+  const [edge, setEdge] = useState<WorkflowEdge>('parent')
+  const [provider, setProvider] = useState<keyof typeof providers>('codex')
   const [dispatch, setDispatch] = useState<RelayDispatchPromptSettings | null>(null)
   const [dispatchDraft, setDispatchDraft] = useState<RelayDispatchPrompt | null>(null)
   const [dispatchLoadError, setDispatchLoadError] = useState<string | null>(null)
@@ -27,10 +43,10 @@ export function RelayWorkflow() {
   const [saving, setSaving] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const provider = edge === 'codex' || edge === 'claude' ? edge : null
-  const detail = provider ? providers[provider] : null
-  const dispatchEdge = edge === 'superbot' || edge === 'codexChild' ? edge : null
-  const dispatchInfo = dispatchEdges.find(item => item.id === dispatchEdge)
+  const detail = edge === 'parent' ? providers[provider] : null
+  const dispatchRequest = edge === 'parent' ? null : dispatchRequests[edge]
+  const alternate = provider === 'codex' ? 'claude' : 'codex'
+  const inspectorId = id + '-request'
   const savedPreferences = dispatch?.prompt.preferences ?? ''
   let parentPreview = relayPromptWithPreferences(draft, savedPreferences, dispatch?.preferencesHeading ?? '')
   if (provider === 'claude') {
@@ -97,36 +113,44 @@ export function RelayWorkflow() {
       <h2 id={id + '-flow'}>路由流程</h2>
       <div className="relay-flow-diagram">
         <span className="relay-flow-node relay-flow-source">用户输入</span>
-        <span className="relay-flow-stem" aria-hidden="true" />
-        <div className="relay-flow-branches">
-          {providerIds.map(key => <div key={key} className="relay-flow-lane">
-            <button type="button" className="relay-flow-edge"
-              aria-label={'发往 ' + providers[key].name + ' 父会话的首轮请求'}
-              aria-pressed={edge === key} aria-controls={id + '-request'}
-              onClick={() => setEdge(key)}>
-              <span>首轮请求</span><ArrowDown aria-hidden="true" size={16} />
-            </button>
-            <span className="relay-flow-node"><strong>{providers[key].name}</strong><span>父会话</span></span>
-            <span className="relay-flow-stem" aria-hidden="true" />
-          </div>)}
+        <FlowArrow label="首轮请求" name="查看父会话首轮请求"
+          controls={inspectorId} selected={edge === 'parent'} onClick={() => setEdge('parent')} />
+        <div className="relay-flow-parent">
+          <span className="relay-flow-node"><strong>父会话</strong><span>{providers[provider].name}</span></span>
+          <button type="button" className="relay-flow-provider"
+            aria-label={'切换父会话预览到 ' + providers[alternate].name} aria-controls={inspectorId}
+            title={'切换预览到 ' + providers[alternate].name} onClick={() => {
+              setProvider(alternate)
+              setEdge('parent')
+            }}><Repeat2 aria-hidden="true" size={16} /></button>
         </div>
-        {dispatchEdges.map(item => <div key={item.id} className="relay-flow-lane">
-          <button type="button" className="relay-flow-edge"
-            aria-label={'查看 ' + item.name + ' 子会话请求'}
-            aria-pressed={edge === item.id} aria-controls={id + '-request'}
-            onClick={() => {
-              if (edge !== item.id) setMode('first')
-              setEdge(item.id)
-            }}>
-            <span>{item.label}</span><ArrowDown aria-hidden="true" size={16} />
-          </button>
-          <span className="relay-flow-node"><strong>{item.name}</strong><span>子会话</span></span>
-        </div>)}
+
+        <div className="relay-flow-workers">
+          <span className="relay-flow-stem" aria-hidden="true" />
+          <div className="relay-flow-branches">
+            <FlowArrow label="首次派发" name="查看 SuperBot 首次派发"
+              controls={inspectorId} selected={edge === 'superbotFirst'} onClick={() => setEdge('superbotFirst')} />
+            <FlowArrow label="续派" name="查看 SuperBot 续派"
+              controls={inspectorId} selected={edge === 'superbotFollowUp'} onClick={() => setEdge('superbotFollowUp')} />
+          </div>
+          <span className="relay-flow-stem" aria-hidden="true" />
+          <span className="relay-flow-node"><strong>SuperBot</strong><span>子会话</span></span>
+          <FlowArrow label="受阻后，用户选择接手" name="查看本机 Codex 接手"
+            controls={inspectorId} selected={edge === 'codexTakeover'} onClick={() => setEdge('codexTakeover')} />
+          <span className="relay-flow-node relay-flow-codex-child"><strong>本机 Codex</strong><span>子会话</span></span>
+
+          <div className={`relay-flow-direct${edge === 'codexFollowUp' ? ' selected' : ''}`}>
+            <span className="relay-flow-direct-wire" aria-hidden="true"><ArrowLeft size={16} /></span>
+            <button type="button" className="relay-flow-direct-edge" aria-label="查看本机 Codex 续派"
+              aria-pressed={edge === 'codexFollowUp'} aria-controls={inspectorId}
+              onClick={() => setEdge('codexFollowUp')}><span>续派</span></button>
+          </div>
+        </div>
       </div>
     </section>
 
-    <section id={id + '-request'} className="relay-prompt-inspector" aria-labelledby={id + '-heading'}>
-      <header><h2 id={id + '-heading'}>{detail ? '发往 ' + detail.name + ' 父会话' : dispatchInfo?.name + ' 子会话'}</h2></header>
+    <section id={inspectorId} className="relay-prompt-inspector" aria-labelledby={id + '-heading'}>
+      <header><h2 id={id + '-heading'}>{detail ? '发往 ' + detail.name + ' 父会话' : dispatchRequest?.title}</h2></header>
       {detail && <>
         <ol className="relay-prompt-parts" aria-label="消息与指令">
           {provider === 'codex' && <li className="relay-prompt-placeholder"><code>{'{{Codex 原生基础指令}}'}</code></li>}
@@ -170,8 +194,8 @@ export function RelayWorkflow() {
         </div>
         {!settings && !error && <p role="status">正在读取父会话指令…</p>}
       </>}
-      {dispatchEdge && <>
-        <RelayDispatchInspector edge={dispatchEdge} mode={mode} onMode={setMode} settings={dispatch}
+      {dispatchRequest && <>
+        <RelayDispatchInspector edge={dispatchRequest.edge} mode={dispatchRequest.mode} settings={dispatch}
           draft={dispatchDraft} onEdit={value => { setDispatchDraft(value); setStatus(''); setError(null) }}
           onSave={() => void saveDispatch()} saving={saving} />
         {!dispatch && !dispatchLoadError && <p role="status">正在读取派发设置…</p>}
