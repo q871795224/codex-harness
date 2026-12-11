@@ -1,5 +1,5 @@
 import { useEffect, useId, useState } from 'react'
-import { ArrowDown, ArrowLeft, Repeat2 } from 'lucide-react'
+import { ArrowDown, ArrowRight, Repeat2 } from 'lucide-react'
 import { runtime, type RelayDispatchPrompt, type RelayDispatchPromptSettings, type RelayParentPromptSettings } from '../../core/runtime/bridge'
 import { RelayDispatchInspector, relayPromptWithPreferences, type DispatchEdge, type DispatchMode } from './RelayDispatchInspector'
 import './RelayWorkflow.css'
@@ -13,16 +13,18 @@ const dispatchRequests = {
 
 type WorkflowEdge = 'parent' | keyof typeof dispatchRequests
 
-function FlowArrow({ label, name, selected, controls, onClick }: {
+function FlowArrow({ label, name, selected, controls, onClick, horizontal = false }: {
   label: string
   name: string
   selected: boolean
   controls: string
   onClick: () => void
+  horizontal?: boolean
 }) {
-  return <button type="button" className="relay-flow-edge"
+  const Icon = horizontal ? ArrowRight : ArrowDown
+  return <button type="button" className={horizontal ? 'relay-flow-edge relay-flow-takeover' : 'relay-flow-edge'}
     aria-label={name} aria-pressed={selected} aria-controls={controls} onClick={onClick}>
-    <span>{label}</span><ArrowDown aria-hidden="true" size={16} />
+    <span>{label}</span><Icon aria-hidden="true" size={16} />
   </button>
 }
 
@@ -125,25 +127,23 @@ export function RelayWorkflow() {
             }}><Repeat2 aria-hidden="true" size={16} /></button>
         </div>
 
+        <span className="relay-flow-stem" aria-hidden="true" />
         <div className="relay-flow-workers">
-          <span className="relay-flow-stem" aria-hidden="true" />
           <div className="relay-flow-branches">
             <FlowArrow label="首次派发" name="查看 SuperBot 首次派发"
               controls={inspectorId} selected={edge === 'superbotFirst'} onClick={() => setEdge('superbotFirst')} />
             <FlowArrow label="续派" name="查看 SuperBot 续派"
               controls={inspectorId} selected={edge === 'superbotFollowUp'} onClick={() => setEdge('superbotFollowUp')} />
           </div>
-          <span className="relay-flow-stem" aria-hidden="true" />
-          <span className="relay-flow-node"><strong>SuperBot</strong><span>子会话</span></span>
-          <FlowArrow label="受阻后，用户选择接手" name="查看本机 Codex 接手"
-            controls={inspectorId} selected={edge === 'codexTakeover'} onClick={() => setEdge('codexTakeover')} />
-          <span className="relay-flow-node relay-flow-codex-child"><strong>本机 Codex</strong><span>子会话</span></span>
-
-          <div className={`relay-flow-direct${edge === 'codexFollowUp' ? ' selected' : ''}`}>
-            <span className="relay-flow-direct-wire" aria-hidden="true"><ArrowLeft size={16} /></span>
-            <button type="button" className="relay-flow-direct-edge" aria-label="查看本机 Codex 续派"
-              aria-pressed={edge === 'codexFollowUp'} aria-controls={inspectorId}
-              onClick={() => setEdge('codexFollowUp')}><span>续派</span></button>
+          <div className="relay-flow-codex-incoming">
+            <FlowArrow label="续派" name="查看本机 Codex 续派"
+              controls={inspectorId} selected={edge === 'codexFollowUp'} onClick={() => setEdge('codexFollowUp')} />
+          </div>
+          <div className="relay-flow-children">
+            <span className="relay-flow-node"><strong>SuperBot</strong><span>子会话</span></span>
+            <span className="relay-flow-node"><strong>本机 Codex</strong><span>子会话</span></span>
+            <FlowArrow horizontal label="受阻后接手" name="查看本机 Codex 接手"
+              controls={inspectorId} selected={edge === 'codexTakeover'} onClick={() => setEdge('codexTakeover')} />
           </div>
         </div>
       </div>
