@@ -2083,3 +2083,38 @@ textarea.user-input-other-field { min-height: 19px; }
   .composer-left-actions { flex-basis: 100%; }
   .composer-actions { margin-left: auto; max-width: 100%; }
 }
+
+/* Claude native tasks reuse the process surfaces and the conversation-side navigation. */
+.native-plan { margin-bottom: 10px; }
+.native-plan-steps { list-style: none; margin: 0; padding: 0 12px 11px; color: #535b67; font-size: 11px; }
+.native-plan-steps li { display: flex; align-items: center; gap: 8px; padding: 5px 0; }
+.native-plan-steps li > svg { flex: 0 0 auto; color: #9399a2; }
+.native-plan-steps li > span { min-width: 0; overflow-wrap: anywhere; }
+.native-plan-steps li[data-status='completed'] { color: #9399a2; }
+.native-plan-steps li[data-status='completed'] > svg,
+.native-plan-steps li[data-status='inProgress'] > svg,
+.native-plan-steps li small { color: #38825a; }
+.native-plan-steps li small { margin-left: auto; white-space: nowrap; }
+.native-agent-entry { font-size: 11px; display: flex; align-items: center; gap: 8px; padding: 10px; color: #535b67; }
+.native-agent-entry > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.native-agent-entry small { font-size: 10px; display: block; margin-top: 4px; color: #9399a2; }
+.native-agent-view { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.native-agent-feedback { padding: 12px 24px; color: inherit; }
+.native-agent-controls { margin-top: auto; padding-bottom: 18px; }
+.native-agent-footer, .native-agent-confirm { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 12px; color: #6d7480; }
+.native-agent-footer > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.native-agent-confirm > span { flex: 1; }
+.relay-dock-entry[aria-current='page'] { background: rgba(82, 104, 196, .1); }
+.app-shell[data-theme='dark'] .native-plan-steps,
+.app-shell[data-theme='dark'] .native-agent-entry { color: #c0c5cd; }
+.app-shell[data-theme='dark'] .native-plan-steps li[data-status='completed'],
+.app-shell[data-theme='dark'] .native-plan-steps li > svg,
+.app-shell[data-theme='dark'] .native-agent-entry small { color: #858d98; }
+.app-shell[data-theme='dark'] .native-plan-steps li[data-status='completed'] > svg,
+.app-shell[data-theme='dark'] .native-plan-steps li[data-status='inProgress'] > svg,
+.app-shell[data-theme='dark'] .native-plan-steps li small { color: #80c59c; }
+.app-shell[data-theme='dark'] .native-agent-footer,
+.app-shell[data-theme='dark'] .native-agent-confirm { color: #aeb5bf; }
+
+.header-action.native-agent-action { opacity: 1; pointer-events: auto; }
+.header-action.native-agent-action:disabled { opacity: .45; cursor: default; }

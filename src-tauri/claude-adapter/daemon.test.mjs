@@ -814,3 +814,86 @@ export function query({prompt}) {
     assert.equal(done.params.relayDispatchOnly === true, turnId === 'pure')
   }
 })
+
+const nativeAgentSdkFixture = `
+export async function getSessionMessages() { return [] }
+export async function listSubagents() { return ['agent-one', 'agent-two'] }
+export async function getSubagentMessages(sessionId, id) { return [{ type: 'user', uuid: id + '-user', parent_tool_use_id: id + '-tool', message: { content: 'child instructions' } }] }
+export function query({prompt, options}) {
+  let stopped = false
+  const output = []
+  let wake
+  const push = message => { output.push(message); wake?.(); wake = undefined }
+  options.abortController.signal.addEventListener('abort', () => { stopped = true; wake?.() })
+  return {
+    async initializationResult() { return {} },
+    async *[Symbol.asyncIterator]() {
+      for await (const user of prompt) {
+        push({ type:'system', subtype:'session_state_changed', state:'running', session_id:'provider-session' })
+        for (const id of ['agent-one','agent-two']) push({type:'system',subtype:'task_started',task_id:id,tool_use_id:id+'-tool',task_type:'local_agent',description:id,is_backgrounded:true})
+        push({type:'system',subtype:'task_started',task_id:'bash',task_type:'local_bash',description:'shell'})
+        push({type:'system',subtype:'task_started',task_id:'ambient',task_type:'local_agent',ambient:true})
+        push({type:'assistant',uuid:'child-answer',session_id:'child-session',parent_tool_use_id:'agent-one-tool',message:{content:[{type:'text',text:'child text'},{type:'tool_use',id:'child-bash',name:'Bash',input:{command:'fixture'}}]}})
+        push({type:'assistant',uuid:'parent-answer',message:{content:[{type:'text',text:'parent text'}]}})
+        while (!stopped) {
+          if (output.length) yield output.shift()
+          else await new Promise(resolve => { wake=resolve })
+        }
+      }
+    },
+    async stopTask(id) { push({type:'system',subtype:'task_notification',task_id:id,status:'stopped',summary:'stopped one'}) },
+    async interrupt() { throw new Error('parent must not be interrupted') },
+    close() { stopped=true; wake?.() },
+  }
+}
+`
+
+test('native agents isolate transcripts and stop exactly one child without interrupting its parent', async t => {
+  const daemon = await fixture(t, nativeAgentSdkFixture)
+  await startLiveTurn(daemon, 'native-turn')
+  await waitFor(() => daemon.messages.find(event => event.method === 'message/completed' && event.params.text === 'parent text'))
+  const params = { sessionId: 'session', cwd: daemon.home, providerSessionId: 'provider-session' }
+  const snapshot = await daemon.request('session/agents', params)
+  assert.equal(snapshot.agents.length, 2)
+  assert.ok(snapshot.agents.every(agent => agent.status === 'running'))
+  assert.equal(daemon.messages.some(event => event.method === 'message/completed' && event.params.text === 'child text'), false)
+  assert.equal((await daemon.request('session/status', params)).providerSessionId, 'provider-session')
+  const child = await daemon.request('session/agentHistory', { ...params, agentId: 'agent-one' })
+  assert.ok(child.messages.some(message => message.message.content[0]?.text === 'child text'))
+  assert.ok(child.messages.every(message => message.parentToolUseId === null))
+  await assert.rejects(daemon.request('session/stopAgent', { ...params, agentId: 'agent-other' }), /已结束|不可用/)
+  await daemon.request('session/stopAgent', { ...params, agentId: 'agent-one' })
+  await waitFor(() => daemon.messages.find(event => event.method === 'agent/updated' && event.params.agent.id === 'agent-one' && event.params.agent.status === 'stopped'))
+  const after = await daemon.request('session/agents', params)
+  assert.equal(after.agents.find(agent => agent.id === 'agent-two').status, 'running')
+  assert.equal((await daemon.request('session/status', params)).active, true)
+  assert.equal(daemon.messages.some(event => event.method === 'turn/interrupted'), false)
+  await assert.rejects(daemon.request('session/agentHistory', { ...params, agentId: '../escape' }), /不属于/)
+})
+
+test('native history recovers attachment-linked messages and structured results without loading a query', async t => {
+  const source = nativeAgentSdkFixture.replace('export function query({prompt, options}) {', "export function query({prompt, options}) { throw new Error('must not start model');")
+  const daemon = await fixture(t, source)
+  const directory = join(daemon.home, '.claude', 'projects', 'fixture', 'provider-session', 'subagents')
+  await mkdir(directory, { recursive: true })
+  const file = join(directory, 'agent-agent-one.jsonl')
+  await writeFile(file, [
+    {type:'user',uuid:'u',message:{content:'task'},parentUuid:null},
+    {type:'attachment',uuid:'gap',parentUuid:'u'},
+    {type:'assistant',uuid:'a',parentUuid:'gap',message:{content:[{type:'tool_use',id:'tool',name:'TaskCreate',input:{subject:'build'}}]}},
+    {type:'user',uuid:'result',parentUuid:'a',message:{content:[{type:'tool_result',tool_use_id:'tool'}]},toolUseResult:{task:{id:'42',subject:'build'}}},
+  ].map(value => JSON.stringify(value)).join('\n')+'\n{"partial":')
+  const params = {sessionId:'archived',providerSessionId:'provider-session',cwd:daemon.home}
+  const agents = await daemon.request('session/agents', params)
+  assert.equal(agents.agents[0].status, 'unknown')
+  assert.equal(agents.agents[0].toolUseId, 'agent-one-tool')
+  const history = await daemon.request('session/agentHistory', {...params,agentId:'agent-one'})
+  assert.equal(history.messages.length, 3)
+  assert.deepEqual(history.messages[2].toolUseResult, {task:{id:'42',subject:'build'}})
+  await assert.rejects(daemon.request('session/stopAgent',{...params,agentId:'agent-one'}), /已结束|不可用/)
+  await rm(file)
+  const outside = join(daemon.home,'outside.jsonl')
+  await writeFile(outside,'{"private":true}')
+  await symlink(outside,file)
+  await assert.rejects(daemon.request('session/agentHistory',{...params,agentId:'agent-one'}), /超出项目目录/)
+})

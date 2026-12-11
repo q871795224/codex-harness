@@ -1,8 +1,9 @@
 import net from 'node:net'
+import { constants as fsConstants } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
-import { chmod, mkdir, open, readFile, rm } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, readdir, realpath, rm } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { dirname, join } from 'node:path'
 import process from 'node:process'
@@ -90,7 +91,7 @@ try {
 } catch {
   sdk = await import('./sdk.mjs')
 }
-const { getSessionMessages, query, createSdkMcpServer } = sdk
+const { getSessionMessages, getSubagentMessages, listSubagents, query, createSdkMcpServer } = sdk
 
 const PROTOCOL_VERSION = 5
 const MAX_REPLAY_EVENTS = 5_000
@@ -204,6 +205,8 @@ function sessionState(sessionId, cwd = null) {
       totalUsage: emptyUsage(),
       lastUsage: null,
       modelContextWindow: null,
+      agents: new Map(),
+      agentMessages: new Map(),
     }
     sessionStates.set(sessionId, state)
   }
@@ -354,6 +357,7 @@ function approvalRequest(sessionId, turnId, toolName, input, context) {
 }
 
 function assistantBlocks(message, sessionId, turnId, dispatch) {
+  if (message.parent_tool_use_id) return
   for (const block of message.message?.content ?? []) {
     if (block.type === 'text') {
       if (dispatch && block.text.trim() && block.text.trim() !== '已派发。') dispatch.substantive = true
@@ -378,6 +382,7 @@ function assistantBlocks(message, sessionId, turnId, dispatch) {
 }
 
 function streamDelta(message, sessionId, turnId) {
+  if (message.parent_tool_use_id) return
   const event = message.event
   if (event?.type !== 'content_block_delta' || event.delta?.type !== 'text_delta') return
   emit('message/delta', {
@@ -389,6 +394,7 @@ function streamDelta(message, sessionId, turnId) {
 }
 
 function userBlocks(message, sessionId, turnId, dispatch) {
+  if (message.parent_tool_use_id) return
   const content = message.message?.content
   if (!Array.isArray(content)) return
   for (const block of content) {
@@ -406,7 +412,8 @@ function userBlocks(message, sessionId, turnId, dispatch) {
       turnId,
       itemId: block.tool_use_id,
       isError: Boolean(block.is_error),
-      ...(dispatched ? { contentItems: block.content } : {}),
+      result: message.tool_use_result,
+      contentItems: block.content,
     })
   }
 }
@@ -534,7 +541,7 @@ async function consumeSessionQuery(runtime) {
   let failure
   try {
     for await (const message of runtime.query) {
-      if (message.session_id && message.session_id !== state.providerSessionId) {
+      if (!message.parent_tool_use_id && message.session_id && message.session_id !== state.providerSessionId) {
         state.providerSessionId = message.session_id
         emit('session/started', { sessionId, providerSessionId: message.session_id })
       }
@@ -554,6 +561,17 @@ async function consumeSessionQuery(runtime) {
       const active = activeTurns.get(sessionId)
       const owned = active?.runtime === runtime ? active : null
       const turnId = owned?.turnId ?? runtime.lastTurnId
+      trackNativeAgent(runtime, message, turnId)
+      if (message.parent_tool_use_id) {
+        if (['assistant', 'user'].includes(message.type)) {
+          const key = message.parent_tool_use_id
+          const messages = state.agentMessages.get(key) ?? new Map()
+          messages.set(message.uuid || randomUUID(), message)
+          while (messages.size > 256) messages.delete(messages.keys().next().value)
+          state.agentMessages.set(key, messages)
+        }
+        continue
+      }
       if (message.type === 'stream_event') streamDelta(message, sessionId, turnId)
       else if (message.type === 'assistant') assistantBlocks(message, sessionId, turnId, owned?.dispatch)
       else if (message.type === 'user') userBlocks(message, sessionId, turnId, owned?.dispatch)
@@ -603,6 +621,12 @@ async function consumeSessionQuery(runtime) {
     // provider session in a replacement CLI while that cleanup is still pending.
     try { await runtime.query.return?.() } catch (error) { failure ??= errorMessage(error) }
     runtime.busy = false
+    for (const [id, agent] of state.agents) {
+      if (agent.status !== 'running') continue
+      const next = { ...agent, status: 'unknown', background: false }
+      state.agents.set(id, next)
+      emit('agent/updated', { sessionId, agent: next })
+    }
     runtime.backgroundTasks.clear()
     if (sessionQueries.get(sessionId) === runtime) sessionQueries.delete(sessionId)
     for (const pending of pendingApprovals.values()) {
@@ -717,7 +741,7 @@ async function startTurn(params, client) {
         ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true }
           : { canUseTool: (toolName, input, context) => approvalRequest(sessionId,
             activeTurns.get(sessionId)?.turnId ?? runtime.lastTurnId, toolName, input, context) }),
-        maxTurns: settings.maxTurns, includePartialMessages: true, abortController,
+        maxTurns: settings.maxTurns, includePartialMessages: true, forwardSubagentText: true, abortController,
         env: { ...env, CODEX_HARNESS_THREAD_ID: sessionId },
       } })
       sessionQueries.set(sessionId, runtime)
@@ -836,6 +860,46 @@ async function listSkills(params) {
   }
 }
 
+// SDK projection drops tool_use_result and currently loses child chains whose
+// parents include attachment/API diagnostic records. Read only this validated
+// session's local transcript; main conversation branch selection stays with SDK.
+async function scopedTranscript(providerSessionId, agentId) {
+  if (!/^[a-zA-Z0-9-]+$/.test(providerSessionId ?? '')) return null
+  if (agentId !== undefined && !/^[a-zA-Z0-9_-]+$/.test(agentId)) throw new Error('无效的子 Agent ID')
+  const configDir = inheritedEnvironment.CLAUDE_CONFIG_DIR || (inheritedEnvironment.HOME && join(inheritedEnvironment.HOME, '.claude'))
+  if (!configDir) return null
+  const projects = join(configDir, 'projects')
+  let dirs
+  try { dirs = await readdir(projects, { withFileTypes: true }) }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error }
+  for (const dir of dirs) {
+    if (!dir.isDirectory()) continue
+    const root = await realpath(join(projects, dir.name))
+    const file = agentId === undefined ? join(root, `${providerSessionId}.jsonl`)
+      : join(root, providerSessionId, 'subagents', `agent-${agentId}.jsonl`)
+    let resolved
+    try { resolved = await realpath(file) }
+    catch (error) { if (error.code === 'ENOENT') continue; throw error }
+    if (!resolved.startsWith(root + '/')) throw new Error('Claude 历史文件超出项目目录')
+    const handle = await open(resolved, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW)
+    try {
+      const stat = await handle.stat()
+      if (!stat.isFile() || stat.size > 64 * 1024 * 1024) throw new Error('Claude 历史文件过大，暂时无法读取')
+      const lines = (await handle.readFile('utf8')).split('\n')
+      const messages = []
+      for (let index = 0; index < lines.length; index++) {
+        if (!lines[index].trim()) continue
+        let message
+        try { message = JSON.parse(lines[index]) }
+        catch { if (index === lines.length - 1) break; throw new Error('Claude 历史文件包含无法解析的记录') }
+        if (['user', 'assistant'].includes(message.type) && message.uuid && message.message) messages.push(message)
+      }
+      return messages
+    } finally { await handle.close() }
+  }
+  return null
+}
+
 async function readHistory(params) {
   const providerSessionId = typeof params.providerSessionId === 'string'
     ? params.providerSessionId.trim()
@@ -846,7 +910,10 @@ async function readHistory(params) {
   }
 
   const cwd = typeof params.cwd === 'string' && params.cwd ? params.cwd : undefined
-  const messages = await getSessionMessages(providerSessionId, cwd ? { dir: cwd } : {})
+  const sdkMessages = await getSessionMessages(providerSessionId, cwd ? { dir: cwd } : {})
+  const raw = await scopedTranscript(providerSessionId)
+  const byId = new Map((raw ?? []).map(message => [message.uuid, message]))
+  const messages = sdkMessages.map(message => ({ ...message, tool_use_result: byId.get(message.uuid)?.toolUseResult ?? byId.get(message.uuid)?.tool_use_result ?? message.tool_use_result ?? message.toolUseResult }))
   return {
     messages: messages.map((message) => ({
       type: message.type,
@@ -854,9 +921,78 @@ async function readHistory(params) {
       sessionId: typeof message.session_id === 'string' ? message.session_id : providerSessionId,
       message: message.message,
       parentToolUseId: message.parent_tool_use_id ?? null,
+      toolUseResult: message.tool_use_result ?? message.toolUseResult,
       timestamp: typeof message.timestamp === 'string' ? message.timestamp : null,
     })),
   }
+}
+
+// Native agents belong to this query. Never turn a child stop into a parent interrupt.
+function trackNativeAgent(runtime, message, turnId) {
+  if (message.type !== 'system' || message.ambient || message.skip_transcript) return
+  const agents = sessionState(runtime.sessionId).agents
+  const old = agents.get(message.task_id)
+  if (message.subtype === 'task_started' && (message.task_type === 'local_agent' || message.subagent_type)) {
+    agents.set(message.task_id, { id: message.task_id, toolUseId: message.tool_use_id, turnId,
+      title: message.description || message.subagent_type || '子 Agent', status: 'running', background: message.is_backgrounded === true })
+  } else if (old && message.subtype === 'task_progress') {
+    agents.set(old.id, { ...old, summary: message.summary || message.description,
+      totalTokens: message.usage?.total_tokens, durationMs: message.usage?.duration_ms })
+  } else if (old && message.subtype === 'task_notification') {
+    agents.set(old.id, { ...old, status: message.status, summary: message.summary,
+      totalTokens: message.usage?.total_tokens ?? old.totalTokens, durationMs: message.usage?.duration_ms ?? old.durationMs })
+  } else if (old && message.subtype === 'task_updated') {
+    const patch = message.patch ?? {}
+    const status = patch.status === 'killed' ? 'stopped'
+      : ['running', 'completed', 'failed'].includes(patch.status) ? patch.status : old.status
+    agents.set(old.id, { ...old, status, title: patch.description ?? old.title, background: patch.is_backgrounded ?? old.background })
+  } else return
+  emit('agent/updated', { sessionId: runtime.sessionId, agent: agents.get(message.task_id) })
+}
+
+async function nativeAgents(params) {
+  const state = sessionState(params.sessionId, params.cwd)
+  const providerSessionId = state.providerSessionId || params.providerSessionId
+  const agents = new Map(state.agents)
+  if (providerSessionId && typeof listSubagents === 'function') {
+    const ids = await listSubagents(providerSessionId, { dir: state.cwd })
+    await Promise.all(ids.filter(id => !agents.has(id)).map(async id => {
+      const first = typeof getSubagentMessages === 'function'
+        ? (await getSubagentMessages(providerSessionId, id, { dir: state.cwd, limit: 1 }))[0] : null
+      const agent = { id, toolUseId: first?.parent_tool_use_id ?? undefined,
+        title: `Agent ${id.slice(0, 8)}`, status: 'unknown', background: false }
+      // A task_started event may have arrived during the disk read.
+      if (!state.agents.has(id)) state.agents.set(id, agent)
+      agents.set(id, state.agents.get(id))
+    }))
+  }
+  return { agents: [...agents.values()] }
+}
+
+async function nativeAgentHistory(params) {
+  if (typeof getSubagentMessages !== 'function') throw new Error('当前 Claude SDK 不支持子 Agent 历史')
+  const { agents } = await nativeAgents(params)
+  if (!agents.some(agent => agent.id === params.agentId)) throw new Error('子 Agent 不属于此会话')
+  const state = sessionState(params.sessionId, params.cwd)
+  const providerSessionId = state.providerSessionId || params.providerSessionId
+  const disk = await scopedTranscript(providerSessionId, params.agentId)
+    ?? await getSubagentMessages(providerSessionId, params.agentId, { dir: state.cwd })
+  const agent = agents.find(agent => agent.id === params.agentId)
+  const merged = new Map(disk.map(message => [message.uuid, message]))
+  for (const [id, message] of state.agentMessages.get(agent.toolUseId) ?? []) merged.set(id, message)
+  const messages = [...merged.values()]
+  return { messages: messages.map(message => ({ type: message.type, uuid: message.uuid,
+    sessionId: message.session_id ?? message.sessionId ?? providerSessionId, message: message.message, parentToolUseId: null,
+    toolUseResult: message.toolUseResult ?? message.tool_use_result, timestamp: typeof message.timestamp === 'string' ? message.timestamp : null })) }
+}
+
+async function stopNativeAgent(params) {
+  const agent = sessionStates.get(params.sessionId)?.agents.get(params.agentId)
+  const runtime = sessionQueries.get(params.sessionId)
+  if (!agent || agent.status !== 'running' || !runtime || runtime.closing) throw new Error('子 Agent 已结束或当前运行连接不可用')
+  if (typeof runtime.query.stopTask !== 'function') throw new Error('当前 Claude SDK 不支持单独停止子 Agent')
+  // StopTask also supports foreground local_agent tasks. The notification confirms termination.
+  await runtime.query.stopTask(agent.id)
 }
 
 function contextFromUsage(usage, model) {
@@ -915,6 +1051,19 @@ async function handle(client, request) {
   }
   if (method === 'session/history') {
     respond(client, id, await readHistory(params))
+    return
+  }
+  if (method === 'session/agents') {
+    respond(client, id, await nativeAgents(params))
+    return
+  }
+  if (method === 'session/agentHistory') {
+    respond(client, id, await nativeAgentHistory(params))
+    return
+  }
+  if (method === 'session/stopAgent') {
+    await stopNativeAgent(params)
+    respond(client, id, {})
     return
   }
   if (method === 'session/context') {

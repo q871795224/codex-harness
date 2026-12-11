@@ -45,7 +45,7 @@ import type { TerminalEvent, TerminalSessionInfo } from '../terminal/types'
 import type { WorkspaceAppId, WorkspaceDeliveryContext } from '../app-launcher/types'
 import type { CodexUpdateStage, CodexUpdateStatus } from '../codex-update/types'
 import type { AnalyticsCosts, AnalyticsThreadUsage, CodexAnalyticsCounterMode, CodexAnalyticsCounterStatus, CodexAnalyticsQuery, CodexAnalyticsSnapshot } from '../codex-analytics/types'
-import type { ClaudeAdapterEvent, ClaudeContextUsage, ClaudeModel, ClaudeRuntimeStatus, ClaudeSessionHistory, ClaudeSessionInput, ClaudeSessionRecord, ClaudeTransportEvent, ClaudeTurnStartInput } from '../claude/types'
+import type { ClaudeNativeAgent, ClaudeAdapterEvent, ClaudeContextUsage, ClaudeModel, ClaudeRuntimeStatus, ClaudeSessionHistory, ClaudeSessionInput, ClaudeSessionRecord, ClaudeTransportEvent, ClaudeTurnStartInput } from '../claude/types'
 import type { ProjectDocSnapshot, ProjectDocWriteOutcome, ProjectMeta, ProjectVersion } from '../../features/project-doc/types'
 import type { ProjectDocProposal } from '../project-docs/types'
 import type { SectionKey } from '../../features/project-doc/document'
@@ -237,6 +237,18 @@ export const runtime = {
 
   readClaudeHistory(sessionId: string, cwd: string, providerSessionId: string): Promise<ClaudeSessionHistory> {
     return this.claudeRequest<ClaudeSessionHistory>('session/history', { sessionId, cwd, providerSessionId })
+  },
+
+  listClaudeAgents(sessionId: string, cwd: string, providerSessionId?: string): Promise<{ agents: ClaudeNativeAgent[] }> {
+    return this.claudeRequest('session/agents', { sessionId, cwd, ...(providerSessionId ? { providerSessionId } : {}) })
+  },
+
+  readClaudeAgentHistory(sessionId: string, cwd: string, agentId: string, providerSessionId?: string): Promise<ClaudeSessionHistory> {
+    return this.claudeRequest('session/agentHistory', { sessionId, cwd, agentId, ...(providerSessionId ? { providerSessionId } : {}) })
+  },
+
+  stopClaudeAgent(sessionId: string, agentId: string): Promise<void> {
+    return this.claudeRequest('session/stopAgent', { sessionId, agentId })
   },
 
   setClaudeSessionArchived(sessionId: string, archived: boolean): Promise<void> {

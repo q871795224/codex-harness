@@ -1,3 +1,5 @@
+import { NativePlan, NativeAgentEntry } from '../claude/NativeProgress'
+import { claudePlansByTurn } from '../../core/claude/nativeProgress'
 import { isPureRelayDispatch, isRelayDispatchTool, relayDispatchReceipt } from '../../core/domain/relayDispatch'
 import { ImageGenerationItem, ImageViewItem, WebSearchItem } from './BrowsingActivity'
 import { readHistoryTurn } from './historyItems'
@@ -38,7 +40,7 @@ import {
   UserRound,
   Wrench,
 } from 'lucide-react'
-import type { ApprovalRequest, PendingSteer, SendShortcut, Thread, ThreadItemEntry, Turn, Workspace } from '../../core/domain/codex'
+import type { ApprovalRequest, PendingSteer, SendShortcut, Thread, ThreadItemEntry, Turn, TurnPlanStep, Workspace } from '../../core/domain/codex'
 import { itemText, threadTitle } from '../../core/domain/codex'
 import { messageLocator } from '../../core/domain/messageLocator'
 import { formatDuration, truncate } from '../../core/domain/format'
@@ -346,6 +348,7 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
   if (workingTurnId && activeTurnIndex >= 0) turnDetails[activeTurnIndex] = { ...turnDetails[activeTurnIndex], status: 'inProgress' }
   else if (workingTurnId) turnDetails.push({ id: workingTurnId, status: 'inProgress', error: null, itemsView: undefined })
   const transcriptTurns = rawMode ? [] : groupTranscriptTurns(transcriptItems, turnDetails)
+  const nativePlans = provider === 'claude' ? claudePlansByTurn(transcriptItems) : null
   const latestTurnId = turns.at(-1)?.id ?? null
   const workingMessageIndex = rawMode && working ? latestAgentMessageIndex(rawTranscriptRows, workingTurnId) : -1
   const activeTurnHasContent = transcriptTurns.some((turn) => turn.turnId === workingTurnId && (turn.processRows.length > 0 || turn.finalRows.length > 0))
@@ -426,6 +429,7 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
               key={turn.turnId}
               turn={turn}
               relay={relay}
+              nativePlan={nativePlans?.get(turn.turnId)}
               historyThreadId={provider === 'codex' ? threadId : undefined}
               agentLabel={agentLabel}
               working={working && turn.turnId === workingTurnId}
@@ -481,7 +485,7 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
               </div>
             </div>
           )}
-          {questionNavigation?.locator.thread === threadId
+          {questionNavigation && questionNavigation.locator.thread === threadId
             && !approvals.some(request => matchesQuestionNavigation(request, questionNavigation))
             && !asyncRequests.some(({ request, answered, turnId }) => !answered && working && turnId === workingTurnId
               && !turns.some(turn => turn.id === turnId && turn.status !== 'inProgress') && matchesQuestionNavigation(request, questionNavigation))
@@ -582,8 +586,9 @@ export function latestAgentMessageIndex(rows: Array<{ entry: ThreadItemEntry }>,
   return -1
 }
 
-function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working, workingStartedAt, canContinue, onContinue, cwd, onOpenThread, onFork, forking, rawOverrides, onRawOverrideToggle, renderTurnActions }: {
+function TranscriptTurnView({ turn, nativePlan, relay, historyThreadId, agentLabel, working, workingStartedAt, canContinue, onContinue, cwd, onOpenThread, onFork, forking, rawOverrides, onRawOverrideToggle, renderTurnActions }: {
   turn: TranscriptTurn
+  nativePlan?: TurnPlanStep[]
   relay: boolean
   historyThreadId?: string
   agentLabel: string
@@ -626,6 +631,7 @@ function TranscriptTurnView({ turn, relay, historyThreadId, agentLabel, working,
       {dispatchWarnings.map(({ turnId, warning }) => <p key={turnId} role="alert">{warning}</p>)}
       {(processRows.length > 0 || hasFinalAnswer || loadHistory) && (
         <div className="assistant-turn">
+          {nativePlan && <NativePlan steps={nativePlan} />}
           {(processRows.length > 0 || loadHistory) && (
             <ProcessGroup
               rows={processRows}
@@ -872,6 +878,7 @@ const ThreadItemView = memo(function ThreadItemView({
   if (item.type === 'imageView') return <ImageViewItem item={item} cwd={cwd} />
   if (item.type === 'commandExecution') return <CommandItem item={item} />
   if (item.type === 'fileChange') return <FileChangeItem item={item} cwd={cwd} />
+  if ((item.tool === 'Agent' || item.tool === 'Task') && item.claudeInput) return <NativeAgentEntry item={item} />
   if (['mcpToolCall', 'dynamicToolCall', 'functionCallOutput'].includes(item.type)) return <McpItem item={item} />
   if (item.type === 'collabAgentToolCall') return <CollabAgentItem item={item} onOpenThread={onOpenThread} />
   if (['reasoning', 'rawResponse', 'internal'].includes(item.type)) return null
@@ -1071,6 +1078,7 @@ export function collabToolLabel(tool: unknown): string {
 }
 
 export function activityStatusLabel(status: unknown): string {
+  if (status === 'unknown') return '状态未知'
   const labels: Record<string, string> = {
     pendingInit: '初始化中', inProgress: '进行中', running: '运行中', completed: '已完成', failed: '失败', errored: '出错', interrupted: '已中断', shutdown: '已关闭', notFound: '未找到',
   }

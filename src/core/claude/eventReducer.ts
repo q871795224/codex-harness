@@ -1,10 +1,12 @@
-import type { JsonObject, ThreadDetail, ThreadItem, Turn, UserInput } from '../domain/codex'
+import { claudeToolCompletion, claudeToolItem } from './nativeProgress'
+import type { JsonObject, ThreadDetail, Turn, UserInput } from '../domain/codex'
 import { reduceThreadDetailEvent } from '../../features/conversation/conversationEventReducer'
 import { parseClaudeTokenUsage } from './types'
 import type { ClaudeAdapterEvent } from './types'
 
 export function reduceClaudeEvent(detail: ThreadDetail, event: ClaudeAdapterEvent): ThreadDetail {
   const params = event.params ?? {}
+  if (params.parentToolUseId) return detail
   const turnId = stringParam(params, 'turnId')
   if (!turnId) return detail
 
@@ -57,7 +59,7 @@ export function reduceClaudeEvent(detail: ThreadDetail, event: ClaudeAdapterEven
     return reduceThreadDetailEvent(detail, {
       type: 'itemUpserted',
       turnId,
-      item: toolItem(itemId, toolName, params.input, 'inProgress'),
+      item: claudeToolItem(itemId, toolName, params.input, 'inProgress'),
     })
   }
   if (event.method === 'tool/completed') {
@@ -67,8 +69,7 @@ export function reduceClaudeEvent(detail: ThreadDetail, event: ClaudeAdapterEven
     return reduceThreadDetailEvent(detail, {
       type: 'itemUpserted',
       turnId,
-      item: { ...(existing ?? { id: itemId, type: 'dynamicToolCall' }), status: params.isError ? 'failed' : 'completed',
-        ...(Array.isArray(params.contentItems) ? { contentItems: params.contentItems } : {}) },
+      item: claudeToolCompletion(existing ?? { id: itemId, type: 'dynamicToolCall' }, Boolean(params.isError), params.result, params.contentItems),
     })
   }
   if (event.method === 'turn/completed') {
@@ -108,22 +109,6 @@ function turn(detail: ThreadDetail, id: string, status: Turn['status'], error?: 
     completedAt: status === 'inProgress' ? null : now,
     durationMs: status === 'inProgress' || !current?.startedAt ? null : now - current.startedAt,
   }
-}
-
-function toolItem(id: string, tool: string, input: unknown, status: string): ThreadItem {
-  const record = input && typeof input === 'object' ? input as JsonObject : {}
-  if (tool === 'Bash' && typeof record.command === 'string') {
-    return { id, type: 'commandExecution', command: record.command, status }
-  }
-  if ((tool === 'Edit' || tool === 'Write') && typeof record.file_path === 'string') {
-    return { id, type: 'fileChange', tool, status, changes: [{ path: record.file_path, kind: tool.toLowerCase() }] }
-  }
-  return { id, type: 'dynamicToolCall', tool, status, prompt: safeInputSummary(record) }
-}
-
-function safeInputSummary(input: JsonObject): string | null {
-  const keys = Object.keys(input)
-  return keys.length > 0 ? keys.join(', ') : null
 }
 
 function stringParam(params: JsonObject, key: string): string | null {

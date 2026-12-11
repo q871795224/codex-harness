@@ -64,6 +64,7 @@ export interface ClaudeSessionMessage {
   message: unknown
   parentToolUseId: string | null
   timestamp: string | null
+  toolUseResult?: unknown
 }
 
 export interface ClaudeSessionHistory {
@@ -197,4 +198,16 @@ export interface ClaudeAdapterEvent extends AppServerEvent {
   method: string
   seq?: number
   replayed?: boolean
+}
+
+export interface ClaudeNativeAgent {
+  id: string
+  toolUseId?: string
+  turnId?: string
+  title: string
+  status: 'running' | 'completed' | 'failed' | 'stopped' | 'unknown'
+  background: boolean
+  summary?: string
+  totalTokens?: number
+  durationMs?: number
 }
