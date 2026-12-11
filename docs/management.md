@@ -108,7 +108,7 @@ Harness 插件、Codex 插件、Claude Code 插件分别管理。此入口管理
 
 Rust 测试验证端点认证、Origin 拒绝、权限和注册归属，以及写请求去重；前端测试使用真实 PluginHost 的 lifecycle 验证启停和贡献变化，覆盖显式登记与发现工作区的数量差异。Claude daemon 用注入 SDK 测试命令查询，不发送真实模型请求。客户端用本地 fixture 服务验证请求、错误和重定向边界。所有测试使用临时目录或注入依赖。新增设置测试覆盖整份patch先校验、expected冲突拒绝、持久化回读和已打开面板刷新；Router测试区分反馈与实际目录切换，通知测试保留源事项pending。Skill分发测试逐文件核对参考文档并拒绝替换；隔离原生Skill探针使用临时HOME与本地假模型验证发现、加载及会话恢复，不调用真实模型。
 
-## 异步等待（Codex）
+## 异步等待（Codex / Claude）
 
 Harness 提供受控 CI（GitLab/GitHub）、SDP、SeaTalk 新回复及持久化 sleep 工具。Agent 只提交结构化目标，不能为受控工具指定检查脚本、命令或 API 路径。特殊任务使用自定义入口，先展示 Harness 确认卡，用户同意后才激活。资源空闲等低频条件用 sleep 唤醒后检查，或申请自定义等待。
 
@@ -126,7 +126,7 @@ CI／SDP 的成功和失败终态都通知用户并预填来源草稿，不提�
 
 后台正常每5分钟检查；sleep 使用登记时间，支持未来一年，期限为唤醒时间后7天。普通等待／自定义获批后7天到期，最多64个活跃任务和提案。应用关闭或休眠时暂停，恢复后补查。检查器使用固定 CLI 的只读调用或获批 Python `-I`，30秒超时并终止进程组，stdout 限制8KiB；异常按2/4/8/16/30分钟退避，连续5次暂停。脚本以当前用户权限运行，不提供系统沙箱。
 
-任务定义、脚本和摘要保存在 `~/.codex-harness/async-waits/` 原子文件中，SQLite 不保存这些正文。稳定版／开发版使用 OS 文件锁协调单个执行者。自动续跑在发起前重新核对来源 cwd、可用性及观察新鲜度，先持久化 `dispatching` 再发带 `clientUserMessageId`、`turnTrigger: async-wait` 的轮次。结果未知保留 `dispatching`／`uncertain`，不自动重发；由用户核对后结束记录。
+任务定义、脚本和摘要保存在 `~/.codex-harness/async-waits/` 原子文件中，SQLite 不保存这些正文。稳定版／开发版使用 OS 文件锁协调单个执行者。自动续跑在发起前重新核对来源 cwd、可用性及观察新鲜度，先持久化 `dispatching` 再发标记 `turnTrigger: async-wait` 的轮次。Codex 使用 `clientUserMessageId`；Claude 使用派发 ID 对应的 turn ID，并恢复存储中的同一 Provider 会话、模型和权限设置。结果未知保留 `dispatching`／`uncertain`，不自动重发；由用户核对后结束记录。
 
 内部目标 `session` 只由路由会话的派发工具登记，用于子会话轮次结束后回调路由会话；`asyncWaits.create` 和 CLI 拒绝该类型。它监听 `turn/completed` 立即检查，回退仍按5分钟轮询；父会话本轮被中断不暂停该类回调。规则见 [Agent 交互第十节](../.harness/agent-interaction.md#十路由会话relay)。
 

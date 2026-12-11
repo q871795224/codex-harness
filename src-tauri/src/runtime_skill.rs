@@ -77,6 +77,18 @@ fn materialize(home: &Path, version: &str) -> Result<PathBuf, String> {
         .map(|root| root.join("SKILL.md"))
         .map_err(|error| format!("无法准备 Harness 原生 Skill: {error}"))
 }
+/// Session-local Claude plugin: native Skill discovery without modifying user config.
+pub fn claude_plugin_at(root: &Path) -> Result<PathBuf, String> {
+    const MANIFEST: &str = r#"{"name":"harness","version":"1.0.0","description":"Harness runtime management"}"#;
+    let mut owned: Vec<(String, &str)> = FILES.iter()
+        .map(|(path, body)| (format!("skills/harness-runtime/{path}"), *body)).collect();
+    owned.push((".claude-plugin/plugin.json".into(), MANIFEST));
+    let files: Vec<(&str, &str)> = owned.iter().map(|(path, body)| (path.as_str(), *body)).collect();
+    let stamp = crate::bundled_skill::version(&files);
+    crate::bundled_skill::materialize(&root.join(format!("harness-runtime-{stamp}")), &files, &[])
+        .map_err(|error| format!("无法准备 Claude 原生管理 Skill: {error}"))
+}
+
 pub fn add_input(params: &mut Value, listing: &Value, path: &Path) -> Result<(), String> {
     let found = listing["data"]
         .as_array()
@@ -186,5 +198,22 @@ mod tests {
         }
         std::os::unix::fs::symlink(outside.path(), root.join("references")).unwrap();
         assert!(materialize(dir.path(), &version()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod claude_tests {
+    use super::*;
+    #[test]
+    fn native_plugin_is_versioned_complete_and_immutable() {
+        let root = tempfile::tempdir().unwrap();
+        let plugin = claude_plugin_at(root.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(plugin.join("skills/harness-runtime/SKILL.md")).unwrap(), SKILL);
+        assert!(plugin.join("skills/harness-runtime/references/async-waits.md").is_file());
+        let manifest: Value = serde_json::from_str(&std::fs::read_to_string(plugin.join(".claude-plugin/plugin.json")).unwrap()).unwrap();
+        assert_eq!(manifest["name"], "harness");
+        assert_eq!(claude_plugin_at(root.path()).unwrap(), plugin);
+        std::fs::write(plugin.join("skills/harness-runtime/harnessctl.py"), "changed").unwrap();
+        assert!(claude_plugin_at(root.path()).is_err());
     }
 }

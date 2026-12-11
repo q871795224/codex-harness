@@ -41,3 +41,9 @@ pnpm exec vite --host 127.0.0.1 --port 1468 --strictPort
 打开 `http://127.0.0.1:1468/tests/visual/claude-native-progress.html`（`?theme=dark` 切换深色）。计划、条目、子 Agent 视图和 `RelayDock` 都是生产组件，只有 bridge 数据和停止响应使用内存 fixture，不调用模型或原生运行时。
 
 通过 Playwright CLI 的 `run-code --filename tests/visual/verify-claude-native-progress.js` 检查计划独立折叠、入口常显、右侧导航、返回保留草稿、停止确认与同级任务保留，以及 980×700 深浅主题边界。先创建 `output/playwright/claude-native-progress/`；截图写入该目录。
+
+## Claude P1
+
+在端口 1469 启动 Vite，打开 `tests/visual/claude-p1.html`。默认是自动选择工作区；`?scene=routed` 显示反馈和 fork，`?scene=wait` 显示 Claude 异步任务与自定义确认；`&theme=dark` 切深色。
+
+页面使用生产组件和内存 bridge fixture，不连接模型或原生调度。创建 `output/claude-p1/` 后运行 `run-code --filename tests/visual/verify-claude-p1.js`，检查现有入口在 Claude 下的显示、跳转、反馈与深浅主题窄窗口边界。真实 fork 和任务派发由独立的 SDK / 原生测试验证。

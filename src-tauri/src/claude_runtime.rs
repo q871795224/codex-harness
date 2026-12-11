@@ -36,6 +36,7 @@ struct ClaudeConnection {
     pending: Arc<Mutex<HashMap<u64, PendingResponse>>>,
     alive: Arc<AtomicBool>,
     supports_relay: AtomicBool,
+    supports_wait_continuations: AtomicBool,
 }
 
 pub struct ClaudeRuntime {
@@ -131,6 +132,7 @@ impl ClaudeRuntime {
             // Tool definitions and relay identity are always assigned by the host.
             if let Some(params) = params.as_object_mut() {
                 params.remove("relayInstructions");
+                params.remove("runtimePlugin");
             }
             let session_id = params["sessionId"].as_str().ok_or("Claude turn 缺少 sessionId")?;
             let relay = crate::relay_sessions::is_relay(&self.state, session_id)?;
@@ -143,7 +145,14 @@ impl ClaudeRuntime {
                 params["projectTools"] = crate::relay_sessions::claude_definitions();
                 params["relayInstructions"] = json!(crate::relay_sessions::claude_instructions());
             } else {
+                let session = self.state.claude_session(session_id)?
+                    .filter(|session| !session.archived)
+                    .ok_or("Claude 会话已归档或不存在")?;
+                params["cwd"] = json!(session.cwd);
+                params["providerSessionId"] = json!(session.provider_session_id);
                 params["projectTools"] = crate::project_tools::definitions();
+                params["runtimePlugin"] = json!(crate::runtime_skill::claude_plugin_at(
+                    &crate::store::harness_data_dir()?.join("claude-skills"))?);
             }
             relay
         } else {
@@ -157,7 +166,7 @@ impl ClaudeRuntime {
         let project_thread = (method == "turn/start")
             .then(|| params["sessionId"].as_str().map(str::to_owned))
             .flatten();
-        let usage = (method == "turn/start").then(|| {
+        let usage = (method == "turn/start" && params["turnTrigger"] != "async-wait").then(|| {
             Some((params["turnId"].as_str()?.to_owned(), params["cwd"].as_str()?.to_owned()))
         }).flatten();
         let result = send_request(&connection, id, method, params).await;
@@ -174,46 +183,52 @@ impl ClaudeRuntime {
         result
     }
 
-    pub async fn prepare_relay_continuation(&self, thread: &str) -> Result<crate::app_server::WaitThreadState, String> {
+    pub async fn prepare_wait_continuation(&self, thread: &str) -> Result<crate::app_server::WaitThreadState, String> {
         use crate::app_server::WaitThreadState;
         let Some(session) = self.state.claude_session(thread)?
-            .filter(|session| session.harness_relay && !session.archived)
+            .filter(|session| !session.archived)
         else {
             return Ok(WaitThreadState::Unavailable);
         };
+        let connection = self.connection().await?;
+        if !connection.supports_wait_continuations.load(Ordering::Acquire) {
+            return Err("Claude Provider 正在等待空闲升级，暂不提交异步续跑".into());
+        }
         let status = self.request("session/status", json!({"sessionId":thread,"cwd":session.cwd})).await?;
-        if status["active"] == true || status["backgroundTaskCount"].as_u64().unwrap_or(0) > 0 {
+        if status["active"] == true || status["busy"] == true || status["backgroundTaskCount"].as_u64().unwrap_or(0) > 0 {
             return Ok(WaitThreadState::Busy);
         }
         if session.provider_session_id.is_none() {
             // Recover the provider identity if the session/started event was missed.
-            let provider_id = status["providerSessionId"].as_str().ok_or("Claude 路由会话缺少 Provider 会话 ID")?;
-            self.state.save_claude_relay_provider_id(thread, provider_id)?;
+            let provider_id = status["providerSessionId"].as_str().ok_or("Claude 会话缺少 Provider 会话 ID")?;
+            self.state.save_claude_provider_id(thread, provider_id)?;
         }
         let settings = session_settings(&self.state, thread)?;
         let model = settings["model"].as_str().filter(|model| !model.is_empty() && *model != "default")
-            .ok_or("Claude 路由会话缺少固定模型")?;
+            .ok_or("Claude 会话缺少固定模型")?;
+        let session = self.state.claude_session(thread)?.ok_or("Claude 会话已不存在")?;
         Ok(WaitThreadState::Ready(json!({
-            "cwd":session.cwd, "model":model, "effort":settings["effort"],
+            "providerSessionId":session.provider_session_id, "cwd":session.cwd, "model":model, "effort":settings["effort"],
             "permissionMode":settings["permissionMode"].as_str().unwrap_or("bypassPermissions"),
         })))
     }
 
-    pub async fn start_relay_continuation(
+    pub async fn start_wait_continuation(
         &self, thread: &str, id: &str, message: &str, mut context: Value,
     ) -> Result<Option<String>, String> {
         let turn_id = format!("claude-turn:{id}");
         context["sessionId"] = json!(thread);
         context["turnId"] = json!(turn_id);
         context["input"] = json!([{"type":"text","text":message}]);
-        context["relayContinuation"] = json!(true);
+        context["waitContinuation"] = json!(true);
+        context["turnTrigger"] = json!("async-wait");
         let result = self.request("turn/start", context).await?;
         if result["accepted"] == true {
             Ok(Some(turn_id))
         } else if result["accepted"] == false && result["reason"] == "busy" {
             Ok(None)
         } else {
-            Err("Claude Provider 未接受路由回调".into())
+            Err("Claude Provider 未接受异步续跑".into())
         }
     }
 
@@ -274,6 +289,7 @@ impl ClaudeRuntime {
             }),
         );
         connection.supports_relay.store(result["relaySessions"] == true, Ordering::Release);
+        connection.supports_wait_continuations.store(result["waitContinuations"] == true, Ordering::Release);
         *guard = Some(connection.clone());
         Ok(connection)
     }
@@ -347,6 +363,7 @@ impl ClaudeRuntime {
             pending: pending.clone(),
             alive: alive.clone(),
             supports_relay: AtomicBool::new(false),
+            supports_wait_continuations: AtomicBool::new(false),
         });
         let app = self.app.clone();
         let diagnostics = self.diagnostics.clone();
@@ -416,8 +433,8 @@ impl ClaudeRuntime {
                             message["params"]["sessionId"].as_str(),
                             message["params"]["providerSessionId"].as_str(),
                         ) {
-                            if store.save_claude_relay_provider_id(id, provider_id).is_err() {
-                                diagnostics.record("error", "claude-runtime", "relay.session-id-save-failed", json!({}));
+                            if store.save_claude_provider_id(id, provider_id).is_err() {
+                                diagnostics.record("error", "claude-runtime", "session-id-save-failed", json!({}));
                             }
                         }
                     }

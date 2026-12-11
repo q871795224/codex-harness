@@ -34,7 +34,7 @@
 
 ## 工作区 Router
 
-- 新 Codex 会话默认未选工作区，空白 thread 使用 `~/.codex-harness/workspaces/general`，不继承其他会话或 daemon 的 cwd；手动选工作区后跳过 Router，重置会话保留当前 cwd。
+- 新 Codex / Claude 普通会话默认未选工作区，空白 thread 使用 `~/.codex-harness/workspaces/general`，不继承其他会话或 daemon 的 cwd；手动选工作区后跳过 Router，重置会话保留当前 cwd。
 - `core/workspace-router` 在首次发送前默认通过固定89服务的Chinese Decision 2B选择纯文字主工作区；图片或超过25工作区使用只读、禁工具和MCP的ephemeral App Server thread，Codex配置默认 `gpt-6.1-terra` / `medium`，设置页管理模型、强度和按完整 root 绑定的用途说明。每次路由读取一次配置快照，解析结果必须属于候选目录。
 - 选择后在最终 cwd 重建尚未发送的 thread，保留执行设置、未发送草稿及项目绑定；项目机器标识同步到新 thread，附件引用区间随之修正。原始需求完整转交，相关工作区另附路径提示。路由失败保留草稿，不在猜测的目录自动执行；正式通用任务使用 ~/sgw，目录不可用时保留草稿并提示手动选择。未发送的自动草稿、Codex 路由判断和简介生成继续使用中立目录。切换到其他会话不打断路由，也不得被后台完成抢回选择。
 - 反馈卡片独立于执行，点击“不准”并保存实际工作区只记纠错，不切换 cwd、插话或中断。成功发送后续用户消息才记默认准；首次发送、失败发送和系统继续不计。明确反馈可覆盖默认准，历史保留。
@@ -182,9 +182,9 @@ Fork 继承来源会话的项目绑定，在打开分支前落盘；首次发送
 
 - `src-tauri/src/async_waits/` 管理受控 CI、SDP、SeaTalk 和 sleep，以及需用户批准的自定义检查器；`src/core/async-waits/` 提供确认卡、任务页和草稿预填，Agent 经 `asyncWaits.*` 管理。契约见 `docs/management.md`。
 - 自定义提案先持久化为 `awaitingApproval`，仅用户通过 UI 专用 IPC 批准，管理 API 不开放批准；修订号和脚本快照绑定审批，执行前重新校验。旧自定义等待也需确认。
-- CI／SDP 终态通知并预填未发送草稿，不自动启动会话；已有草稿保留，提供手动插入。SeaTalk、sleep 和获批自定义任务自动继续来源 Codex 会话，忙时排队。后续操作不扩大原授权。
+- CI／SDP 终态通知并预填未发送草稿，不自动启动会话；已有草稿保留，提供手动插入。SeaTalk、sleep 和获批自定义任务自动继续来源 Codex / Claude 会话，忙时排队。后续操作不扩大原授权。
 - 任务正文、检查脚本和摘要位于 `~/.codex-harness/async-waits/` 原子文件，OS 文件锁协调稳定版／开发版。应用关闭或休眠后恢复补查，不承诺离线监控。脚本只读且不调用模型，以当前用户权限运行，固定超时与输出上限。
-- 仅 `app_server.rs` 封装来源校验、恢复和启动协议。续跑前写发送意图，结果未知不自动重发；用户停止或归档来源会话时暂停自动继续。
+- Codex 的来源校验、恢复和启动由 `app_server.rs` 封装，Claude 由 `claude_runtime.rs` 封装并读取持久 Provider ID、固定模型与权限设置。续跑前写发送意图，结果未知不自动重发；用户停止或归档来源会话时暂停自动继续。
 
 ## Claude 原生进度与子 Agent
 
@@ -193,3 +193,10 @@ Fork 继承来源会话的项目绑定，在打开分支前落盘；首次发送
 - `session/agents`、`session/agentHistory`、`session/stopAgent` 经既有 Claude request bridge 提供列表、只读历史和定向停止；停止只调用所属 query 的 `stopTask(taskId)`，不降级为父会话 interrupt。以 Provider 终态确认停止，查询不存在或任务已结束时拒绝操作。
 - 历史子 Agent 通过 SDK `listSubagents/getSubagentMessages` 发现并关联发起工具。当前 SDK 会遗漏经过 attachment/API 诊断记录的子历史链，且主历史投影会丢弃 `toolUseResult`；daemon 限定在 Claude 配置目录的对应 session JSONL 内恢复子消息和工具结果元数据，主会话的分支正文仍由 SDK 选取。拒绝路径越界，单文件限制 64 MiB，写入中的不完整末行等下一次刷新读取；不修改原生历史，不将正文复制进 Harness 状态库。
 - `features/claude/useNativeAgents.ts` 观察当前父会话并处理重连；`NativeAgentView` 复用共享会话组件，右侧复用 `RelayDock`。子 Agent 不注册为普通 Harness 会话。当前只开放查看、导航和单独停止；SDK 公开输入类型未提供已验证的子 Agent 定向发送入口，不显示消息输入框。
+
+## Claude P1 会话能力
+
+- `features/claude/useClaudeRouting.ts` 复用 Router 的选择、反馈与来源读取服务。普通新会话在中立目录保留 Harness ID，首次发送前设置正式 cwd；手动选择跳过，失败保留草稿，后台完成不改变用户当前选择。Claude 的 cwd 更新、发送、归档和异步派发共用原生调度锁，后端重新校验归档/运行状态并使用存储中的来源身份；过时客户端不能更改已启动会话的目录。
+- `session/fork` 通过 SDK `forkSession(upToMessageId)` 在选定轮次最后一条原生助手消息处截断，不调用模型。合并展示的消息另外保留 `providerLastMessageId`，不改变原消息引用。新分支继承来源 cwd、固定模型、权限和项目绑定，绑定完成后才打开；来源关系保存为 app_state 元数据。SDK 历史与 fork 在当前 cwd 查不到时按精确 Provider UUID 查询原项目，不移动原生历史文件。
+- 普通 Claude 与路由父会话共用异步调度的 Provider 适配。普通等待沿用审批、通知/草稿与续跑规则；续跑恢复同一 Provider 会话，检查 active、原生 busy 和用户后台任务，忙时保留 ready。用户停止或归档时暂停；发起前保存发送意图，结果未知不重发。daemon 通过 `waitContinuations` 声明支持，旧 daemon 空闲升级前不提交新续跑。
+- Claude 管理 Skill 使用会话级原生插件发现，不改全局配置；来源从宿主设置的 `CODEX_HARNESS_THREAD_ID` 读取。UI 的通用 `$skill` 选择仍未开放。使用说明与验证见 [Claude P1](../docs/claude-p1.md)。

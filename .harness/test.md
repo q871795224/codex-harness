@@ -143,3 +143,11 @@ rg --no-filename '"area":"codex-cost"' ~/.codex-harness/logs/harness-*.jsonl | t
 `pnpm test` 覆盖任务快照回放、失败/未确认工具过滤、原生 Task ID、子消息隔离、单 Agent 停止不影响父会话/同级任务、历史 attachment 链恢复、路径越界拒绝、重连刷新和返回保留草稿。daemon fixture 使用临时 HOME、假 SDK 和临时 JSONL，不访问用户历史或调用真实模型。
 
 `tests/visual/claude-native-progress.html` 直接渲染生产会话组件、原生进度组件和右侧导航，bridge 使用内存 fixture。按 `tests/visual/README.md` 运行浏览器检查；这验证渲染与交互，不替代真实 SDK 控制链验证。
+
+## Claude 异步任务、Router 与 fork
+
+前端测试覆盖首次路由、手动选择跳过、路由/发送失败重试、后台完成不切会话、过时读取不覆盖新选择、原生来源 UUID、分支设置和项目继承。Rust 测试使用临时目录验证普通 Claude 等待的审批、重启恢复、忙时派发、通知不启动轮次，以及 Provider ID 和归档状态不会被后台更新覆盖。
+
+`node --test src-tauri/claude-adapter/daemon.test.mjs` 额外通过真实 SDK 在临时 HOME 中验证 fork 截断与来源文件不变，fake SDK 验证 busy 拒绝与 Provider 恢复；均不调用模型。手动运行 `node .agents/skills/harness-runtime/tests/verify-claude.mjs` 用真实本机 Claude CLI 验证原生管理 Skill 发现，使用临时 HOME 和拒绝模型调用的本地 API，不提交 prompt、不读取本机凭据。可用 `CLAUDE_BIN` 指定 CLI。
+
+浏览器验收入口及截图见 [Claude P1](../docs/claude-p1.md)。

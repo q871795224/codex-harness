@@ -232,13 +232,12 @@ async fn claude_runtime_request(
     method: String,
     params: Value,
 ) -> Result<Value, String> {
-    if method == "turn/start" {
-        if let Some(id) = params["sessionId"].as_str() {
-            if relay_sessions::is_relay(&state.store, id)? {
-                let _gate = state.async_waits.gate.lock().await;
-                return state.claude_runtime.request(&method, params).await;
-            }
+    if matches!(method.as_str(), "turn/start" | "turn/interrupt" | "session/stop") {
+        let _gate = state.async_waits.gate.lock().await;
+        if matches!(method.as_str(), "turn/interrupt" | "session/stop") {
+            if let Some(id) = params["sessionId"].as_str() { state.async_waits.pause_thread(id, true)?; }
         }
+        return state.claude_runtime.request(&method, params).await;
     }
     state.claude_runtime.request(&method, params).await
 }
@@ -252,10 +251,20 @@ fn list_claude_sessions(
 }
 
 #[tauri::command]
-fn upsert_claude_session(
+async fn upsert_claude_session(
     state: State<'_, AppState>,
     mut input: ClaudeSessionInput,
 ) -> Result<ClaudeSession, String> {
+    let _gate = state.async_waits.gate.lock().await;
+    if let Some(existing) = state.store.claude_session(&input.id)? {
+        if !existing.harness_relay && existing.cwd != input.cwd {
+            if existing.archived { return Err("归档会话不能切换目录".into()); }
+            let status = state.claude_runtime.request("session/status", json!({"sessionId":input.id,"cwd":existing.cwd})).await?;
+            if status["active"] == true || status["busy"] == true || status["backgroundTaskCount"].as_u64().unwrap_or(0) > 0 {
+                return Err("请等待 Claude 会话及后台任务结束后再切换目录".into());
+            }
+        }
+    }
     if input.relay {
         if !input.id.strip_prefix("claude:").is_some_and(|id| !id.is_empty())
             || input.provider_session_id.is_some()
@@ -273,15 +282,10 @@ async fn set_claude_session_archived(
     session_id: String,
     archived: bool,
 ) -> Result<(), String> {
-    if relay_sessions::is_relay(&state.store, &session_id)? {
-        let _gate = state.async_waits.gate.lock().await;
-        state.store.set_claude_session_archived(&session_id, archived)?;
-        if archived {
-            state.async_waits.pause_thread(&session_id, false)?;
-        }
-        return Ok(());
-    }
-    state.store.set_claude_session_archived(&session_id, archived)
+    let _gate = state.async_waits.gate.lock().await;
+    state.store.set_claude_session_archived(&session_id, archived)?;
+    if archived { state.async_waits.pause_thread(&session_id, false)?; }
+    Ok(())
 }
 
 #[tauri::command]

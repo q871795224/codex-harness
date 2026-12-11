@@ -13,6 +13,21 @@ async function sourceMessage(source: Source): Promise<Message> {
   if (!source.sourceTurnId || !source.sourceMessageId) return { text: null, hasAttachments: false }
   const key = `${source.threadId}:${source.sourceTurnId}:${source.sourceMessageId}`
   if (messages.has(key)) return messages.get(key)!
+  if (source.threadId.startsWith('claude:')) {
+    const active = await runtime.listClaudeSessions(false)
+    const session = active.find(value => value.id === source.threadId)
+      ?? (await runtime.listClaudeSessions(true)).find(value => value.id === source.threadId)
+    if (!session?.providerSessionId) return { text: null, hasAttachments: false }
+    const history = await runtime.readClaudeHistory(session.id, session.cwd, session.providerSessionId)
+    const message = history.messages.find(value => value.uuid === source.sourceMessageId && value.type === 'user' && !value.parentToolUseId)
+    const native = message?.message as { content?: unknown } | undefined
+    const content = typeof message?.message === 'string' ? message.message : native?.content
+    const text = clean(typeof content === 'string' ? content : Array.isArray(content) ? content.flatMap(block => block?.type === 'text' ? [block.text] : []).join('\n') : '')
+    const result = { text: text && text.length <= 32000 ? text : null, hasAttachments: Array.isArray(content) && content.some(block => block?.type !== 'text') }
+    if (messages.size >= 40) messages.delete(messages.keys().next().value!)
+    if (result.text) messages.set(key, result)
+    return result
+  }
   const page = await appServer.listTurns({ threadId: source.threadId, sortDirection: 'asc', limit: 1, itemsView: 'full' })
   const turn = page.data.find(t => t.id === source.sourceTurnId)
   const item = turn?.items.find(i => i.type === 'userMessage' && (i.clientId === source.sourceMessageId || i.id === source.sourceMessageId))

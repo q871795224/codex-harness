@@ -28,7 +28,7 @@
 - `src/core/plugins/` 是插件内核和 React host，`src/plugins/` 是内置插件。插件只能通过 `src/extensions/types.ts` 的 context、service、event、slot 契约接入能力。
 - `src-tauri/src/app_server.rs` 是唯一直接接触 Codex App Server 传输协议的模块；React 和插件不得自行连接或拼装协议。
 - Codex 的模型、推理强度、审批、上下文、附件、Skills、MCP 等原生能力属于 Harness 核心，不通过插件绕过核心实现。
-- Skill 的发现、解析、启停和最终列表以共享 App Server daemon 为准，前端不得自行扫描或解析 `SKILL.md`。
+- Codex Skill 的发现、解析、启停和最终列表以共享 App Server daemon 为准，前端不得自行扫描或解析 `SKILL.md`。
 - MCP 是共享 App Server daemon 的全局配置；必须区分配置启用、实际运行、启动失败和认证异常，不能把“已启用”当成“已连接”。
 
 ## Agent Job 与命令

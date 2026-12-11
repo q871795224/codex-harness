@@ -2,7 +2,7 @@
 
 优先使用下面的受控工具。它们只接收结构化目标，不接受自定义脚本、命令或 API 路径。只有受控工具覆盖不了的特殊等待，才申请自定义任务。
 
-所有创建命令都用本 Skill 旁的 `harnessctl.py async-waits TOOL --file FILE`。JSON 公共字段：`id`（固定唯一标识）、`title`、`continuation`（简短后续动作及授权边界）、`target`。`threadId` 默认取进程 `CODEX_THREAD_ID`；不得用界面选中会话替代。当前仅支持 Codex 来源会话。
+所有创建命令都用本 Skill 旁的 `harnessctl.py async-waits TOOL --file FILE`。JSON 公共字段：`id`（固定唯一标识）、`title`、`continuation`（简短后续动作及授权边界）、`target`。`threadId` 默认取进程 `CODEX_HARNESS_THREAD_ID`（Claude）或 `CODEX_THREAD_ID`（Codex）；不得用界面选中会话替代。支持 Codex 和 Claude 来源会话。
 
 | TOOL | target | 完成后行为 |
 | --- | --- | --- |

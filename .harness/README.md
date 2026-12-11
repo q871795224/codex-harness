@@ -6,6 +6,7 @@
 | --- | --- | --- |
 | 产品能力、维护优先级与暂缓方向 | [../ROADMAP.md](../ROADMAP.md) | 讨论功能取舍、后续规划或更新产品文档时 |
 | 了解模块边界、IPC、App Server、插件和 daemon | [architecture.md](architecture.md) | 改动跨层流程、运行时或插件宿主前 |
+| Claude 异步任务、首次工作区选择与会话分支 | [../docs/claude-p1.md](../docs/claude-p1.md)；实现见 [architecture.md](architecture.md#claude-p1-会话能力) | 调整 Claude 续跑、Router 或 fork 前 |
 | Claude 原生执行计划、子 Agent 导航与单独停止 | [../docs/claude-native-progress.md](../docs/claude-native-progress.md)；实现见 [architecture.md](architecture.md#claude-原生进度与子-agent) | 调整 Claude 原生任务展示、历史读取或子 Agent 控制前 |
 | 桌面宠物、大肥鱼素材与播放、独立助理窗口 | [desktop-pet.md](desktop-pet.md)；使用方式见 [桌面宠物](../docs/desktop-pet.md) 与 [Harness 助理](../docs/harness-assistant.md) | 修改桌宠窗口、拖动、命中区、动画或助理跨窗口 IPC 前 |
 | Agent 能力的 Skill／自定义工具选型，以及自有 Skill 源码、分发与加载 | [skills.md](skills.md) | 新增 Agent 能力、考虑工具迁移或接入自有 Skill 前；发布和审计 Skill 暂保留仓库开发用途 |

@@ -180,12 +180,12 @@ function addAssistantText(turn: Turn, text: string, providerMessageId: string, s
   const phase = suffix ? 'commentary' as const : 'final_answer' as const
   const existing = turn.items.find((item) => item.id === itemId)
   if (existing?.type === 'agentMessage') {
-    addTurnItem(turn, { ...existing, text: joinText(existing.text ?? '', text), phase })
+    addTurnItem(turn, { ...existing, text: joinText(existing.text ?? '', text), providerLastMessageId: providerMessageId || existing.providerLastMessageId, phase })
     return
   }
   const user = turn.items.find(item => item.type === 'userMessage')
   addTurnItem(turn, { id: itemId, type: 'agentMessage', text, phase,
-    providerMessageId: providerMessageId || null, providerTurnId: user?.providerMessageId ?? null })
+    providerMessageId: providerMessageId || null, providerLastMessageId: providerMessageId || null, providerTurnId: user?.providerMessageId ?? null })
 }
 
 function applyToolResults(turn: Turn, message: ClaudeSessionMessage): void {

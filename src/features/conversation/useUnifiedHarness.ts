@@ -1,3 +1,4 @@
+import { useClaudeRouting } from '../claude/useClaudeRouting'
 import { nextConversationProvider, type ConversationProvider } from '../../core/domain/conversationProvider'
 import { useSuperbotHarness } from '../superbot/useSuperbotHarness'
 import type { MessageReference } from '../../core/domain/codex'
@@ -35,7 +36,7 @@ export function capabilitiesForProvider(provider: ConversationProvider): Convers
       resume: true,
       queue: true,
       steer: true,
-      fork: false,
+      fork: true,
       skills: false,
       mcpManagement: false,
     }
@@ -81,6 +82,7 @@ export function useUnifiedHarness() {
     })
   }, [claude.refresh, codex.notify, codex.viewMode])
   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null)
+  const claudeRouting = useClaudeRouting(claude, codex.workspaces, selectedThreadId, codex.viewMode === 'archived')
   const previousCodexSelection = useRef<string | null>(null)
   const restoredSelection = useRef(false)
   const [newThreadProvider, setNewThreadProviderState] = useState<ConversationProvider>('codex')
@@ -323,15 +325,12 @@ export function useUnifiedHarness() {
       } catch (error) { codex.notify('无法创建 Superbot 会话', 'error', error); return undefined }
     }
     try {
-      let cwd: string | undefined = relay ? await runtime.relayWorkspaceDirectory() : explicitCwd
-        ?? (currentThread?.harnessRelay ? undefined : currentThread?.cwd || undefined)
-        ?? codex.workspaces.find((workspace) => workspace.root === codex.selectedWorkspaceRoot)?.checkoutRoot
-        ?? codex.workspaces[0]?.checkoutRoot
-      if (!cwd) cwd = (await codex.chooseWorkspace())?.checkoutRoot
-      if (!cwd) return undefined
+      const automatic = !relay && !explicitCwd
+      const cwd = relay ? await runtime.relayWorkspaceDirectory() : explicitCwd ?? await runtime.routerWorkspaceDirectory()
       const id = await claude.createSession(cwd, relay)
+      await claudeRouting.setPending(id, automatic)
       if (selectionRequestRef.current !== requestId) return undefined
-      if (relay) codex.setViewMode('active')
+      codex.setViewMode('active')
       claude.selectSession(id)
       selectedThreadIdRef.current = id
       setSelectedThreadId(id)
@@ -341,7 +340,7 @@ export function useUnifiedHarness() {
       codex.notify(relay ? '无法创建 Claude 路由会话' : '无法创建 Claude 会话', 'error', error)
       return undefined
     }
-  }, [claude, codex, currentThread, superbot.create])
+  }, [claude, claudeRouting.setPending, codex, currentThread, superbot.create])
 
   const createRelayThread = useCallback((provider: ConversationProvider = 'codex') => (
     createThread(provider, undefined, true)
@@ -376,16 +375,26 @@ export function useUnifiedHarness() {
         && userText.trim()
         && shouldGenerateClaudeTitle(session.title, session.providerSessionId, Boolean(claude.activeTurnIds[threadId])))
       if (!session || session.archived) throw new Error('目标会话已不可用，草稿已保留')
-      await claude.sendMessage(threadId, input, mode)
+      const accepted = await claudeRouting.send(threadId, input, mode)
       if (shouldGenerateTitle && session) {
-        void codex.generateConversationTitle(session.id, session.cwd, titleSource ?? userText)
+        void codex.generateConversationTitle(session.id, accepted?.cwd ?? session.cwd, titleSource ?? userText)
           .then((title) => title ? claude.applyGeneratedTitle(session.id, title) : undefined)
           .catch(() => undefined)
       }
       return
     }
     return codex.sendMessage(input, mode, references, titleSource, threadId ?? undefined)
-  }, [claude, codex, noteMessageSubmitted, selectedProvider, selectedThreadId])
+  }, [claude, claudeRouting.send, codex, noteMessageSubmitted, selectedProvider, selectedThreadId])
+
+  const forkThreadAtTurn = useCallback(async (turnId: string) => {
+    if (selectedProvider !== 'claude') return codex.forkThreadAtTurn(turnId)
+    const sourceId = selectedThreadIdRef.current
+    if (!sourceId) return
+    try {
+      const id = await claude.forkSession(sourceId, turnId)
+      if (id && selectedThreadIdRef.current === sourceId) await selectThread(id, 'fork')
+    } catch { /* Claude hook reports failure and keeps the source selected. */ }
+  }, [selectedProvider, codex.forkThreadAtTurn, claude.forkSession, selectThread])
 
   const stopTurn = useCallback(() => {
     if (selectedProvider === 'superbot') return superbot.stop(selectedThreadId!)
@@ -473,9 +482,9 @@ export function useUnifiedHarness() {
     ...(selectedProvider === 'claude' ? claude.busy : {}),
     ...(selectedProvider === 'superbot' ? { createThread: superbot.busy } : {}),
     composer: selectedProvider === 'claude'
-      ? Boolean(claude.busy.composer)
+      ? Boolean(claude.busy.composer || claudeRouting.routing[selectedThreadId ?? ''])
       : selectedThreadId === codex.selectedThreadId && codex.busy.composer,
-    workspaceRouter: selectedThreadId === codex.selectedThreadId && codex.busy.workspaceRouter,
+    workspaceRouter: selectedProvider === 'claude' ? Boolean(claudeRouting.routing[selectedThreadId ?? '']) : selectedThreadId === codex.selectedThreadId && codex.busy.workspaceRouter,
   }
 
   return {
@@ -492,6 +501,11 @@ export function useUnifiedHarness() {
     selectedThreadId,
     currentThread,
     currentDetail,
+    automaticWorkspace: selectedProvider === 'claude' ? Boolean(claudeRouting.automatic[selectedThreadId ?? '']) : codex.automaticWorkspace,
+    currentRoute: selectedProvider === 'claude' ? claudeRouting.records[selectedThreadId ?? ''] ?? null : codex.currentRoute,
+    giveRouteFeedback: (id: string, accurate: boolean, actual: string | null = null) => id.startsWith('claude:') ? claudeRouting.feedback(id, accurate, actual) : codex.giveRouteFeedback(id, accurate, actual),
+    correctRouteWorkspace: (id: string, actual: string | null) => id.startsWith('claude:') ? claudeRouting.correct(id, actual) : codex.correctRouteWorkspace(id, actual),
+    forkingTurnId: selectedProvider === 'claude' ? claude.forkingTurnId : codex.forkingTurnId,
     activeTurnId,
     selectedProvider,
     onTurnCompleted,
@@ -535,10 +549,13 @@ export function useUnifiedHarness() {
     answerApproval,
     refresh,
     loadOlderTurns: selectedProvider !== 'codex' ? async () => undefined : codex.loadOlderTurns,
-    forkThreadAtTurn: selectedProvider !== 'codex' ? async () => undefined : codex.forkThreadAtTurn,
+    forkThreadAtTurn: selectedProvider === 'superbot' ? async () => undefined : forkThreadAtTurn,
     continueAfterFailure: selectedProvider !== 'codex' ? async () => undefined : codex.continueAfterFailure,
     changeThreadWorkspace: selectedProvider === 'superbot' ? async () => { throw new Error('云端会话没有本机工作区') } : selectedProvider === 'claude'
-      ? async (threadId: string, workspaceRoot: string) => { await claude.changeSessionWorkspace(threadId, workspaceRoot) }
+      ? async (threadId: string, workspaceRoot: string) => {
+          try { await claudeRouting.changeWorkspace(threadId, workspaceRoot) }
+          catch (error) { codex.notify('无法切换 Claude 工作区', 'error', error) }
+        }
       : codex.changeThreadWorkspace,
     setThreadDraftContent: selectedProvider !== 'codex' ? () => undefined : codex.setThreadDraftContent,
     searchThreads: async (term: string) => {

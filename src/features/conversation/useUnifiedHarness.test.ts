@@ -14,7 +14,7 @@ describe('conversation provider capabilities', () => {
       resume: true,
       queue: true,
       steer: true,
-      fork: false,
+      fork: true,
       skills: false,
       mcpManagement: false,
     })

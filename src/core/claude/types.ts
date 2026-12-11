@@ -47,6 +47,7 @@ export function isClaudeSessionWorking(activity: ClaudeSessionActivity | undefin
 }
 
 export interface ClaudeSessionRecord {
+  forkedFromId?: string
   harnessRelay?: boolean
   id: string
   providerSessionId: string | null

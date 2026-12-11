@@ -17,6 +17,8 @@ const CLAUDE_SESSION_SETTINGS_KEY = 'claude.sessionSettings'
 export const DEFAULT_CLAUDE_SESSION_TITLE = 'Claude 会话'
 
 export function useClaudeHarness() {
+  const [forkingTurnId, setForkingTurnId] = useState<string | null>(null)
+  const forkingRef = useRef(false)
   const [status, setStatus] = useState<ClaudeRuntimeStatus | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [sessions, setSessions] = useState<ClaudeSessionRecord[]>([])
@@ -209,7 +211,7 @@ export function useClaudeHarness() {
     const current = sessionsRef.current.find((session) => session.id === sessionId)
     if (!current || current.providerSessionId === providerSessionId) return
     historyLoadedRef.current.delete(sessionId)
-    // Native persistence for relay sessions also works without an open conversation.
+    // The native host also saves provider identities for background continuations.
     const saved = current.harnessRelay ? { ...current, providerSessionId } : await runtime.upsertClaudeSession({
       id: current.id,
       providerSessionId,
@@ -226,6 +228,7 @@ export function useClaudeHarness() {
   const beginTurn = useCallback(async (sessionId: string, input: UserInput[], turnId = `claude-turn:${crypto.randomUUID()}`) => {
     const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
     if (!session || input.length === 0) return
+    if (session.archived) throw new Error('来源会话已归档，草稿已保留')
     if (activeTurnIdsRef.current[sessionId]) throw new Error('Claude 会话当前正在运行')
     await settingsLoadRef.current
     if (settingsErrorRef.current) throw new Error('无法读取 Claude 会话模型设置，请重新加载后重试')
@@ -237,7 +240,7 @@ export function useClaudeHarness() {
     const effort = settings.effort
     await loadSessionHistory(sessionId)
     const latestSession = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!latestSession) return
+    if (!latestSession || latestSession.archived) throw new Error('来源会话已不可用，草稿已保留')
     if (activeTurnIdsRef.current[sessionId]) throw new Error('Claude 会话当前正在运行')
     const userItemId = `${turnId}:user`
     const startedAt = Date.now()
@@ -265,7 +268,7 @@ export function useClaudeHarness() {
       return { ...current, [sessionId]: { ...withUser, activeTurnId: turnId } }
     })
     try {
-      await runtime.startClaudeTurn({
+      const receipt = await runtime.startClaudeTurn({
         sessionId,
         providerSessionId: latestSession.providerSessionId,
         turnId,
@@ -276,6 +279,8 @@ export function useClaudeHarness() {
         permissionMode: settings.permissionMode,
         maxTurns: CLAUDE_MAX_TURNS,
       })
+      if (receipt?.accepted === false) throw new Error('Claude 未接受本次发送，请重试')
+      return { turnId, providerMessageId: receipt?.providerMessageId, cwd: latestSession.cwd }
     } catch (error) {
       setDetails((current) => {
         const detail = current[sessionId]
@@ -318,9 +323,9 @@ export function useClaudeHarness() {
   const sendMessage = useCallback(async (sessionId: string, input: UserInput[], mode: 'interject' | 'queue') => {
     if (input.length === 0) return
     if (!activeTurnIdsRef.current[sessionId]) {
-      await beginTurn(sessionId, input)
+      const accepted = await beginTurn(sessionId, input)
       for (const listener of messageAcceptedListenersRef.current) listener(sessionId)
-      return
+      return accepted
     }
     const queued: QueuedSubmission = {
       id: `claude-queue:${crypto.randomUUID()}`,
@@ -700,6 +705,38 @@ export function useClaudeHarness() {
     }
   }, [saveSessionSettings])
 
+  const forkSession = useCallback(async (sessionId: string, turnId: string) => {
+    if (forkingRef.current) return
+    forkingRef.current = true
+    setForkingTurnId(turnId)
+    let createdId: string | undefined
+    try {
+      const source = sessionsRef.current.find(session => session.id === sessionId)
+      if (!source?.providerSessionId || source.harnessRelay) throw new Error('此会话暂不能创建分支')
+      if (activeTurnIdsRef.current[sessionId] || isClaudeSessionWorking(sessionActivitiesRef.current[sessionId])) throw new Error('请等待当前会话及后台任务结束')
+      const boundary = details[sessionId]?.items.filter(entry => entry.turnId === turnId && entry.item.type === 'agentMessage').at(-1)?.item
+      const messageId = boundary?.providerLastMessageId ?? boundary?.providerMessageId
+      if (typeof messageId !== 'string' || !messageId) throw new Error('此轮缺少原生消息边界，请重新加载会话')
+      await settingsLoadRef.current
+      if (settingsErrorRef.current) throw new Error('无法读取来源会话设置')
+      const settings = { ...DEFAULT_CLAUDE_SESSION_SETTINGS, ...settingsRef.current[sessionId] }
+      const binding = await runtime.projectDocThreadBinding(sessionId)
+      const fork = await runtime.forkClaudeHistory(sessionId, source.cwd, source.providerSessionId, messageId)
+      if (!fork.sessionId) throw new Error('Claude 未返回分支 ID')
+      const saved = await runtime.upsertClaudeSession({ id: `claude:${fork.sessionId}`, providerSessionId: fork.sessionId, cwd: source.cwd, title: `${source.title} (fork)` })
+      const child = { ...saved, forkedFromId: sessionId }
+      createdId = child.id
+      setSessions(current => { const next = [child, ...current.filter(session => session.id !== child.id)]; sessionsRef.current = next; return next })
+      await saveSessionSettings(child.id, settings)
+      await runtime.setAppState(`claude.forkSource:${child.id}`, sessionId)
+      if (binding) await runtime.projectDocBindThread(child.id, binding.projectId)
+      selectSession(child.id)
+      notify('已创建分支会话，代码文件仍共用来源工作目录。')
+      return child.id
+    } catch (error) { notify(createdId ? '分支已创建，但设置或项目继承未完成；请检查新会话。' : '无法创建 Claude 会话分支', 'error', error); throw error }
+    finally { forkingRef.current = false; setForkingTurnId(null) }
+  }, [details, notify, saveSessionSettings, selectSession])
+
   const stopTurn = useCallback(async (sessionId: string, propagateError = false) => {
     if (!activeTurnIdsRef.current[sessionId] && !isClaudeSessionWorking(sessionActivitiesRef.current[sessionId])) return
     if (activeTurnIdsRef.current[sessionId]) manualStopRef.current.add(sessionId)
@@ -766,40 +803,23 @@ export function useClaudeHarness() {
     })
   }, [])
 
+  const setSessionCwd = useCallback(async (sessionId: string, cwd: string, unstartedOnly = false) => {
+    const session = sessionsRef.current.find(candidate => candidate.id === sessionId)
+    if (!session || session.archived || session.harnessRelay || !cwd) throw new Error('会话不能切换工作目录')
+    if (activeTurnIdsRef.current[sessionId] || isClaudeSessionWorking(sessionActivitiesRef.current[sessionId])) throw new Error('请等待当前会话及后台任务结束')
+    if (unstartedOnly && session.providerSessionId) throw new Error('会话已经开始，不能自动重选目录')
+    const saved = await runtime.upsertClaudeSession({ id: session.id, providerSessionId: session.providerSessionId, cwd, title: session.title })
+    const next = sessionsRef.current.map(candidate => candidate.id === saved.id ? { ...candidate, ...saved } : candidate)
+    sessionsRef.current = next
+    setSessions(next)
+    setDetails(current => current[sessionId] ? { ...current, [sessionId]: { ...current[sessionId], thread: { ...current[sessionId].thread, cwd } } } : current)
+  }, [])
   const changeSessionWorkspace = useCallback(async (sessionId: string, workspaceRoot: string) => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!workspaceRoot || !session || session.harnessRelay) return
-    if (activeTurnIdsRef.current[sessionId] || isClaudeSessionWorking(sessionActivitiesRef.current[sessionId])) {
-      notify('请先停止或等待当前轮完成，再切换工作目录。', 'warning')
-      return
-    }
-    // The workspace picker passes a workspace root; normalize it to the
-    // checkout root so the session cwd matches how codex threads store cwd.
     const mapped = await runtime.mapThreadWorkspaces([workspaceRoot])
     const workspace = mapped[workspaceRoot]
-    if (!workspace) {
-      notify('所选目录不是可用的 Git checkout。', 'error')
-      return
-    }
-    const cwd = workspace.checkoutRoot
-    if (session.cwd === cwd) return
-    const saved = await runtime.upsertClaudeSession({
-      id: session.id,
-      providerSessionId: session.providerSessionId,
-      cwd,
-      title: session.title,
-    })
-    setSessions((current) => {
-      const next = current.map((candidate) => candidate.id === saved.id ? saved : candidate)
-      sessionsRef.current = next
-      return next
-    })
-    setDetails((current) => {
-      const detail = current[sessionId]
-      if (!detail) return current
-      return { ...current, [sessionId]: { ...detail, thread: { ...detail.thread, cwd } } }
-    })
-  }, [notify])
+    if (!workspace) throw new Error('所选目录不是可用的 Git checkout')
+    await setSessionCwd(sessionId, workspace.checkoutRoot)
+  }, [setSessionCwd])
 
   const setArchived = useCallback(async (sessionId: string, archived: boolean) => {
     await runtime.setClaudeSessionArchived(sessionId, archived)
@@ -819,6 +839,9 @@ export function useClaudeHarness() {
 
   return {
     status,
+    notify,
+    forkSession,
+    forkingTurnId,
     loaded,
     sessions,
     threads,
@@ -848,6 +871,7 @@ export function useClaudeHarness() {
     renameSession,
     applyGeneratedTitle,
     changeSessionWorkspace,
+    setSessionCwd,
     archiveSession: (sessionId: string) => setArchived(sessionId, true),
     unarchiveSession: (sessionId: string) => setArchived(sessionId, false),
   }
@@ -857,6 +881,7 @@ function sessionThread(session: ClaudeSessionRecord, active = false): Thread {
   return {
     id: session.id,
     provider: 'claude',
+    forkedFromId: session.forkedFromId,
     sessionId: session.providerSessionId ?? undefined,
     harnessRelay: session.harnessRelay,
     preview: '',
