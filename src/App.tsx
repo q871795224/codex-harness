@@ -958,7 +958,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
               isWorking={harness.isCurrentWorking}
               pinned={harness.navigation.pinnedThreadIds.includes(harness.currentThread.id)}
               workspaceChanging={Boolean(harness.busy.threadWorkspace || harness.busy.workspaceRouter)}
-              automaticWorkspace={codexConversation && harness.automaticWorkspace}
+              automaticWorkspace={harness.automaticWorkspace}
               canChangeWorkspace={canMutate && !harness.isCurrentWorking && harness.viewMode !== 'archived'}
               projectName={projectBinding.project?.name ?? null}
               onOpenProject={() => {
@@ -1050,7 +1050,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                 workspace={workspace}
                 workspaces={harness.workspaces}
                 workspaceChanging={Boolean(harness.busy.threadWorkspace || harness.busy.workspaceRouter)}
-                automaticWorkspace={codexConversation && harness.automaticWorkspace}
+                automaticWorkspace={harness.automaticWorkspace}
                 initialScrollTop={conversationScrollPositions.current[harness.currentThread.id] ?? null}
                 scrollToLatestRequest={scrollToLatestRequest?.threadId === harness.currentThread.id ? scrollToLatestRequest.sequence : 0}
                 hasOlderTurns={Boolean(harness.currentDetail?.nextTurnsCursor)}
@@ -1067,7 +1067,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                     ? harness.changeThreadWorkspace(threadId, selected.checkoutRoot)
                     : undefined)
                 }}
-                onForkTurn={codexConversation && canMutate && !harness.isCurrentWorking ? (turnId) => void harness.forkThreadAtTurn(turnId) : undefined}
+                onForkTurn={harness.capabilities.fork && (codexConversation || !harness.currentThread.harnessRelay) && canMutate && !harness.isCurrentWorking ? (turnId) => void harness.forkThreadAtTurn(turnId) : undefined}
                 forkingTurnId={harness.forkingTurnId}
                 onOpenThread={(threadId) => void harness.openThread(threadId)}
                 agentApprovalCounts={codexConversation ? Object.fromEntries(Object.entries(harness.approvals).map(([threadId, requests]) => [threadId, requests.length])) : {}}
@@ -1101,7 +1101,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                   <AsyncWaitApprovals threadId={harness.selectedThreadId ?? ''} />
                   {asyncPrefill.error && <p role="alert">异步结果预填失败：{asyncPrefill.error}</p>}
                   {asyncPrefill.tasks.filter(task => task.threadId === harness.selectedThreadId).map(task => <div key={task.id} className="async-wait-panel">「{task.title}」已结束，结果未发送。{' '}<button type="button" onClick={() => void asyncPrefill.insert(task)}>插入结果到输入框</button></div>)}
-                  {codexConversation && harness.currentRoute && <RouterFeedbackCard
+                  {harness.currentRoute && <RouterFeedbackCard
                     key={harness.currentRoute.id}
                     record={harness.currentRoute}
                     onFeedback={(accurate, actual) => harness.giveRouteFeedback(harness.currentRoute!.threadId, accurate, actual)}

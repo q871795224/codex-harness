@@ -1,6 +1,6 @@
 # Codex Harness 产品路线图
 
-更新时间：2026-12-09
+更新时间：2026-12-11
 
 ## 产品定位与取舍
 
@@ -8,7 +8,7 @@ Codex Harness 是本地 Agent 工作台，接入 Codex App Server、Claude Provi
 
 优先维护实际使用频繁的功能，先解决日常流程中的明确摩擦。使用少的能力保留现状，扩展计划在出现具体需求后重新评估，不按历史设计自动排期。
 
-近期扩展方向是完善 Claude 会话的插件能力，以及支持 Superbot 作为路由子会话。项目文档是当前更有价值的上下文维护方式，优先考虑完善它。独立记忆系统、handover、助理和 WSL 暂缓扩展。
+Claude 已补齐异步任务、首次工作区 Router、会话 fork，以及原生计划和子 Agent 展示；Superbot 路由子会话也已完成。下一步继续补齐 Claude 的文件与 Skill 选择。项目文档是当前更有价值的上下文维护方式，优先考虑完善它。独立记忆系统、handover、助理和 WSL 暂缓扩展。
 
 ## 已实现能力
 
@@ -16,12 +16,12 @@ Codex Harness 是本地 Agent 工作台，接入 Codex App Server、Claude Provi
 
 | 方向 | 已实现范围 | 说明与入口 |
 | --- | --- | --- |
-| 会话与 Provider | Codex daemon 复用、历史分页、审批、队列、插话、停止和 fork，模型与执行设置、Skills/MCP 管理及 CLI 更新；Claude 常驻 daemon、历史恢复、模型与推理强度；Superbot 云端会话 | [架构](.harness/architecture.md)、[Superbot](docs/superbot.md) |
-| 工作区 | Git 主工作区与 worktree 归属、工作区搜索、近 30 天使用频次排序、首次发送自动 Router、简介缓存和纠错反馈 | [Router](.harness/workspace-router.md) |
+| 会话与 Provider | Codex daemon 复用、历史分页、审批、队列、插话、停止和 fork，模型与执行设置、Skills/MCP 管理及 CLI 更新；Claude 常驻 daemon、历史恢复、模型与推理强度、原生计划与子 Agent 导航/停止、会话 fork；Superbot 云端会话 | [架构](.harness/architecture.md)、[Superbot](docs/superbot.md) |
+| 工作区 | Git 主工作区与 worktree 归属、工作区搜索、近 30 天使用频次排序、Codex / Claude 首次发送自动 Router、简介缓存和纠错反馈 | [Router](.harness/workspace-router.md) |
 | 项目文档 | 跨会话共享正文、决定与待办条目、修订与软删除、用户发起的中途建项/加入、整文精简归档与恢复；Codex / Claude 共用项目工具 | [条目维护](docs/project-doc-entries.md)、[中途接入](docs/project-doc-onboarding.md)、[精简](docs/project-doc-compaction.md) |
-| Agent 协作 | 原生子 Agent 活动汇总；快捷 Agent 的只读、共享写入和隔离交付；Luna 人工回传；成员与团队的有限自动协作；Codex / Claude 路由父会话派发 Codex 子会话并接收自动回调 | [交互范式与边界](.harness/agent-interaction.md) |
-| 路由会话交互 | 按任务选择子工作区、合并同批回调、父子导航、整组费用；父会话回答子会话原始问题；可点击的派发状态与可展开的回调原文 | [#300](https://github.com/q871795224/codex-harness/pull/300)、[#301](https://github.com/q871795224/codex-harness/pull/301)、[#302](https://github.com/q871795224/codex-harness/pull/302) 均已合入 |
-| 管理与异步等待 | 随 App 分发的 runtime Skill / CLI、设置与插件管理、Codex / Claude 历史和消息引用读取；持久 CI、SDP、SeaTalk、sleep 与需审批的自定义等待 | [管理入口](docs/management.md) |
+| Agent 协作 | 原生子 Agent 活动汇总；快捷 Agent 的只读、共享写入和隔离交付；Luna 人工回传；成员与团队的有限自动协作；Codex / Claude 路由父会话派发 Codex / Superbot 子会话并接收自动回调 | [交互范式与边界](.harness/agent-interaction.md) |
+| 路由会话交互 | 按任务选择子工作区、合并同批回调、父子导航、整组费用；父会话回答子会话原始问题；可点击的派发状态、精简回执与回调展示 | [#300](https://github.com/q871795224/codex-harness/pull/300)、[#301](https://github.com/q871795224/codex-harness/pull/301)、[#302](https://github.com/q871795224/codex-harness/pull/302) 均已合入 |
+| 管理与异步等待 | 随 App 分发的 runtime Skill / CLI、设置与插件管理、Codex / Claude 历史和消息引用读取；Codex / Claude 持久 CI、SDP、SeaTalk、sleep 与需审批的自定义等待 | [管理入口](docs/management.md) |
 | 日常交互 | 未发送草稿、附件与引用、Markdown/Mermaid/图片预览、延迟发送、输入纠正、通知中心、SeaTalk 续聊与中间提问通知 | [架构](.harness/architecture.md)、[SeaTalk](docs/seatalk/README.md) |
 | 插件与交付 | 内置插件、终端、API Workbench、用量分析和费用展示；GoLand/文件行跳转、分支复制、PR/MR 创建入口、工作区发布命令 | [插件设计](docs/phase-2-plugin-system.md)、[GitHub 流程](.harness/github.md) |
 | 独立记忆 | 按钮提炼保存、全局/领域/工作区范围、领域关联、正文与索引查看编辑 | [已实现范围](docs/memory/phase-1/README.md) |
@@ -31,12 +31,12 @@ Codex Harness 是本地 Agent 工作台，接入 Codex App Server、Claude Provi
 ## 当前优先级
 
 1. 维护高频会话流程。优先处理发送/恢复、输入与提问、工作区选择、路由会话派发/回调、费用展示等实际使用中出现的问题。
-2. 完善 Claude 会话的插件能力。梳理目前只开放给 Codex 的插件及其底层依赖，逐项补齐 Claude 所需的 service、事件和界面适配，开放通用能力。轨迹、Luna、会话启动器目前声明为 Codex 专用，作为首批盘点对象；具体范围按使用频率和 Provider 能力确定，不能只改可见性声明。
-3. 支持 Superbot 作为路由子会话。让路由父会话能够把合适的任务派给公司 Superbot 云端执行，以减少用户本地 Codex / Claude 额度消耗。需要补齐子会话 Provider 选择、创建与续发、状态和结果读取、完成回调及父子导航；Superbot 沿用云端环境，本机 checkout、文件、Skills/MCP 不自动共享。该方向尚未实现，当前路由子会话仍为 Codex。
+2. Claude P2：补齐 `@` 文件搜索与 `$skill` 选择，沿用共享 Composer 和各 Provider 的原生发现能力。P1 的异步任务、首次 Router 和 fork 已完成，见 [使用与验证](docs/claude-p1.md)。
+3. Claude P3：轨迹、Luna、MCP、用量分析、长历史和失败恢复。Claude 会话启动器（Radar 插件）明确不做；结构化提问已确认 SDK 支持，排期另定。
 4. 优先考虑完善项目文档。围绕已有的读取、保存、决定与待办维护、跨会话接续和精简流程收集具体卡点，再确定改动；当前不预设新的功能清单。
 5. 配套维护工程质量与文档。功能交付时同步其使用说明和实现边界；路线图只维护能力与优先级，发布门禁与测试步骤分别引用对应文档。
 
-Claude 插件扩展沿用 [插件契约](src/extensions/types.ts) 与各 Provider 的能力边界；Superbot 子会话扩展沿用 [云端会话边界](docs/superbot.md) 和 [路由协作语义](.harness/agent-interaction.md#十路由会话relay)。以上为后续方向，本节不代表功能已经开放。
+Claude 插件扩展沿用 [插件契约](src/extensions/types.ts) 与各 Provider 的能力边界；Superbot 子会话扩展沿用 [云端会话边界](docs/superbot.md) 和 [路由协作语义](.harness/agent-interaction.md#十路由会话relay)。未完成项按上述优先级推进，已完成范围以本页实现清单及使用文档为准。
 
 ## 暂缓扩展
 

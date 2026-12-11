@@ -130,7 +130,7 @@ export function ConversationHeader({ environmentLabel, readOnly = false, renameD
           </>}
           {thread.forkedFromId && (
             <button type="button" className="thread-origin" onClick={() => onOpenThread?.(thread.forkedFromId!)} title="打开分支来源会话">
-              <GitFork size={12} />来自 {thread.forkedFromId.slice(0, 8)}
+              <GitFork size={12} />来自 {thread.forkedFromId.replace(/^claude:/, '').slice(0, 8)}
             </button>
           )}
           {!environmentLabel && <>
@@ -396,7 +396,7 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
                     <WorkspacePicker
                       value={automaticWorkspace ? '' : workspace?.root ?? ''}
                       workspaces={workspaces}
-                      allowAutomatic={provider === 'codex'}
+                      allowAutomatic
                       disabled={workspaceChanging}
                       onChange={onWorkspaceChange}
                       onChooseDirectory={onChooseWorkspace}

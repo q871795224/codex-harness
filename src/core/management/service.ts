@@ -167,7 +167,7 @@ export function createManagementHandler(get: () => ManagementContext) {
       case 'router.setFeedback':
       case 'router.correct': {
         const id = text(p, 'threadId')
-        if (id.startsWith('claude:') || !h.threads.some(t => t.id === id)) throw new Error('请先在Harness加载目标Codex会话')
+        if (id.startsWith('superbot:') || !h.threads.some(t => t.id === id)) throw new Error('请先在 Harness 加载目标 Codex 或 Claude 会话')
         const record = await readRouteRecord(id)
         if (!record || record.status !== 'started') throw new Error('该会话没有已启动的Router任务')
         const accurate = method === 'router.correct' ? false : boolean(p, 'accurate')

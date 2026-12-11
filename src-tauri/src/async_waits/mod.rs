@@ -167,6 +167,7 @@ struct PauseEvent {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct PauseParams {
+    #[serde(alias = "sessionId")]
     thread_id: Option<String>,
     turn: Option<PauseTurn>,
 }
@@ -179,6 +180,8 @@ fn pause_event_thread(payload: &str) -> Option<(String, bool)> {
     let event: PauseEvent = serde_json::from_str(payload).ok()?;
     if matches!(event.method.as_str(), "thread/archived" | "thread/deleted") {
         event.params.thread_id.map(|thread| (thread, false))
+    } else if event.method == "turn/interrupted" {
+        event.params.thread_id.map(|thread| (thread, true))
     } else if event.method == "turn/completed"
         && event.params.turn.and_then(|t| t.status).as_deref() == Some("interrupted")
     {
@@ -235,9 +238,9 @@ impl WaitTransport for ProviderWaitTransport {
         Box::pin(async move {
             if thread.starts_with("claude:") {
                 return self.store.claude_session(thread)?
-                    .filter(|session| session.harness_relay && !session.archived)
+                    .filter(|session| !session.archived)
                     .map(|session| session.cwd)
-                    .ok_or("Claude 路由会话已归档或不存在".into());
+                    .ok_or("Claude 会话已归档或不存在".into());
             }
             self.codex.wait_thread_cwd(thread).await
         })
@@ -248,7 +251,7 @@ impl WaitTransport for ProviderWaitTransport {
         preferences: Option<&'a str>,
     ) -> futures_util::future::BoxFuture<'a, Result<WaitThreadState, String>> {
         if thread.starts_with("claude:") {
-            Box::pin(self.claude.prepare_relay_continuation(thread))
+            Box::pin(self.claude.prepare_wait_continuation(thread))
         } else {
             Box::pin(self.codex.prepare_wait_continuation(thread, preferences))
         }
@@ -261,7 +264,7 @@ impl WaitTransport for ProviderWaitTransport {
         context: Value,
     ) -> futures_util::future::BoxFuture<'a, Result<Option<String>, String>> {
         if thread.starts_with("claude:") {
-            Box::pin(self.claude.start_relay_continuation(thread, id, message, context))
+            Box::pin(self.claude.start_wait_continuation(thread, id, message, context))
         } else {
             Box::pin(async move {
                 self.codex.start_wait_continuation(thread, id, message, context).await.map(Some)
@@ -313,8 +316,9 @@ impl AsyncWaits {
             error: std::sync::Mutex::new(None),
             gate: tokio::sync::Mutex::new(()),
         });
+        for channel in ["app-server:event", "claude:event"] {
         let weak = Arc::downgrade(&this);
-        events.listen("app-server:event", move |event| {
+        events.listen(channel, move |event| {
             if let (Some(thread), Some(this)) =
                 (completed_turn_thread(event.payload()), weak.upgrade())
             {
@@ -336,6 +340,7 @@ impl AsyncWaits {
                 });
             }
         });
+        }
         Ok(this)
     }
     fn changed(&self) {
@@ -1427,6 +1432,7 @@ mod tests {
             let mut spec = input(dir.path(), &format!("builtin-{i}"), "{}");
             spec.checker_path.clear();
             spec.target = target;
+            spec.thread_id = "claude:ordinary".into();
             let mut task = waits.create(spec).await.unwrap();
             assert!(task.approved);
             task.status = "ready".into();
@@ -1546,4 +1552,32 @@ print(__import__('json').dumps(main(SPEC, lambda *args: '{"id":42,"sha":"aaaaaaa
         assert_eq!(observed.status, "ready");
         assert!(observed.summary.contains("failed"));
     }
+    #[tokio::test]
+    async fn ordinary_claude_custom_wait_preserves_approval_and_busy_delivery_after_restart() {
+        let (dir, waits, server) = fixture();
+        let mut spec = input(dir.path(), "claude-custom", r#"{"status":"ready","summary":"ready"}"#);
+        spec.thread_id = "claude:ordinary".into();
+        let task = waits.create(spec).await.unwrap();
+        assert_eq!(task.status, "awaitingApproval");
+        waits.tick().await.unwrap();
+        assert!(server.calls.lock().unwrap().is_empty());
+        let waits = AsyncWaits { store:WaitStore::open(dir.path().join("waits")).unwrap(), ..waits };
+        waits.review(&task.id, task.revision, true).await.unwrap();
+        server.busy.store(true, Ordering::SeqCst);
+        waits.tick().await.unwrap();
+        assert_eq!(waits.list().unwrap().data[0].status, "ready");
+        assert!(server.calls.lock().unwrap().is_empty());
+        server.busy.store(false, Ordering::SeqCst);
+        waits.tick().await.unwrap();
+        assert_eq!(waits.list().unwrap().data[0].status, "delivered");
+        assert_eq!(server.calls.lock().unwrap().len(), 1);
+        waits.tick().await.unwrap();
+        assert_eq!(server.calls.lock().unwrap().len(), 1);
+    }
+    #[test]
+    fn claude_interrupt_events_pause_only_the_originating_waits() {
+        assert_eq!(pause_event_thread(r#"{"method":"turn/interrupted","params":{"sessionId":"claude:ordinary"}}"#),Some(("claude:ordinary".into(),true)));
+        assert_eq!(pause_event_thread(r#"{"method":"turn/completed","params":{"sessionId":"claude:ordinary"}}"#),None);
+    }
+
 }

@@ -91,7 +91,7 @@ try {
 } catch {
   sdk = await import('./sdk.mjs')
 }
-const { getSessionMessages, getSubagentMessages, listSubagents, query, createSdkMcpServer } = sdk
+const { getSessionMessages, getSubagentMessages, listSubagents, forkSession, query, createSdkMcpServer } = sdk
 
 const PROTOCOL_VERSION = 5
 const MAX_REPLAY_EVENTS = 5_000
@@ -465,7 +465,7 @@ function finishTurn(runtime, status, message) {
 }
 
 function userBackgroundTasks(runtime) {
-  return [...runtime.backgroundTasks.values()].filter(task => !task.ambient)
+  return [...(runtime?.backgroundTasks.values() ?? [])].filter(task => !task.ambient)
 }
 
 function sessionActivity(runtime) {
@@ -700,7 +700,7 @@ async function startTurn(params, client) {
     const permissionMode = params.permissionMode ?? 'default'
     const settings = { cwd: params.cwd, model: params.model ?? null, effort: params.effort ?? null,
       permissionMode, maxTurns: params.maxTurns ?? DEFAULT_MAX_TURNS,
-      projectTools: params.projectTools ?? [], relayInstructions: params.relayInstructions ?? null }
+      projectTools: params.projectTools ?? [], runtimePlugin: params.runtimePlugin ?? null, relayInstructions: params.relayInstructions ?? null }
     const relay = Boolean(settings.relayInstructions)
     const env = await queryEnvironment(relay)
     const key = createHash('sha256').update(JSON.stringify([settings,
@@ -729,6 +729,7 @@ async function startTurn(params, client) {
         ...(params.effort ? { effort: params.effort } : {}),
         ...(claudePath ? { pathToClaudeCodeExecutable: claudePath } : {}),
         settingSources: runtime.relay ? [] : ['user', 'project', 'local'], permissionMode,
+        ...(!runtime.relay && settings.runtimePlugin ? { plugins: [{ type: 'local', path: settings.runtimePlugin }] } : {}),
         ...(runtime.relay ? {
           tools: [],
           extraArgs: await relayPromptArgs(env),
@@ -758,6 +759,7 @@ async function startTurn(params, client) {
     emit('turn/started', { sessionId, turnId })
     emit('message/user', { sessionId, turnId, itemId: `${turnId}:user`, providerMessageId: active.providerMessageId, content: params.input ?? [] })
     runtime.input.push(message)
+    return { turnId, providerMessageId: active.providerMessageId }
   } catch (error) {
     if (activeTurns.get(sessionId) === active) activeTurns.delete(sessionId)
     throw error
@@ -900,6 +902,26 @@ async function scopedTranscript(providerSessionId, agentId) {
   return null
 }
 
+async function sessionMessagesAt(providerSessionId, cwd) {
+  const options = cwd ? { dir: cwd } : {}
+  const messages = await getSessionMessages(providerSessionId, options)
+  // A user may change the execution cwd after a conversation has started.
+  // Native history stays under its original project; the UUID still identifies it.
+  return messages.length || !cwd ? { messages, options } : { messages: await getSessionMessages(providerSessionId), options: {} }
+}
+
+async function forkHistory(params) {
+  if (typeof forkSession !== 'function') throw new Error('当前 Claude SDK 不支持会话分支')
+  const runtime = sessionQueries.get(params.sessionId)
+  if (activeTurns.has(params.sessionId) || runtime?.busy || userBackgroundTasks(runtime).length) throw new Error('请等待 Claude 会话及后台任务结束后再创建分支')
+  if (!params.providerSessionId || !params.cwd || !params.upToMessageId) throw new Error('Claude 分支缺少来源或消息边界')
+  const { messages, options } = await sessionMessagesAt(params.providerSessionId, params.cwd)
+  if (!messages.some(message => message.uuid === params.upToMessageId && message.type === 'assistant' && !message.parent_tool_use_id)) {
+    throw new Error('分支边界已不可用，请重新加载来源会话')
+  }
+  return forkSession(params.providerSessionId, { ...options, upToMessageId: params.upToMessageId })
+}
+
 async function readHistory(params) {
   const providerSessionId = typeof params.providerSessionId === 'string'
     ? params.providerSessionId.trim()
@@ -910,7 +932,7 @@ async function readHistory(params) {
   }
 
   const cwd = typeof params.cwd === 'string' && params.cwd ? params.cwd : undefined
-  const sdkMessages = await getSessionMessages(providerSessionId, cwd ? { dir: cwd } : {})
+  const { messages: sdkMessages } = await sessionMessagesAt(providerSessionId, cwd)
   const raw = await scopedTranscript(providerSessionId)
   const byId = new Map((raw ?? []).map(message => [message.uuid, message]))
   const messages = sdkMessages.map(message => ({ ...message, tool_use_result: byId.get(message.uuid)?.toolUseResult ?? byId.get(message.uuid)?.tool_use_result ?? message.tool_use_result ?? message.toolUseResult }))
@@ -955,10 +977,11 @@ async function nativeAgents(params) {
   const providerSessionId = state.providerSessionId || params.providerSessionId
   const agents = new Map(state.agents)
   if (providerSessionId && typeof listSubagents === 'function') {
-    const ids = await listSubagents(providerSessionId, { dir: state.cwd })
+    let ids = await listSubagents(providerSessionId, { dir: state.cwd })
+    if (!ids.length) ids = await listSubagents(providerSessionId)
     await Promise.all(ids.filter(id => !agents.has(id)).map(async id => {
       const first = typeof getSubagentMessages === 'function'
-        ? (await getSubagentMessages(providerSessionId, id, { dir: state.cwd, limit: 1 }))[0] : null
+        ? (await getSubagentMessages(providerSessionId, id, { limit: 1 }))[0] : null
       const agent = { id, toolUseId: first?.parent_tool_use_id ?? undefined,
         title: `Agent ${id.slice(0, 8)}`, status: 'unknown', background: false }
       // A task_started event may have arrived during the disk read.
@@ -1014,7 +1037,8 @@ function sessionStatus(params) {
     sessionId: params.sessionId,
     providerSessionId: state.providerSessionId,
     active: Boolean(active),
-    backgroundTaskCount: sessionQueries.get(params.sessionId)?.backgroundTasks.size ?? 0,
+    busy: Boolean(sessionQueries.get(params.sessionId)?.busy),
+    backgroundTaskCount: userBackgroundTasks(sessionQueries.get(params.sessionId)).length,
     turnId: active?.turnId ?? null,
     lastTurnStatus: state.lastStatus,
     lastResult: state.lastResult,
@@ -1031,7 +1055,7 @@ async function handle(client, request) {
   const { id, method, params = {} } = request
   if (method === 'initialize') {
     const lastEventSeq = Number.isSafeInteger(params.lastEventSeq) ? params.lastEventSeq : 0
-    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', relaySessions: true, runtimeId, ...runtimeSnapshot() })
+    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', relaySessions: true, waitContinuations: true, runtimeId, ...runtimeSnapshot() })
     for (const event of replayEvents) {
       if (event.seq > lastEventSeq) send(client, { ...event, replayed: true })
     }
@@ -1047,6 +1071,10 @@ async function handle(client, request) {
   }
   if (method === 'provider/skills') {
     respond(client, id, await listSkills(params))
+    return
+  }
+  if (method === 'session/fork') {
+    respond(client, id, await forkHistory(params))
     return
   }
   if (method === 'session/history') {
@@ -1081,15 +1109,15 @@ async function handle(client, request) {
     return
   }
   if (method === 'turn/start') {
-    if (activeTurns.has(params.sessionId)) {
-      if (params.relayContinuation === true && params.relayInstructions) {
+    if (activeTurns.has(params.sessionId) || (params.waitContinuation === true && (sessionQueries.get(params.sessionId)?.busy || userBackgroundTasks(sessionQueries.get(params.sessionId)).length > 0))) {
+      if (params.waitContinuation === true || (params.relayContinuation === true && params.relayInstructions)) {
         respond(client, id, { accepted: false, reason: 'busy' })
         return
       }
       throw new Error('该 Claude 会话已有运行中的 turn')
     }
-    await startTurn(params, client)
-    respond(client, id, { accepted: true })
+    const started = await startTurn(params, client)
+    respond(client, id, { accepted: true, ...started })
     return
   }
   if (method === 'turn/interrupt') {

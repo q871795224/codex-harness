@@ -49,6 +49,7 @@ export function reduceClaudeEvent(detail: ThreadDetail, event: ClaudeAdapterEven
       turnId,
       item: { id: itemId, type: 'agentMessage', text, phase: 'final_answer',
         providerMessageId: existing?.providerMessageId ?? stringParam(params, 'providerMessageId'),
+        providerLastMessageId: stringParam(params, 'providerMessageId') ?? existing?.providerLastMessageId,
         providerTurnId: user?.providerMessageId ?? null },
     })
   }

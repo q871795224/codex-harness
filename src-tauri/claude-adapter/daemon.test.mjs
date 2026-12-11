@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createHash } from 'node:crypto'
-import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, copyFile, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import net from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -896,4 +896,70 @@ test('native history recovers attachment-linked messages and structured results 
   await writeFile(outside,'{"private":true}')
   await symlink(outside,file)
   await assert.rejects(daemon.request('session/agentHistory',{...params,agentId:'agent-one'}), /超出项目目录/)
+})
+
+test('forks only at a main assistant boundary without starting a query', async t => {
+  const daemon = await fixture(t, `
+export async function getSessionMessages(){return [
+ {type:'user',uuid:'u'}, {type:'assistant',uuid:'first'},
+ {type:'assistant',uuid:'last'}, {type:'assistant',uuid:'child',parent_tool_use_id:'spawn'},
+ {type:'user',uuid:'later'}, {type:'assistant',uuid:'later-answer'}]}
+export async function forkSession(id,options){return {sessionId:'forked',source:id,...options}}
+export function query(){throw new Error('fork must not invoke a model')}
+`)
+  const params = {sessionId:'parent',providerSessionId:'provider',cwd:daemon.home,upToMessageId:'last'}
+  assert.deepEqual(await daemon.request('session/fork',params),{sessionId:'forked',source:'provider',dir:daemon.home,upToMessageId:'last'})
+  for(const upToMessageId of ['u','child','missing']) await assert.rejects(daemon.request('session/fork',{...params,upToMessageId}),/边界/)
+})
+
+test('defers ordinary Claude wait continuation while busy and resumes the stored provider identity',async t=>{
+  const source = liveSdkFixture.replace('export function query({ prompt, options }) {', `export function query({ prompt, options }) {
+    if(options.cwd.endsWith('/bad')) throw new Error('wrong cwd')`)
+  const daemon=await fixture(t,source+`
+export async function forkSession(){ return {sessionId:'unused'} }
+`)
+  assert.equal((await daemon.request('initialize')).waitContinuations,true)
+  await startLiveTurn(daemon,'first','background',{providerSessionId:'resume-provider',runtimePlugin:'/fixture/plugin'})
+  await terminalEvent(daemon,'first')
+  assert.deepEqual(await daemon.request('turn/start',{sessionId:'session',turnId:'auto',cwd:daemon.home,input:[{type:'text',text:'continue'}],waitContinuation:true}),{accepted:false,reason:'busy'})
+  await assert.rejects(daemon.request('session/fork',{sessionId:'session',providerSessionId:'resume-provider',cwd:daemon.home,upToMessageId:'x'}),/SDK|后台任务/)
+  const receipt = daemon.messages.find(value=>value.method==='message/user'&&value.params.turnId==='first')
+  assert.ok(receipt.params.providerMessageId)
+})
+
+test('loads the native management plugin into ordinary Claude queries without affecting relay isolation', async t=>{
+  const daemon=await fixture(t,`
+export async function getSessionMessages(){return []}
+export function query({prompt,options}){return {
+ async initializationResult(){return {}},
+ async *[Symbol.asyncIterator](){for await (const message of prompt){
+  yield {type:'result',subtype:'success',session_id:'provider',user_message_uuid:message.uuid,result:JSON.stringify({plugins:options.plugins,resume:options.resume,thread:options.env.CODEX_HARNESS_THREAD_ID})}
+  yield {type:'system',subtype:'session_state_changed',state:'idle'}
+ }}
+}}
+`)
+  const accepted=await startLiveTurn(daemon,'ordinary','normal',{providerSessionId:'saved-provider',runtimePlugin:'/fixture/managed-plugin'})
+  assert.equal(accepted.accepted,true)
+  assert.equal(typeof accepted.providerMessageId,'string')
+  const result=JSON.parse((await terminalEvent(daemon,'ordinary')).params.result)
+  assert.deepEqual(result,{plugins:[{type:'local',path:'/fixture/managed-plugin'}],resume:'saved-provider',thread:'session'})
+})
+
+test('official SDK fork truncates at the selected assistant UUID and leaves the source intact', async t => {
+  const sdkUrl = new URL('../../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs', import.meta.url).href
+  const daemon = await fixture(t, `export { getSessionMessages, forkSession } from ${JSON.stringify(sdkUrl)}; export function query(){ throw new Error('must not start a model') }`)
+  const id='11111111-1111-4111-8111-111111111111'
+  const folder=join(daemon.home,'.claude','projects',(await realpath(daemon.home)).replace(/[^a-zA-Z0-9]/g,'-'))
+  await mkdir(folder,{recursive:true})
+  const ids=['22222222-2222-4222-8222-222222222222','33333333-3333-4333-8333-333333333333','44444444-4444-4444-8444-444444444444','55555555-5555-4555-8555-555555555555']
+  const lines=ids.map((uuid,index)=>({type:index%2?'assistant':'user',uuid,parentUuid:index?ids[index-1]:null,sessionId:id,cwd:daemon.home,isSidechain:false,timestamp:new Date().toISOString(),message:{role:index%2?'assistant':'user',content:[{type:'text',text:'fixture-'+index}]}}))
+  await writeFile(join(folder,id+'.jsonl'),lines.map(line=>JSON.stringify(line)).join('\n')+'\n')
+  const before=await readFile(join(folder,id+'.jsonl'),'utf8')
+  const otherCwd=join(daemon.home,'new-execution-cwd');await mkdir(otherCwd)
+  const fork=await daemon.request('session/fork',{sessionId:'source',providerSessionId:id,cwd:otherCwd,upToMessageId:ids[1]})
+  assert.notEqual(fork.sessionId,id)
+  const history=await daemon.request('session/history',{sessionId:'fork',providerSessionId:fork.sessionId,cwd:otherCwd})
+  assert.equal(history.messages.length,2)
+  assert.equal(history.messages[1].message.content[0].text,'fixture-1')
+  assert.equal(await readFile(join(folder,id+'.jsonl'),'utf8'),before)
 })

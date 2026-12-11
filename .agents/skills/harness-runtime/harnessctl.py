@@ -243,7 +243,7 @@ def operation(args):
             kind = params.get("target", {}).get("type", "custom")
             expected = {"ci": {"gitlabCi", "githubCi"}, "sdp": {"sdp"}, "seatalk": {"seatalk"}, "sleep": {"sleep"}, "custom": {"custom"}}
             if action in expected and kind not in expected[action]: raise ClientError("工具类型与 target.type 不匹配")
-            params.setdefault("threadId", os.environ.get("CODEX_THREAD_ID"))
+            params.setdefault("threadId", os.environ.get("CODEX_HARNESS_THREAD_ID") or os.environ.get("CODEX_THREAD_ID"))
             if not params.get("threadId"): raise ClientError("需要来源 threadId 或 CODEX_THREAD_ID，不能用当前选中会话代替")
             return "asyncWaits.create", params
         return "asyncWaits.action", {"id": args.id, "action": action}

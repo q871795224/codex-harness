@@ -71,6 +71,8 @@ pub struct ClaudeSessionInput {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClaudeSession {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub forked_from_id: Option<String>,
     pub harness_relay: bool,
     pub id: String,
     pub provider_session_id: Option<String>,
@@ -373,12 +375,12 @@ impl HarnessStore {
         read_claude_session(&connection, id)
     }
 
-    pub fn save_claude_relay_provider_id(&self, id: &str, provider_id: &str) -> Result<(), String> {
+    pub fn save_claude_provider_id(&self, id: &str, provider_id: &str) -> Result<(), String> {
         let connection = self.connection.lock().map_err(|_| "本地状态库锁不可用")?;
         connection.execute(
             "UPDATE claude_sessions SET provider_session_id = ?2, updated_at = ?3 WHERE session_id = ?1
              AND (provider_session_id IS NULL OR provider_session_id <> ?2)
-             AND EXISTS (SELECT 1 FROM app_state WHERE state_key = 'relaySession:' || ?1 AND state_value = '1')",
+",
             params![id, provider_id, now_ms()],
         ).map_err(|error| format!("无法保存 Claude 路由会话 ID: {error}"))?;
         Ok(())
@@ -416,6 +418,10 @@ impl HarnessStore {
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(|error| format!("无法保存 Claude 会话索引: {error}"))?;
         let existing = read_claude_session(&transaction, &input.id)?;
+        if existing.as_ref().is_some_and(|session| !session.harness_relay && session.provider_session_id.is_some()
+            && input.provider_session_id.is_none() && session.cwd != input.cwd) {
+            return Err("Claude 会话已在其他客户端开始，请刷新后再切换目录".into());
+        }
         let existing_relay = existing.as_ref().filter(|session| session.harness_relay);
         if input.relay {
             if existing.is_some() {
@@ -445,7 +451,7 @@ impl HarnessStore {
                     existing_relay.map_or(input.cwd.as_str(), |session| &session.cwd),
                     input.title.trim(),
                     now,
-                    existing_relay.is_some_and(|session| session.archived),
+                    existing.as_ref().is_some_and(|session| session.archived),
                 ],
             )
             .map_err(|error| format!("无法保存 Claude 会话索引: {error}"))?;
@@ -1036,7 +1042,8 @@ fn plugin_run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PluginRun> {
 }
 
 const CLAUDE_SESSION_SELECT: &str = "SELECT session_id, provider_session_id, cwd, title, archived, created_at, updated_at,
-    EXISTS (SELECT 1 FROM app_state WHERE state_key = 'relaySession:' || session_id AND state_value = '1')
+    EXISTS (SELECT 1 FROM app_state WHERE state_key = 'relaySession:' || session_id AND state_value = '1'),
+    (SELECT state_value FROM app_state WHERE state_key = 'claude.forkSource:' || session_id)
     FROM claude_sessions";
 
 fn read_claude_session(connection: &Connection, id: &str) -> Result<Option<ClaudeSession>, String> {
@@ -1055,6 +1062,7 @@ fn claude_session_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ClaudeSe
         created_at: row.get(5)?,
         updated_at: row.get(6)?,
         harness_relay: row.get(7)?,
+        forked_from_id: row.get(8)?,
     })
 }
 
@@ -1169,6 +1177,28 @@ mod tests {
     }
 
     #[test]
+    fn ordinary_claude_provider_identity_and_archive_survive_background_updates() {
+        let dir = TestDir::new();
+        let input = ClaudeSessionInput { id:"claude:ordinary".into(), provider_session_id:None, cwd:"/fixture".into(), title:"task".into(), relay:false };
+        let store = HarnessStore::open_at(dir.0.clone()).unwrap();
+        store.upsert_claude_session(&input).unwrap();
+        store.save_claude_provider_id(&input.id, "native-provider").unwrap();
+        store.set_claude_session_archived(&input.id, true).unwrap();
+        store.upsert_claude_session(&input).unwrap();
+        drop(store);
+        let store = HarnessStore::open_at(dir.0.clone()).unwrap();
+        let session = store.claude_session(&input.id).unwrap().unwrap();
+        assert!(session.archived);
+        assert_eq!(session.provider_session_id.as_deref(), Some("native-provider"));
+        assert!(!session.harness_relay);
+        store.set_app_state(&format!("claude.forkSource:{}", input.id), "claude:parent").unwrap();
+        assert_eq!(store.list_claude_sessions(true).unwrap()[0].forked_from_id.as_deref(), Some("claude:parent"));
+        let stale = ClaudeSessionInput { cwd:"/wrong-directory".into(), ..input };
+        assert!(store.upsert_claude_session(&stale).is_err());
+        assert_eq!(store.claude_session(&stale.id).unwrap().unwrap().cwd, "/fixture");
+    }
+
+    #[test]
     fn claude_relay_identity_and_resume_id_survive_rename_and_archive() {
         let directory = TestDir::new();
         let id = "claude:relay";
@@ -1184,7 +1214,7 @@ mod tests {
             let session = store.upsert_claude_session(&input).unwrap();
             assert!(session.harness_relay);
             assert!(crate::relay_sessions::is_relay(&store, id).unwrap());
-            store.save_claude_relay_provider_id(id, "native-session").unwrap();
+            store.save_claude_provider_id(id, "native-session").unwrap();
             store.set_claude_session_archived(id, true).unwrap();
         }
 

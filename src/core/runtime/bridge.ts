@@ -235,6 +235,10 @@ export const runtime = {
     return invoke<ClaudeSessionRecord>('upsert_claude_session', { input })
   },
 
+  forkClaudeHistory(sessionId: string, cwd: string, providerSessionId: string, upToMessageId: string): Promise<{ sessionId: string }> {
+    return this.claudeRequest('session/fork', { sessionId, cwd, providerSessionId, upToMessageId })
+  },
+
   readClaudeHistory(sessionId: string, cwd: string, providerSessionId: string): Promise<ClaudeSessionHistory> {
     return this.claudeRequest<ClaudeSessionHistory>('session/history', { sessionId, cwd, providerSessionId })
   },
@@ -255,7 +259,7 @@ export const runtime = {
     return invoke<void>('set_claude_session_archived', { sessionId, archived })
   },
 
-  startClaudeTurn(input: ClaudeTurnStartInput): Promise<{ accepted: boolean }> {
+  startClaudeTurn(input: ClaudeTurnStartInput): Promise<{ accepted: boolean; providerMessageId?: string }> {
     return this.claudeRequest('turn/start', input as unknown as JsonObject)
   },
 

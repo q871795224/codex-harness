@@ -192,9 +192,6 @@ impl WaitStore {
     ) -> Result<WaitTask, String> {
         let _guard = self.writer()?;
         let path = self.path(&input.id)?;
-        if input.thread_id.starts_with("claude:") && !matches!(input.target, Target::Session { .. }) {
-            return Err("Claude 路由会话只支持子会话自动回调".into());
-        }
         if input.thread_id.is_empty()
             || input.title.trim().is_empty()
             || input.title.len() > 200

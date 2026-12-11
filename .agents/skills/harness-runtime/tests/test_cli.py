@@ -75,6 +75,16 @@ class CLITest(unittest.TestCase):
         self.assertEqual(self.calls[0]['params'], {'reference': reference})
         self.assertEqual(json.loads(out)['result']['reference'], reference)
 
+    def test_creation_uses_claude_origin_before_inherited_codex_origin(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'request.json'
+            path.write_text(json.dumps({'id': 'wait', 'title': 'wait', 'continuation': 'check', 'target': {'type': 'sleep', 'wakeAt': 12345}}))
+            args = cli.parser().parse_args(['async-waits', 'sleep', '--file', str(path)])
+            with patch.dict(os.environ, {'CODEX_HARNESS_THREAD_ID': 'claude:origin', 'CODEX_THREAD_ID': 'unrelated'}):
+                method, params = cli.operation(args)
+            self.assertEqual(method, 'asyncWaits.create')
+            self.assertEqual(params['threadId'], 'claude:origin')
+
     def test_creation_uses_origin_environment_and_one_request(self):
         file = self.root / 'wait.json'
         file.write_text(json.dumps({'id': 'wait-one', 'title': 'Wait', 'checkerPath': '/tmp/check.py', 'continuation': 'Review'}))

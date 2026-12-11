@@ -110,7 +110,7 @@ it('waits for settings hydration before allowing a continuation', async () => {
   vi.mocked(runtime.getAppState).mockImplementation(key => key === settingsKey ? new Promise(resolve => { hydrate = resolve }) : Promise.resolve(null))
   const { result } = renderHook(() => useClaudeHarness())
   await waitFor(() => expect(result.current.loaded).toBe(true))
-  let sending!: Promise<void>
+  let sending!: ReturnType<typeof result.current.sendMessage>
   act(() => { sending = result.current.sendMessage(session.id, [textInput('continue')], 'queue') })
   expect(runtime.startClaudeTurn).not.toHaveBeenCalled()
   await act(async () => { hydrate(storage.get(settingsKey)!); await sending })
