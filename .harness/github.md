@@ -86,6 +86,6 @@ Agent 可以使用当前环境提供的 GitHub 工具、GitHub CLI 或 GitHub AP
 
 Codex Harness 的 GitHub 正式发布使用本项目 workspace 专属的“发布”快捷命令，不使用 Quick Agent。命令仅以本机安装的稳定版版本计算 patch 和 minor 两个目标版本号；读取不到本机版本时提示检查安装，不使用仓库版本兜底。`origin/main` 只确定发布代码基线，不限制用户选择的版本高低。普通开发不修改版本号，发布流程按用户选择统一更新版本文件。目标版本等于 main 时按 `harness-release` Skill 恢复发布，不重复创建版本提交或 PR，仍检查该 main commit 的 CI。用户选择版本即授权本次 release PR 在 required checks 通过后 squash merge，并授权创建和 push tag、打包、安装、上传制品及创建 GitHub Release。该授权仍不包含绕过分支保护或失败检查。
 
-发布 runner 使用独立 worktree，并脱离 Harness 应用生命周期执行，避免安装新版本导致发起进程退出后中断任务。运行状态属于 workspace，同 workspace 的所有 thread 展示同一发布状态，结果进入统一通知中心；其他项目 workspace 不显示此命令。失败现场和日志保留，只有用户主动要求排查时才启动 Agent。
+发布 runner 使用独立 worktree，并脱离 Harness 应用生命周期执行，避免安装新版本导致发起进程退出后中断任务。运行状态属于 workspace，同 workspace 的所有 thread 展示同一发布状态，结果进入统一通知中心；其他项目 workspace 不显示此命令。失败现场和日志保留，只有用户主动要求排查时才启动 Agent。Codex Harness 发布及远端制品校验成功后，runner 用 `git worktree remove` 清理本次创建的 worktree。发布或校验失败时保留 worktree，清理失败只写日志。发布日志、Git 分支、tag 和共享构建缓存继续保留。
 
 Jewell 的 GitHub 正式发布也使用同一 workspace 发布面板，仅在远端为 `q871795224/jewell` 的工作区显示。命令以 `origin/master` 计算 patch 和 minor 版本；用户选择版本后，runner 要求源工作区干净，在隔离 worktree 合并当前已提交 `HEAD` 到 `master`、更新版本、运行 `npm run check`、创建 annotated tag、构建并检查签名 APK，再原子推送 `master` 与 tag，最后创建 GitHub Release 并确认 APK 附件。Android 签名文件只通过临时符号链接供构建读取，runner 结束时移除链接；不绕过 GitHub 拒绝的 push。
