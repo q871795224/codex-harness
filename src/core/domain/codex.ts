@@ -377,6 +377,7 @@ export type UserInput =
   | { type: 'image'; url: string }
   | { type: 'localImage'; path: string }
   | { type: 'skill'; name: string; path: string }
+  | { type: 'claudeSkill'; name: string; cwd: string }
   | { type: 'mention'; name: string; path: string }
 
 export interface ThreadItem extends JsonObject {

@@ -212,3 +212,17 @@ export interface ClaudeNativeAgent {
   totalTokens?: number
   durationMs?: number
 }
+
+/** SDK names are native command identities, not local Skill file paths. */
+export interface ClaudeSkill {
+  name: string
+  description: string
+  argumentHint: string
+}
+
+export interface ClaudeFileMatch {
+  root: string
+  path: string
+  file_name: string
+  match_type: 'file'
+}

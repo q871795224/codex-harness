@@ -3,9 +3,9 @@ import { constants as fsConstants } from 'node:fs'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createInterface } from 'node:readline'
-import { chmod, mkdir, open, readFile, readdir, realpath, rm } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, readdir, realpath, rm, opendir, stat } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
+import { dirname, join, isAbsolute, relative, basename } from 'node:path'
 import process from 'node:process'
 import { z } from 'zod'
 
@@ -306,6 +306,8 @@ async function userMessage(input, uuid) {
           data: await readFile(item.path, 'base64'),
         },
       })
+    } else if (item?.type === 'skill') {
+      throw new Error('Claude 会话请重新选择 Claude 原生 Skill')
     } else if (item?.type === 'mention' && typeof item.path === 'string') {
       content.push({ type: 'text', text: `请读取这个本地文件：${item.path}` })
     }
@@ -717,7 +719,6 @@ async function startTurn(params, client) {
     state.model = params.model ?? state.model
     state.permissionMode = permissionMode
     state.effort = params.effort ?? state.effort
-    state.lastStatus = 'inProgress'
     if (!runtime) {
       const abortController = new AbortController()
       runtime = { sessionId, key, input: inputQueue(), abortController,
@@ -749,6 +750,22 @@ async function startTurn(params, client) {
       active.runtime = runtime
       runtime.done = consumeSessionQuery(runtime)
     }
+    const selected = [...new Map((params.input ?? []).filter(item => item.type === 'claudeSkill')
+      .map(item => [item.name, item])).values()]
+    if (selected.length) {
+      if (runtime.relay) throw new Error('路由会话不支持 Skill 选择')
+      const cwd = await realpath(params.cwd)
+      for (const item of selected) {
+        if (typeof item.cwd !== 'string' || await realpath(item.cwd) !== cwd) {
+          throw new Error('Skill 工作区已变化，请在目标工作区重新选择 Skill')
+        }
+      }
+      const available = new Set((await selectableSkills(runtime.query)).map(skill => skill.name))
+      for (const item of selected) {
+        if (!available.has(item.name)) throw new Error(`Claude Skill ${item.name} 已不可用，请重新选择`)
+      }
+    }
+    state.lastStatus = 'inProgress'
     runtime.projectClient = client
     clearTimeout(runtime.idleTimer)
     runtime.lastTurnId = turnId
@@ -758,10 +775,15 @@ async function startTurn(params, client) {
     publishSessionActivity(runtime)
     emit('turn/started', { sessionId, turnId })
     emit('message/user', { sessionId, turnId, itemId: `${turnId}:user`, providerMessageId: active.providerMessageId, content: params.input ?? [] })
+    // Let Claude expand each native skill before the real user message. These
+    // transcript appends consume no model turn and also support manual-only skills.
+    for (const skill of selected) runtime.input.push({ type: 'user', uuid: `c1a0de00-5c11-4a00-${randomUUID().slice(19)}`,
+      message: { role: 'user', content: `/${skill.name}` }, parent_tool_use_id: null, shouldQuery: false })
     runtime.input.push(message)
     return { turnId, providerMessageId: active.providerMessageId }
   } catch (error) {
     if (activeTurns.get(sessionId) === active) activeTurns.delete(sessionId)
+    if (active.runtime) scheduleQueryCleanup(active.runtime)
     throw error
   }
 }
@@ -779,6 +801,7 @@ async function queryOptions(params, abortController) {
     ...(params.effort ? { effort: params.effort } : {}),
     ...(claudePath ? { pathToClaudeCodeExecutable: claudePath } : {}),
     settingSources: ['user', 'project', 'local'],
+    ...(params.runtimePlugin ? { plugins: [{ type: 'local', path: params.runtimePlugin }] } : {}),
     permissionMode,
     ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}),
     maxTurns: params.maxTurns ?? DEFAULT_MAX_TURNS,
@@ -848,18 +871,104 @@ async function readContext(params) {
   }
 }
 
+// File names only: Git supplies ignore rules in repositories. A bounded walk
+// supports ordinary folders without requiring Codex, ripgrep or a shell.
+const fileIndexes = new Map()
+const FILE_LIMIT = 30_000
+const SKIP_DIRECTORIES = new Set(['.git', 'node_modules', 'target', 'dist', '.cache', '.venv', 'venv'])
+
+async function fileIndex(cwd) {
+  const cached = fileIndexes.get(cwd)
+  if (cached && cached.expiresAt > Date.now()) return cached.promise
+  const promise = (async () => {
+    try {
+      const { stdout } = await promisify(execFile)('git', ['-C', cwd, 'ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', '.'],
+        { encoding: 'utf8', timeout: 5_000, maxBuffer: 8 * 1024 * 1024, env: { ...inheritedEnvironment, LC_ALL: 'C' } })
+      return [...new Set(stdout.split('\0').filter(path => path && !isAbsolute(path) && !path.split('/').includes('..')))].slice(0, FILE_LIMIT)
+    } catch (error) {
+      if (error.code !== 'ENOENT' && !(error.code === 128 && /not a git repository/.test(error.stderr ?? ''))) throw error
+    }
+    const files = []
+    let entries = 0
+    async function walk(dir, depth) {
+      const handle = await opendir(dir)
+      for await (const entry of handle) {
+        if (++entries > FILE_LIMIT) break
+        const path = join(dir, entry.name)
+        if (entry.isDirectory() && depth < 16 && !SKIP_DIRECTORIES.has(entry.name)) await walk(path, depth + 1).catch(error => { if (error.code !== 'EACCES' && error.code !== 'ENOENT') throw error })
+        else if (entry.isFile()) files.push(relative(cwd, path))
+      }
+    }
+    await walk(cwd, 0)
+    return files
+  })()
+  fileIndexes.set(cwd, { promise, expiresAt: Date.now() + 5_000 })
+  while (fileIndexes.size > 16) fileIndexes.delete(fileIndexes.keys().next().value)
+  try { return await promise }
+  catch (error) { if (fileIndexes.get(cwd)?.promise === promise) fileIndexes.delete(cwd); throw error }
+}
+
+function fileScore(path, query) {
+  if (!query) return path.length
+  const candidate = path.toLocaleLowerCase()
+  const name = basename(candidate)
+  if (name === query) return -10_000
+  if (name.startsWith(query)) return -5_000 + path.length
+  const direct = candidate.indexOf(query)
+  if (direct >= 0) return -1_000 + direct + path.length
+  let cursor = 0, gaps = 0, previous = -1
+  for (const char of query) {
+    const at = candidate.indexOf(char, cursor)
+    if (at < 0) return null
+    gaps += at - previous - 1
+    previous = at
+    cursor = at + 1
+  }
+  return gaps + path.length
+}
+
+async function searchFiles(params) {
+  if (typeof params.cwd !== 'string' || !isAbsolute(params.cwd)) throw new Error('文件搜索缺少绝对路径 cwd')
+  if (typeof params.query !== 'string' || params.query.length > 512) throw new Error('无效的文件搜索词')
+  const cwd = await realpath(params.cwd)
+  if (!(await stat(cwd)).isDirectory()) throw new Error('文件搜索 cwd 必须是目录')
+  const query = params.query.toLocaleLowerCase().replaceAll('\\', '/')
+  const ranked = (await fileIndex(cwd)).map(path => ({ path, score: fileScore(path, query) }))
+    .filter(item => item.score !== null).sort((a, b) => a.score - b.score || a.path.localeCompare(b.path))
+  const files = []
+  for (const { path } of ranked.slice(0, 256)) {
+    // Git can list deleted tracked files and submodules. Never offer directories.
+    if (await stat(join(cwd, path)).then(info => info.isFile(), () => false)) {
+      files.push({ root: cwd, path, file_name: basename(path), match_type: 'file' })
+      if (files.length === 8) break
+    }
+  }
+  return { files }
+}
+
 async function listSkills(params) {
   if (typeof params.cwd !== 'string' || !params.cwd) throw new Error('读取 Claude Skills 缺少 cwd')
   const abortController = new AbortController()
+  let skillsQuery
   try {
-    const skillsQuery = query({ prompt: waitForInput(), options: await queryOptions({ cwd: params.cwd }, abortController) })
-    const commands = await skillsQuery.supportedCommands()
-    return { source: 'Claude Agent SDK supportedCommands',
-      coverage: 'user-invocable command surface; includes commands, omits user-invocable:false skills', complete: false,
-      data: commands.map(({ name, description, argumentHint }) => ({ name, description, argumentHint })) }
+    skillsQuery = query({ prompt: waitForInput(), options: await queryOptions(params, abortController) })
+    return { source: 'Claude Agent SDK native skills and prompt commands',
+      coverage: 'user-invocable skills and prompt commands; excludes hidden skills and terminal commands', complete: false,
+      data: await selectableSkills(skillsQuery) }
   } finally {
+    skillsQuery?.close?.()
     abortController.abort()
   }
+}
+
+async function selectableSkills(task) {
+  // reloadSkills is the native model-invocable inventory. Combine it with the
+  // user command surface to retain manual-only skills, while dropping TUI actions.
+  const native = new Set((await task.reloadSkills()).skills.map(skill => skill.name))
+  const commands = await task.supportedCommands()
+  return commands.filter(command => (!command.builtin || native.has(command.name))
+    && /^[a-zA-Z0-9_][a-zA-Z0-9_.:-]*$/.test(command.name))
+    .map(({ name, description, argumentHint }) => ({ name, description, argumentHint }))
 }
 
 // SDK projection drops tool_use_result and currently loses child chains whose
@@ -935,7 +1044,10 @@ async function readHistory(params) {
   const { messages: sdkMessages } = await sessionMessagesAt(providerSessionId, cwd)
   const raw = await scopedTranscript(providerSessionId)
   const byId = new Map((raw ?? []).map(message => [message.uuid, message]))
-  const messages = sdkMessages.map(message => ({ ...message, tool_use_result: byId.get(message.uuid)?.toolUseResult ?? byId.get(message.uuid)?.tool_use_result ?? message.tool_use_result ?? message.toolUseResult }))
+  // Reserved UUID namespace marks only our native no-query skill appends. The
+  // actual user message already contains the selected $names; keep one UI turn.
+  const messages = sdkMessages.filter(message => !(message.type === 'user'
+    && message.uuid?.startsWith('c1a0de00-5c11-4a00-'))).map(message => ({ ...message, tool_use_result: byId.get(message.uuid)?.toolUseResult ?? byId.get(message.uuid)?.tool_use_result ?? message.tool_use_result ?? message.toolUseResult }))
   return {
     messages: messages.map((message) => ({
       type: message.type,
@@ -1055,7 +1167,7 @@ async function handle(client, request) {
   const { id, method, params = {} } = request
   if (method === 'initialize') {
     const lastEventSeq = Number.isSafeInteger(params.lastEventSeq) ? params.lastEventSeq : 0
-    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', relaySessions: true, waitContinuations: true, runtimeId, ...runtimeSnapshot() })
+    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', relaySessions: true, waitContinuations: true, composerSkills: true, runtimeId, ...runtimeSnapshot() })
     for (const event of replayEvents) {
       if (event.seq > lastEventSeq) send(client, { ...event, replayed: true })
     }
@@ -1067,6 +1179,10 @@ async function handle(client, request) {
   }
   if (method === 'provider/models') {
     respond(client, id, await listModels(params))
+    return
+  }
+  if (method === 'provider/files') {
+    respond(client, id, await searchFiles(params))
     return
   }
   if (method === 'provider/skills') {

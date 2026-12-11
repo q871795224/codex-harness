@@ -28,7 +28,7 @@ Claude 在首次 Provider 会话启动前设置目录，Harness 会话 ID、输�
 
 ![Claude 异步任务与自定义确认](../tests/visual/screenshots/claude-p1-waits-dark.png)
 
-旧 daemon 没有声明异步续跑能力时，任务等待其空闲升级，不向旧进程提交新续跑。通用 `$skill` 选择是后续 P2 范围，本次只接入内置管理 Skill。
+旧 daemon 没有声明异步续跑能力时，任务等待其空闲升级，不向旧进程提交新续跑。通用 `$skill` 选择与 `@` 文件搜索现已在 [P2](claude-p2.md) 接入。
 
 ## 验证
 

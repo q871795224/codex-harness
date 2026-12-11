@@ -56,6 +56,7 @@ export function isSupportedImagePath(path: string): boolean {
 }
 
 interface ComposerInputAttachment {
+  claudeCwd?: string
   path: string
   name: string
   kind: 'image' | 'file' | 'skill'
@@ -69,7 +70,9 @@ export function composerInputs(text: string, attachments: ComposerInputAttachmen
     .map((attachment) => ({ type: 'localImage', path: attachment.path }))
   const skills: UserInput[] = attachments
     .filter((attachment) => attachment.kind === 'skill')
-    .map((attachment) => ({ type: 'skill', name: attachment.name, path: attachment.path }))
+    .map((attachment): UserInput => attachment.claudeCwd !== undefined
+      ? { type: 'claudeSkill', name: attachment.name, cwd: attachment.claudeCwd }
+      : { type: 'skill', name: attachment.name, path: attachment.path })
   // 普通文件对齐 Codex CLI：路径直接随文本发出，由 agent 自行读取文件内容；
   // 不再发送结构化 mention（App Server 不会把它放进模型上下文）。
   const bodyWithFilePaths = attachments

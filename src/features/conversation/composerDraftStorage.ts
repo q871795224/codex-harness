@@ -124,6 +124,7 @@ function parseComposerDraft(value: unknown): ComposerDraft | null {
   ))
   const attachments = value.attachments.filter((item): item is ComposerDraft['attachments'][number] => (
     isRecord(item)
+    && (item.claudeCwd === undefined || typeof item.claudeCwd === 'string')
     && typeof item.path === 'string'
     && typeof item.name === 'string'
     && (item.kind === 'image' || item.kind === 'file' || item.kind === 'skill')

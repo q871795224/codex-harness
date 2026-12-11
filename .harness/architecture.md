@@ -199,4 +199,12 @@ Fork 继承来源会话的项目绑定，在打开分支前落盘；首次发送
 - `features/claude/useClaudeRouting.ts` 复用 Router 的选择、反馈与来源读取服务。普通新会话在中立目录保留 Harness ID，首次发送前设置正式 cwd；手动选择跳过，失败保留草稿，后台完成不改变用户当前选择。Claude 的 cwd 更新、发送、归档和异步派发共用原生调度锁，后端重新校验归档/运行状态并使用存储中的来源身份；过时客户端不能更改已启动会话的目录。
 - `session/fork` 通过 SDK `forkSession(upToMessageId)` 在选定轮次最后一条原生助手消息处截断，不调用模型。合并展示的消息另外保留 `providerLastMessageId`，不改变原消息引用。新分支继承来源 cwd、固定模型、权限和项目绑定，绑定完成后才打开；来源关系保存为 app_state 元数据。SDK 历史与 fork 在当前 cwd 查不到时按精确 Provider UUID 查询原项目，不移动原生历史文件。
 - 普通 Claude 与路由父会话共用异步调度的 Provider 适配。普通等待沿用审批、通知/草稿与续跑规则；续跑恢复同一 Provider 会话，检查 active、原生 busy 和用户后台任务，忙时保留 ready。用户停止或归档时暂停；发起前保存发送意图，结果未知不重发。daemon 通过 `waitContinuations` 声明支持，旧 daemon 空闲升级前不提交新续跑。
-- Claude 管理 Skill 使用会话级原生插件发现，不改全局配置；来源从宿主设置的 `CODEX_HARNESS_THREAD_ID` 读取。UI 的通用 `$skill` 选择仍未开放。使用说明与验证见 [Claude P1](../docs/claude-p1.md)。
+- Claude 管理 Skill 使用会话级原生插件发现，不改全局配置；来源从宿主设置的 `CODEX_HARNESS_THREAD_ID` 读取。UI 的通用 `$skill` 选择见下文 P2。使用说明与验证见 [Claude P1](../docs/claude-p1.md)。
+
+
+## Claude P2 输入能力
+
+- 共享 Composer 按 Provider 通过 `bridge.ts` 调用 `provider/files` 与 `provider/skills`，保留建议面板、键盘、图片和草稿行为。Claude 文件选择发送绝对路径，避免首次 Router 改变 cwd 后引用错位；本地目录索引有数量、深度、缓存和输出上限，Git 工作区遵循 Git 忽略规则。
+- Claude 目录通过 SDK `supportedCommands()` 与 `reloadSkills()` 组合原生用户可调用命令和 Skill 元信息，排除隐藏 Skill 和纯终端命令，保留手动调用型 Skill。宿主为目录发现与实际会话注入相同的版本化管理插件，不由前端解析 Skill 文件。
+- 草稿以 `claudeCwd` 保留选择来源；`claude-skill:` 是 Composer 的不透明引用标识，不是文件路径，不发给 Provider。发送使用独立 `{type:'claudeSkill',name,cwd}`，Codex 继续使用原生 `skill` 路径输入。实际发送在持久会话 cwd 下重新检查原生目录和来源，失败保留草稿；旧 daemon 未声明 `composerSkills` 时不提交选择。
+- daemon 将每个选择转换为 `shouldQuery:false` 的原生 `/<name>` 用户消息，再追加正文；不注入 Skill 正文。准备消息使用保留 UUID 前缀 `c1a0de00-5c11-4a00-`，只在 Harness 的历史投影中隐藏，原生 transcript 保留。手写 `$name` 不产生显式选择；相同 Skill 每次发送去重。说明、限制和探针见 [Claude P2](../docs/claude-p2.md)。

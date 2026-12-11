@@ -41,7 +41,7 @@ Skill 与自定义工具可以组合：Skill 说明复杂流程，工具只提�
 
 - Skill、CLI、执行必需脚本和按需参考文档随应用编译；内容和资源路径参与版本计算。维护者的设计沿革、测试脚本不作为日常运行资源。
 - Codex 的发现目录中存放版本化真实目录，例如 `skills/harness-runtime-<版本>`。由共享 daemon 发现后，Harness 采用其返回的规范路径，发送原生 `skill` 输入。App 决定是否主动加载，Codex 负责解析；不把正文拼入 developer instructions，也不替换共享 daemon 的 extraRoots。
-- Claude 管理 Skill 由 `runtime_skill::claude_plugin_at` 分发为版本化真实插件目录，通过 SDK `plugins` 在普通会话内加载，原生名称为 `harness:harness-runtime`。不修改用户 Claude 配置或全局 Skill 目录，不把 Skill 正文拼进提示词；后台模型/上下文查询和路由父会话不加载。Claude 项目文档继续使用会话内 MCP 工具。
+- Claude 管理 Skill 由 `runtime_skill::claude_plugin_at` 分发为版本化真实插件目录，通过 SDK `plugins` 在普通会话内加载，原生名称为 `harness:harness-runtime`。不修改用户 Claude 配置或全局 Skill 目录，不把 Skill 正文拼进提示词；后台模型/上下文查询和路由父会话不加载；Composer 原生目录发现复用相同插件，以保证可选目录与实际会话一致。Claude 项目文档继续使用会话内 MCP 工具。
 - 共享 daemon 的其他客户端可以发现 Codex Skill 元信息；这不改变 Harness 的主动加载条件。Codex 仅在发送被接受后保存加载标记，失败允许重试，恢复会话不重复主动加载同版本；Claude 随 query 的会话插件配置由 SDK 原生发现。
 - 同版本副本逐文件核对内容，拒绝被修改或替换为软链的资源；旧版本文件保留供历史会话引用。已分发的旧项目 Skill 不再主动加载，用户文件不自动删除。
 - Agent 使用本次加载目录里的同版本命令。Git 合并不改变已运行 App 的内置资源，需后续构建安装新应用才生效。

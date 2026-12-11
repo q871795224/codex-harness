@@ -45,7 +45,7 @@ import type { TerminalEvent, TerminalSessionInfo } from '../terminal/types'
 import type { WorkspaceAppId, WorkspaceDeliveryContext } from '../app-launcher/types'
 import type { CodexUpdateStage, CodexUpdateStatus } from '../codex-update/types'
 import type { AnalyticsCosts, AnalyticsThreadUsage, CodexAnalyticsCounterMode, CodexAnalyticsCounterStatus, CodexAnalyticsQuery, CodexAnalyticsSnapshot } from '../codex-analytics/types'
-import type { ClaudeNativeAgent, ClaudeAdapterEvent, ClaudeContextUsage, ClaudeModel, ClaudeRuntimeStatus, ClaudeSessionHistory, ClaudeSessionInput, ClaudeSessionRecord, ClaudeTransportEvent, ClaudeTurnStartInput } from '../claude/types'
+import type { ClaudeSkill, ClaudeFileMatch, ClaudeNativeAgent, ClaudeAdapterEvent, ClaudeContextUsage, ClaudeModel, ClaudeRuntimeStatus, ClaudeSessionHistory, ClaudeSessionInput, ClaudeSessionRecord, ClaudeTransportEvent, ClaudeTurnStartInput } from '../claude/types'
 import type { ProjectDocSnapshot, ProjectDocWriteOutcome, ProjectMeta, ProjectVersion } from '../../features/project-doc/types'
 import type { ProjectDocProposal } from '../project-docs/types'
 import type { SectionKey } from '../../features/project-doc/document'
@@ -221,6 +221,14 @@ export const runtime = {
 
   claudeRuntimeStatus(): Promise<ClaudeRuntimeStatus> {
     return invoke<ClaudeRuntimeStatus>('claude_runtime_status')
+  },
+
+  listClaudeSkills(cwd: string): Promise<{ data: ClaudeSkill[] }> {
+    return this.claudeRequest('provider/skills', { cwd })
+  },
+
+  searchClaudeFiles(cwd: string, query: string): Promise<{ files: ClaudeFileMatch[] }> {
+    return this.claudeRequest('provider/files', { cwd, query })
   },
 
   claudeRequest<T>(method: string, params: JsonObject = {}): Promise<T> {
