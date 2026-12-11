@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ImageIcon, Maximize2, X } from 'lucide-react'
 import { runtime } from '../../core/runtime/bridge'
@@ -23,7 +23,7 @@ export function imageSource(src: string): { kind: 'local' | 'remote'; value: str
   }
 }
 
-export function MarkdownImage({ src = '', alt = '', title, cwd }: { src?: string; alt?: string; title?: string; cwd?: string }) {
+export function MarkdownImage({ src = '', alt = '', title, cwd, fallback }: { src?: string; alt?: string; title?: string; cwd?: string; fallback?: ReactNode }) {
   const [url, setUrl] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -87,7 +87,10 @@ export function MarkdownImage({ src = '', alt = '', title, cwd }: { src?: string
       <span title={title || label}>{label}</span>
       <button type="button" disabled={!loaded || Boolean(error)} aria-label={`放大图片：${label}`} onClick={() => setExpanded(true)}><Maximize2 size={13} />放大</button>
     </span>
-    {error ? <span className="markdown-image-error" role="status">图片加载失败：{error}</span> : <>
+    {error ? <>
+      <span className="markdown-image-error" role="status">图片加载失败：{error}</span>
+      {fallback}
+    </> : <>
       {!loaded && <span className="markdown-image-loading">图片加载中…</span>}
       {url && <button type="button" ref={previewRef} className="markdown-image-preview" disabled={!loaded} aria-label={`查看大图：${label}`} onClick={() => setExpanded(true)}>
         <img src={url} alt={alt} title={title} decoding="async" referrerPolicy="no-referrer" onLoad={() => setLoaded(true)} onError={() => { setError('图片不存在、无法解码或当前无法访问'); setExpanded(false) }} />

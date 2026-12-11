@@ -1,5 +1,6 @@
 import { MarkdownImage, imageSource } from './MarkdownImage'
 import { createContext, useContext, isValidElement, useMemo, type ComponentPropsWithoutRef, type ReactNode } from 'react'
+import { toText } from 'hast-util-to-text'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { MarkdownCodeBlock } from './MarkdownCodeBlock'
@@ -22,9 +23,25 @@ export function Markdown({ text, cwd, collapsibleJson = false }: { text: string;
       ? <span>{alt || '图片'}（在云端查看）</span>
       : <MarkdownImage key={`${cwd ?? ''}:${src}`} src={src} alt={alt} title={title} cwd={cwd} />,
     pre: collapsibleJson ? ConversationPre : MarkdownPre,
-    a: (props: ComponentPropsWithoutRef<'a'>) => <MarkdownLink {...props} cwd={localFiles ? cwd : undefined} />,
+    a: ({ node, ...props }) => {
+      const link = <MarkdownLink {...props} cwd={localFiles ? cwd : undefined} />
+      const src = props.href ?? ''
+      if (!localFiles || !cwd || !isLocalImageLink(src)
+        || node?.children.some(child => child.type === 'element' && child.tagName === 'img')) return link
+      return <MarkdownImage src={src} alt={node && toText(node)} title={props.title} cwd={cwd} fallback={link} />
+    },
   }), [cwd, collapsibleJson, localFiles])
-  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkRepairCjkAutolink]} components={components} urlTransform={(url, key, node) => key === 'src' && node.tagName === 'img' && imageSource(url) ? url : markdownUrlTransform(url, key, node)}>{text}</ReactMarkdown>
+  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkRepairCjkAutolink]} components={components} urlTransform={(url, key, node) => {
+    if (key === 'src' && node.tagName === 'img' && imageSource(url)) return url
+    if (localFiles && cwd && key === 'href' && node.tagName === 'a' && isLocalImageLink(url)) return url
+    return markdownUrlTransform(url, key, node)
+  }}>{text}</ReactMarkdown>
+}
+
+function isLocalImageLink(url: string): boolean {
+  if (url.startsWith('#') || url.startsWith('?')) return false
+  const source = imageSource(url)
+  return source?.kind === 'local' && /\.(?:png|jpe?g|gif|webp)$/i.test(source.value)
 }
 
 function ConversationPre({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
