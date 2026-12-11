@@ -38,7 +38,9 @@ class ReleaseRunnerTest(unittest.TestCase):
                 output="",
                 stderr=f"release failed: {runner.ASSET_DIGEST_PENDING_MESSAGE}",
             )
-            exit_code = self._run_with_publish_error(state_path, Path(directory), error)
+            with patch.object(runner, "run") as remove:
+                exit_code = self._run_release(state_path, Path(directory), error)
+            remove.assert_not_called()
 
             self.assertEqual(exit_code, 0)
             saved = json.loads(state_path.read_text())
@@ -52,15 +54,38 @@ class ReleaseRunnerTest(unittest.TestCase):
             error = subprocess.CalledProcessError(
                 1, ("release.py", "publish", "0.8.8"), output="", stderr="real error"
             )
-            exit_code = self._run_with_publish_error(state_path, Path(directory), error)
+            with patch.object(runner, "run") as remove:
+                exit_code = self._run_release(state_path, Path(directory), error)
+            remove.assert_not_called()
 
             self.assertEqual(exit_code, 1)
             saved = json.loads(state_path.read_text())
             self.assertEqual(saved["status"], "failed")
             self.assertFalse(saved["warning"])
 
-    def _run_with_publish_error(
-        self, state_path: Path, directory: Path, error: subprocess.CalledProcessError
+    def test_verified_release_removes_only_its_worktree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(runner, "run") as remove:
+                self.assertEqual(self._run_release(root / "current.json", root), 0)
+            remove.assert_called_once_with(
+                "git", "worktree", "remove", "--", str(root / "worktree"), cwd=(root / "workspace").resolve()
+            )
+            self.assertEqual(json.loads((root / "current.json").read_text())["status"], "succeeded")
+
+    def test_cleanup_error_keeps_release_successful(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            error = subprocess.CalledProcessError(128, ("git", "worktree", "remove"))
+            with patch.object(runner, "run", side_effect=error), patch.object(runner, "log_event") as log:
+                self.assertEqual(self._run_release(root / "current.json", root), 0)
+            self.assertEqual(json.loads((root / "current.json").read_text())["status"], "succeeded")
+            log.assert_any_call(
+                "release.worktree-cleanup.failed", worktree=str(root / "worktree"), error=str(error)
+            )
+
+    def _run_release(
+        self, state_path: Path, directory: Path, error: subprocess.CalledProcessError | None = None
     ) -> int:
         workspace = directory / "workspace"
         workspace.mkdir()
@@ -85,7 +110,7 @@ class ReleaseRunnerTest(unittest.TestCase):
         ]
 
         def fake_run_step(state, path, *args, cwd) -> None:
-            if "publish" in args:
+            if "publish" in args and error is not None:
                 raise error
 
         with patch.object(sys, "argv", argv), patch.object(

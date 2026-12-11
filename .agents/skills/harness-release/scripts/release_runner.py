@@ -194,6 +194,13 @@ def main() -> int:
                 release_args.extend(["--base-sha", args.base_sha])
             run_step(state, state_path, *release_args, cwd=worktree)
 
+        try:
+            run("git", "worktree", "remove", "--", str(worktree), cwd=workspace)
+        except (subprocess.CalledProcessError, OSError) as error:
+            log_event("release.worktree-cleanup.failed", worktree=str(worktree), error=str(error))
+        else:
+            log_event("release.worktree-cleanup.completed", worktree=str(worktree))
+
         finish_phase(state)
         state.update({"status": "succeeded", "phase": "completed", "completedAt": now_ms()})
         write_state(state_path, state)
