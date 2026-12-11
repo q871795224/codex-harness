@@ -1,10 +1,10 @@
 import { questionRequestIdentity } from './identity'
-import { parseUserInputQuestions } from '../domain/userInput'
+import { isUserInputRequestMethod, parseUserInputQuestions } from '../domain/userInput'
 import { questionRevision } from './links'
 import type { QuestionEvent, QuestionNotification } from './types'
 
 export async function questionNotifications({ request, title }: QuestionEvent): Promise<QuestionNotification[]> {
-  if (request.method !== 'item/tool/requestUserInput' && request.method !== 'harness/asyncUserInput') return []
+  if (!isUserInputRequestMethod(request.method) && request.method !== 'harness/asyncUserInput') return []
   const turn = typeof request.params.turnId === 'string' ? request.params.turnId : ''
   if (!turn) return []
   return Promise.all(parseUserInputQuestions(request.params).map(async (question) => ({

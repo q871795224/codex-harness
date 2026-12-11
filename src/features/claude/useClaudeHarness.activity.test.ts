@@ -14,6 +14,8 @@ vi.mock('../../core/runtime/bridge', () => ({ runtime: {
   listClaudeModels: vi.fn().mockResolvedValue({ models: [] }),
   listClaudeSessions: vi.fn(),
   stopClaudeSession: vi.fn().mockResolvedValue(undefined),
+  setAppState: vi.fn().mockResolvedValue(undefined),
+  answerClaudeApproval: vi.fn().mockResolvedValue({ resolvedSeq: 20 }),
 } }))
 
 const session: ClaudeSessionRecord = {
@@ -78,4 +80,33 @@ it('clears activity on disconnect and restores it from the reconnected daemon', 
   act(() => transport({ kind: 'disconnected' }))
   expect(result.current.threads[0].status.type).toBe('idle')
   await waitFor(() => expect(result.current.threads[0].status.type).toBe('active'))
+})
+
+it('publishes questions, retains pending answers on errors and restores the same card on reconnect', async () => {
+  const { result } = renderHook(() => useClaudeHarness())
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  const listener = vi.fn()
+  const unsubscribe = result.current.onUserInputRequested(listener)
+  const event = vi.mocked(runtime.listenClaudeEvents).mock.calls.at(-1)![0]
+  const pending = { requestId: 'ask', sessionId: session.id, turnId: 'turn', toolName: 'AskUserQuestion', suggestions: [],
+    input: { questions: [{ question: '选择范围？', header: '范围', multiSelect: true, options: [{ label: 'A' }, { label: 'B' }] }] } }
+  act(() => event({ method: 'approval/requested', seq: 11, params: pending }))
+  expect(listener).toHaveBeenCalledTimes(1)
+  const request = result.current.approvals[session.id][0]
+  expect(request.method).toBe('claude/tool/requestUserInput')
+  vi.mocked(runtime.answerClaudeApproval).mockRejectedValueOnce(new Error('fixture disconnected'))
+  await act(async () => {
+    await expect(result.current.answerApproval(request, { answers: { 'question-0': { answers: ['A', 'B'] } } })).rejects.toThrow('fixture disconnected')
+  })
+  expect(result.current.approvals[session.id]).toHaveLength(1)
+  vi.mocked(runtime.claudeRequest).mockResolvedValue({ ...snapshot(), latestEventSeq: 12, snapshotSeq: 12, pendingApprovals: [pending] })
+  const transport = vi.mocked(runtime.listenClaudeTransport).mock.calls.at(-1)![0]
+  act(() => transport({ kind: 'disconnected' }))
+  await waitFor(() => expect(result.current.approvals[session.id]?.[0]?.method).toBe('claude/tool/requestUserInput'))
+  act(() => event({ method: 'approval/requested', seq: 11, replayed: true, params: pending }))
+  expect(listener).toHaveBeenCalledTimes(1)
+  await act(async () => { await result.current.answerApproval(result.current.approvals[session.id][0], { answers: { 'question-0': { answers: ['A', 'B'] } } }) })
+  expect(runtime.answerClaudeApproval).toHaveBeenLastCalledWith('ask', true, { ...pending.input, answers: { '选择范围？': 'A, B' } })
+  expect(result.current.approvals[session.id]).toHaveLength(0)
+  unsubscribe()
 })

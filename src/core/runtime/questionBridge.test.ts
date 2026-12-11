@@ -14,3 +14,11 @@ it('uses typed native commands without submitting answers or turns', async()=>{
   vi.mocked(invoke).mockRejectedValueOnce(new Error('offline'))
   await expect(runtime.sendQuestionNotification('http://127.0.0.1:8787','notify','self',input)).rejects.toThrow('offline')
 })
+
+it('validates Claude question navigation through its Provider and normalizes its native input', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce({ requestId: 'q', sessionId: 'claude:1', turnId: 'turn', toolName: 'AskUserQuestion', suggestions: [],
+    input: { questions: [{ question: 'Choose?', header: 'Choice', options: [{ label: 'A' }, { label: 'B' }] }] } })
+  const result = await runtime.pendingUserInput({ thread: 'claude:1', turn: 'turn', request: 'q', kind: 'tool', question: 'question-0', revision: 'a'.repeat(64) })
+  expect(invoke).toHaveBeenLastCalledWith('claude_runtime_request', { method: 'question/pending', params: { sessionId: 'claude:1', turnId: 'turn', requestId: 'q' } })
+  expect(result).toMatchObject({ method: 'claude/tool/requestUserInput', params: { questions: [{ id: 'question-0', question: 'Choose?' }] } })
+})

@@ -1,4 +1,4 @@
-export interface DraftAnswer { value: string; other: boolean }
+export interface DraftAnswer { value: string; other: boolean; selected?: string[] }
 export type QuestionAnswers = Record<string, DraftAnswer>
 interface Storage { load(key: string): Promise<string | null>; save(key: string, value: string): Promise<void> }
 const EMPTY: QuestionAnswers = {}
@@ -32,7 +32,8 @@ export function createQuestionDrafts(storage: Storage) {
           const parsed: unknown = raw ? JSON.parse(raw) : {}
           const restored: QuestionAnswers = {}
           if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) for (const [id, answer] of Object.entries(parsed)) {
-            if (!secrets.has(id) && answer && typeof answer.value === 'string' && typeof answer.other === 'boolean') restored[id] = { value: answer.value, other: answer.other }
+            if (!secrets.has(id) && answer && typeof answer.value === 'string' && typeof answer.other === 'boolean') restored[id] = { value: answer.value, other: answer.other,
+              ...(Array.isArray(answer.selected) && answer.selected.every((item: unknown) => typeof item === 'string') ? { selected: answer.selected } : {}) }
           }
           answers.set(key, { ...restored, ...answers.get(key) })
         } catch { /* Storage failure must not block the existing answer form. */ }
@@ -43,9 +44,9 @@ export function createQuestionDrafts(storage: Storage) {
     update(key: string, id: string, answer: DraftAnswer, secrets: Set<string>) {
       answers.set(key, { ...answers.get(key), [id]: answer }); emit(); void persist(key, secrets)
     },
-    append(key: string, id: string, value: string, secrets: Set<string>) {
+    append(key: string, id: string, value: string, secrets: Set<string>, multiple = false) {
       const previous = answers.get(key)?.[id]
-      const answer = previous?.value ? { value: `${previous.value}\n${value}`, other: true } : { value, other: false }
+      const answer = multiple ? { value: previous?.value ?? '', other: previous?.other ?? false, selected: [...new Set([...(previous?.selected ?? []), value])] } : previous?.value ? { value: `${previous.value}\n${value}`, other: true } : { value, other: false }
       answers.set(key, { ...answers.get(key), [id]: answer }); emit(); return persist(key, secrets)
     },
     clear(key: string) { answers.set(key, EMPTY); emit(); return persist(key, new Set()) },

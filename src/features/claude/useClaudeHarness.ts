@@ -1,3 +1,5 @@
+import type { QuestionEvent } from '../../core/questions/types'
+import { claudeQuestionAnswer, CLAUDE_QUESTION_METHOD } from '../../core/claude/questions'
 import { notifications } from '../../core/notifications/service'
 import { errorDetails, type NotificationLevel } from '../../core/notifications/store'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -43,6 +45,11 @@ export function useClaudeHarness() {
   const settingsLoadRef = useRef<Promise<void>>(Promise.resolve())
   const settingsWriteRef = useRef<Promise<void>>(Promise.resolve())
   const settingsErrorRef = useRef<unknown>(null)
+  const questionListenersRef = useRef(new Set<(event: QuestionEvent) => void>())
+  const onUserInputRequested = useCallback((listener: (event: QuestionEvent) => void) => {
+    questionListenersRef.current.add(listener)
+    return () => { questionListenersRef.current.delete(listener) }
+  }, [])
   const messageAcceptedListenersRef = useRef(new Set<(threadId: string) => void>())
   const turnCompletedListenersRef = useRef(new Set<(event: TurnCompletedEvent) => void>())
   const manualStopRef = useRef(new Set<string>())
@@ -494,6 +501,10 @@ export function useClaudeHarness() {
         [sessionId]: [...(approvalsRef.current[sessionId] ?? []).filter((item) => String(item.id) !== requestId), request],
       }
       replaceApprovals(next)
+      if (request.method === CLAUDE_QUESTION_METHOD) {
+        const title = sessionsRef.current.find(session => session.id === sessionId)?.title ?? 'Claude 会话'
+        for (const listener of questionListenersRef.current) listener({ request, title })
+      }
       return
     }
     setDetails((current) => {
@@ -758,14 +769,15 @@ export function useClaudeHarness() {
       ? request.params.input as Record<string, unknown>
       : undefined
     try {
-      const result = await runtime.answerClaudeApproval(String(request.id), allow, input)
+      const question = request.method === CLAUDE_QUESTION_METHOD ? claudeQuestionAnswer(request, decision) : null
+      const result = await runtime.answerClaudeApproval(String(request.id), question ? question.allow : allow, question ? question.input : input)
       if (typeof result?.resolvedSeq === 'number' && Number.isSafeInteger(result.resolvedSeq)) {
         approvalResolvedSeqRef.current[String(request.id)] = result.resolvedSeq
       }
       removeApproval(request.threadId, String(request.id))
     } catch (error) {
-      notify(`无法提交 Claude 审批`, 'error', error)
-      if (propagateError) throw error
+      notify(request.method === CLAUDE_QUESTION_METHOD ? '无法提交 Claude 回答' : '无法提交 Claude 审批', 'error', error)
+      if (propagateError || request.method === CLAUDE_QUESTION_METHOD) throw error
     }
   }, [notify, removeApproval])
 
@@ -858,6 +870,7 @@ export function useClaudeHarness() {
     updateSessionSettings,
     refreshContext,
     onTurnCompleted,
+    onUserInputRequested,
     onMessageAccepted,
     selectSession,
     createSession,

@@ -55,11 +55,15 @@ export function UserInputRequestCard({ request, sendShortcut, onAnswer, draftAns
     previousIndex.current = currentIndex
   }, [currentIndex])
 
-  const values: Record<string, string> = {}
+  const values: Record<string, string | string[]> = {}
   for (const item of questions) {
     const answer = answers[item.id]
     if (!answer) continue
-    if (item.options.length > 0 && !answer.other) {
+    if (item.multiSelect) {
+      const selected = item.options.filter(option => answer.selected?.includes(option.label)).map(option => option.label)
+      if (answer.other && answer.value.trim()) selected.push(answer.value.trim())
+      if (selected.length) values[item.id] = selected
+    } else if (item.options.length > 0 && !answer.other) {
       if (item.options.some((option) => option.label === answer.value)) values[item.id] = answer.value
     } else if (answer.value.trim()) {
       values[item.id] = answer.value
@@ -93,13 +97,20 @@ export function UserInputRequestCard({ request, sendShortcut, onAnswer, draftAns
   const chooseOption = (selectedQuestion: UserInputQuestion, optionIndex: number) => {
     const option = selectedQuestion.options[optionIndex]
     if (!option) return
+    if (selectedQuestion.multiSelect) {
+      const previous = answers[selectedQuestion.id]
+      const selected = previous?.selected ?? []
+      updateAnswer(selectedQuestion.id, { value: previous?.value ?? '', other: previous?.other ?? false,
+        selected: selected.includes(option.label) ? selected.filter(value => value !== option.label) : [...selected, option.label] })
+      return
+    }
     updateAnswer(selectedQuestion.id, { value: option.label, other: false })
     if (index < questions.length - 1) setCurrentIndex(index + 1)
   }
 
   const chooseOther = (selectedQuestion: UserInputQuestion) => {
     const currentAnswer = answers[selectedQuestion.id]
-    updateAnswer(selectedQuestion.id, { value: currentAnswer?.other ? currentAnswer.value : '', other: true })
+    updateAnswer(selectedQuestion.id, { ...currentAnswer, value: currentAnswer?.other ? currentAnswer.value : '', other: true })
     requestAnimationFrame(() => otherInputRef.current?.focus())
   }
 
@@ -158,14 +169,14 @@ export function UserInputRequestCard({ request, sendShortcut, onAnswer, draftAns
       className="approval-card user-input-card"
       tabIndex={-1}
       onKeyDown={handleKeyDown}
-      aria-label={question ? `问题 ${index + 1} / ${questions.length}` : 'Codex 提问'}
+      aria-label={question ? `问题 ${index + 1} / ${questions.length}` : '会话提问'}
     >
       <div className="approval-icon user-input-icon"><CircleHelp size={17} /></div>
       <div className="approval-content user-input-content">
         {questions.length === 0 ? (
           <>
             <h3>无法读取这个问题</h3>
-            <p className="user-input-unavailable">可以跳过后让 Codex 继续。</p>
+            <p className="user-input-unavailable">可以跳过后让会话继续。</p>
             <div className="approval-actions user-input-actions">
               <button type="button" className="deny" disabled={submitting} onClick={() => void send(emptyUserInputResponse())}>{submitting ? '跳过中…' : '跳过'}</button>
             </div>
@@ -176,6 +187,7 @@ export function UserInputRequestCard({ request, sendShortcut, onAnswer, draftAns
               <div className="user-input-question-title">
                 <div className="user-input-question-meta">
                   <span>{question.header}</span>
+                  {question.multiSelect && <span>可多选</span>}
                   {question.isSecret && <span className="user-input-secret"><LockKeyhole size={11} />敏感回答</span>}
                 </div>
                 <h3>
@@ -254,15 +266,15 @@ function QuestionField({
       {freeformOnly ? (
         <AnswerField secret={question.isSecret} id={fieldId} className="user-input-freeform"
           aria-label={`${question.header}回答`} value={answer?.value ?? ''} disabled={disabled}
-          onChange={(value) => onChange({ value, other: true })} />
+          onChange={(value) => onChange({ ...answer, value, other: true })} />
       ) : (
         <div className="user-input-options" role="group" aria-label={`${question.header}选项`}>
           {question.options.map((option, optionIndex) => (
             <button
               key={option.label}
               type="button"
-              className={`user-input-option${answer?.value === option.label && !answer.other ? ' selected' : ''}`}
-              aria-pressed={answer?.value === option.label && !answer.other}
+              className={`user-input-option${(question.multiSelect ? answer?.selected?.includes(option.label) === true : answer?.value === option.label && !answer.other) ? ' selected' : ''}`}
+              aria-pressed={(question.multiSelect ? answer?.selected?.includes(option.label) === true : answer?.value === option.label && !answer.other)}
               disabled={disabled}
               onClick={() => onChooseOption(optionIndex)}
             >
@@ -280,7 +292,7 @@ function QuestionField({
               <AnswerField secret={question.isSecret} inputRef={otherInputRef} id={`${fieldId}-other`}
                 className="user-input-other-field" aria-label={`${question.header}的其他回答`}
                 placeholder="填写自己的答案" value={answer?.other ? answer.value : ''} disabled={disabled}
-                onFocus={onChooseOther} onChange={(value) => onChange({ value, other: true })} />
+                onFocus={onChooseOther} onChange={(value) => onChange({ ...answer, value, other: true })} />
             </div>
           )}
         </div>

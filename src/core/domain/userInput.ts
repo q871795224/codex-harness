@@ -10,6 +10,7 @@ export interface UserInputQuestion {
   header: string
   question: string
   options: UserInputOption[]
+  multiSelect?: true
   isOther: boolean
   isSecret: boolean
 }
@@ -40,6 +41,7 @@ export function parseUserInputQuestions(params: JsonObject): UserInputQuestion[]
       header: typeof candidate.header === 'string' && candidate.header ? candidate.header : `问题 ${index + 1}`,
       question: candidate.question,
       options,
+      ...(candidate.multiSelect === true ? { multiSelect: true as const } : {}),
       isOther: candidate.isOther === true,
       isSecret: candidate.isSecret === true,
     }]
@@ -48,17 +50,22 @@ export function parseUserInputQuestions(params: JsonObject): UserInputQuestion[]
 
 export function buildUserInputResponse(
   questions: UserInputQuestion[],
-  answersByQuestionId: Record<string, string>,
+  answersByQuestionId: Record<string, string | string[]>,
 ): UserInputResponse | null {
   const answers: UserInputResponse['answers'] = {}
   for (const question of questions) {
     const answer = answersByQuestionId[question.id]
-    if (typeof answer !== 'string' || !answer.trim()) return null
-    answers[question.id] = { answers: [answer.trim()] }
+    const values = Array.isArray(answer) ? answer : [answer]
+    if (!values.length || values.some(value => typeof value !== 'string' || !value.trim())) return null
+    answers[question.id] = { answers: values.map(value => value.trim()) }
   }
   return { answers }
 }
 
 export function emptyUserInputResponse(): UserInputResponse {
   return { answers: {} }
+}
+
+export function isUserInputRequestMethod(method: string): boolean {
+  return method === 'item/tool/requestUserInput' || method === 'claude/tool/requestUserInput'
 }

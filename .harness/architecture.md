@@ -208,3 +208,11 @@ Fork 继承来源会话的项目绑定，在打开分支前落盘；首次发送
 - Claude 目录通过 SDK `supportedCommands()` 与 `reloadSkills()` 组合原生用户可调用命令和 Skill 元信息，排除隐藏 Skill 和纯终端命令，保留手动调用型 Skill。宿主为目录发现与实际会话注入相同的版本化管理插件，不由前端解析 Skill 文件。
 - 草稿以 `claudeCwd` 保留选择来源；`claude-skill:` 是 Composer 的不透明引用标识，不是文件路径，不发给 Provider。发送使用独立 `{type:'claudeSkill',name,cwd}`，Codex 继续使用原生 `skill` 路径输入。实际发送在持久会话 cwd 下重新检查原生目录和来源，失败保留草稿；旧 daemon 未声明 `composerSkills` 时不提交选择。
 - daemon 将每个选择转换为 `shouldQuery:false` 的原生 `/<name>` 用户消息，再追加正文；不注入 Skill 正文。准备消息使用保留 UUID 前缀 `c1a0de00-5c11-4a00-`，只在 Harness 的历史投影中隐藏，原生 transcript 保留。手写 `$name` 不产生显式选择；相同 Skill 每次发送去重。说明、限制和探针见 [Claude P2](../docs/claude-p2.md)。
+
+
+## Claude 结构化提问
+
+- 普通 query 在所有权限模式保留 `canUseTool`；Dangerous 模式普通工具继续自动通过，`AskUserQuestion` 等待用户回答。回调缺失时 SDK 会移除原生提问工具；路由父会话的 `tools:[]` 专用工具边界保留。
+- 原生 `approval/requested` 与 pending 快照中的 `AskUserQuestion` 归一化为 `claude/tool/requestUserInput`，按原生数组下标分配问题 ID，复用 `PersistentUserInputCard`、草稿、通知和导航。共享卡片增加可选多选能力，Codex 单选行为保留。Claude 问题通过 `question/pending` 校验 session、turn 和 request 归属，不调用 Codex App Server。
+- 共享答案在前端转为按问题原文索引的 Claude `answers`；daemon 校验每题有字符串答案后与原始 input 合并，不接受客户端替换问题。失败不清除 pending，成功发出原有 resolution 事件；跳过返回不终止回合的 deny，停止通过 SDK 取消信号使 pending 过期。
+- 普通工具审批与提问使用不同 UI method，答案提交失败必须向卡片传播以保留草稿。多选草稿只保存未发送的选项和手填答案；问题与已发送答案留在 Provider 历史。说明和隔离探针见 [Claude 结构化提问](../docs/claude-questions.md)。

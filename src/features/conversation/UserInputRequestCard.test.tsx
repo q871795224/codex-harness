@@ -162,3 +162,20 @@ describe('UserInputRequestCard', () => {
     await waitFor(() => expect(onAnswer).toHaveBeenCalledWith(expect.anything(), { answers: {} }))
   })
 })
+
+it('uses the existing question card for multiple choices and other text without automatically advancing or submitting', async () => {
+  const onAnswer = vi.fn().mockResolvedValue(undefined)
+  const req = { ...request({ questions: [{ id: 'scope', header: '范围', question: '选择改动范围？', multiSelect: true, isOther: true,
+    options: [{ label: '前端' }, { label: '后端' }, { label: '文档' }] }] }), method: 'claude/tool/requestUserInput' }
+  render(<UserInputRequestCard request={req} sendShortcut="mod-enter" onAnswer={onAnswer} />)
+  expect(screen.getByText('可多选')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: '前端' }))
+  fireEvent.click(screen.getByRole('button', { name: '后端' }))
+  expect(screen.getByRole('button', { name: '前端' }).getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(screen.getByRole('button', { name: '前端' }))
+  expect(screen.getByRole('button', { name: '前端' }).getAttribute('aria-pressed')).toBe('false')
+  fireEvent.change(screen.getByLabelText('范围的其他回答'), { target: { value: '测试' } })
+  expect(onAnswer).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: '提交回答' }))
+  await waitFor(() => expect(onAnswer).toHaveBeenCalledWith(req, { answers: { scope: { answers: ['后端', '测试'] } } }))
+})

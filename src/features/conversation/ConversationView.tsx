@@ -1,3 +1,4 @@
+import { isUserInputRequestMethod } from '../../core/domain/userInput'
 import { NativePlan, NativeAgentEntry } from '../claude/NativeProgress'
 import { claudePlansByTurn } from '../../core/claude/nativeProgress'
 import { isPureRelayDispatch, isRelayDispatchTool, relayDispatchReceipt } from '../../core/domain/relayDispatch'
@@ -491,7 +492,7 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
               && !turns.some(turn => turn.id === turnId && turn.status !== 'inProgress') && matchesQuestionNavigation(request, questionNavigation))
             && <p role="status">当前没有这个待回答的问题，请查看会话中的实际状态。</p>}
           {approvals.map((request) => (
-            request.method === 'item/tool/requestUserInput'
+            isUserInputRequestMethod(request.method)
               ? <PersistentUserInputCard key={String(request.id)} request={request} navigation={questionNavigation} sendShortcut={sendShortcut} onAnswer={onAnswerApproval} />
               : <ApprovalCard key={String(request.id)} request={request} onAnswer={onAnswerApproval} />
           ))}
