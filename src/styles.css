@@ -855,7 +855,10 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .yolo-mode-button.active { border-color: #dc8d78; background: #ffe8e1; color: #a83e2d; box-shadow: inset 0 0 0 1px rgba(167, 62, 43, .06); }
 .yolo-mode-button:disabled { cursor: default; opacity: .42; }
 .yolo-mode-button:focus-visible { outline: 2px solid rgba(190, 76, 54, .28); outline-offset: 2px; }
-.composer-footer { position: relative; }.composer-footer > .composer-collapse-toggle { position: absolute; left: 50%; transform: translateX(-50%); }.composer-footer > .composer-collapse-toggle:hover { transform: translate(-50%, 1px); }
+.composer-footer { position: relative; flex-wrap: wrap; }
+.composer-left-actions { flex: 1 0 auto; flex-wrap: wrap; max-width: 100%; }
+.composer-actions { flex-wrap: wrap; max-width: 100%; margin-left: auto; }
+.composer-footer > .composer-collapse-toggle { position: absolute; top: 100%; left: 50%; translate: -50% 0; }
 .context-ring { position: relative; display: grid; flex: 0 0 auto; place-items: center; width: 24px; height: 24px; color: #7187e4; }
 .context-ring-tooltip { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: none; padding: 4px 8px; border: 1px solid #d8dce3; border-radius: 6px; background: #fff; box-shadow: 0 4px 12px rgba(24, 29, 39, .12); color: #4c5562; font-size: 11px; white-space: nowrap; pointer-events: none; z-index: 10; }
 .context-ring:hover .context-ring-tooltip { display: block; }
