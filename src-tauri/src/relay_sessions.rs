@@ -3,6 +3,7 @@
 //! Codex 和 Claude 路由会话注册派活工具并写入固定指令；子会话是普通会话，
 //! 只记录父子关系。父会话派出的轮次结束后，经异步等待的 `Target::Session` 自动回调父会话。
 //! 身份来自 Provider 回调信封，工具参数不接受父会话 ID。
+pub(crate) mod skills;
 use crate::{
     app_server::{AppServerManager, WaitThreadState},
     async_waits::{AsyncWaits, CreateWait, Target},

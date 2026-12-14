@@ -2,6 +2,12 @@
 
 所有 Skill 的唯一维护源码保留在本仓库 `.agents/skills/`。需要在应用会话中使用的 Skill，由 Harness 随应用携带、按内容版本分发真实文件副本，并通过 Provider 原生 Skill 能力加载。项目文档统一通过宿主工具维护：Codex 使用 App Server 动态工具，Claude 使用 Agent SDK 会话内工具；不再分发项目文档 Skill 或 CLI。管理 Skill 保持原生 Skill 链路。
 
+## 路由父会话
+
+Codex 和 Claude 父会话共用本机 Codex 子会话的能力目录。Harness 通过共享 App Server 的 `skills/list` 查询路由目录，只把已启用 Skill 的名称、描述作为派发线索附在父会话指令后。目录可能缺少目标仓库专属 Skill。目录为空、截断或没有匹配项时，缺少依据的问题仍交给子会话只读核查，优先追问能处理的原子会话。用户选择的 Skill 在父会话中只转达名称。
+
+Claude 继续使用专用路由工具。Codex 在父会话启动和恢复时通过会话级配置关闭原生 Skill 目录和已列出 Skill 的调用，关闭 shell、网页搜索和原生多 Agent 工具。两种父会话均不主动加载管理 Skill，不修改共享配置或子会话的原生能力。
+
 ## Agent 能力接入原则
 
 新增 Agent 能力默认通过 Skill 提供操作流程、CLI 用法和按需参考资料，按任务需要加载和使用。已有 CLI 能通过业务参数或会话环境稳定定位目标时，沿用该入口。
@@ -31,7 +37,7 @@ Skill 与自定义工具可以组合：Skill 说明复杂流程，工具只提�
 
 | 源码目录 | 用途 | App 分发 | App 主动加载 |
 | --- | --- | --- | --- |
-| `harness-runtime` | 应用设置、工作区/会话、Router、通知及异步等待管理 | 是，Codex / Claude | Codex 首次主动加载；Claude 普通会话通过原生插件发现；排除后台查询和 Claude 路由父会话 |
+| `harness-runtime` | 应用设置、工作区/会话、Router、通知及异步等待管理 | 是，Codex / Claude | Codex 首次主动加载；Claude 普通会话通过原生插件发现；排除后台查询和两种路由父会话 |
 | `harness-release` | Harness 发布流程与恢复脚本 | 暂不接入 | 暂不接入，保留仓库开发用途 |
 | `harness-codex-audit` | 请求、Token 与 Skill 原生加载验证 | 暂不接入 | 暂不接入，保留仓库开发用途 |
 

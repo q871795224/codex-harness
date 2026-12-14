@@ -1719,6 +1719,7 @@ pub fn run() {
                 ),
             ));
             let claude_runtime = Arc::new(ClaudeRuntime::new(
+                manager.clone(),
                 app.handle().clone(),
                 diagnostics.clone(),
                 project_tools,
