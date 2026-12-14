@@ -13,3 +13,12 @@ describe('Superbot IPC', () => {
     expect(invoke).toHaveBeenCalledWith('superbot_request', { request })
   })
 })
+
+it('separates local reference reads and writes from Collab requests', async () => {
+  const locator = { threadId: 'superbot:one', turnId: 'turn', itemId: 'item' }
+  const message = { name: '云端', role: 'user' as const, text: '原文' }
+  await runtime.saveSuperbotReference(locator, message)
+  expect(invoke).toHaveBeenLastCalledWith('superbot_message_reference', { locator, message })
+  await runtime.readSuperbotReference(locator)
+  expect(invoke).toHaveBeenLastCalledWith('superbot_message_reference', { locator, message: null })
+})

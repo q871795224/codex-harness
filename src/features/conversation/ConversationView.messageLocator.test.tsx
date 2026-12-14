@@ -2,10 +2,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
+import { runtime } from '../../core/runtime/bridge'
+import { superbotTranscript } from '../../core/superbot/transcript'
+import type { SuperbotSnapshot } from '../../core/superbot/types'
 import { ConversationView } from './ConversationView'
 import { writeClipboard } from '../markdown/clipboard'
 
-vi.mock('../markdown/clipboard', () => ({ writeClipboard: vi.fn(async () => {}) }))
+vi.mock('../markdown/clipboard', () => ({
+  writeClipboard: vi.fn(async () => {}),
+  writeClipboardAfter: async (text: string, ready: Promise<void>) => { await ready; await writeClipboard(text) },
+}))
 afterEach(() => { cleanup(); vi.clearAllMocks() })
 
 function props(rawMode = false): ComponentProps<typeof ConversationView> {
@@ -53,4 +59,29 @@ it('copies stable Claude user and assistant UUIDs', async () => {
   await waitFor(() => expect(writeClipboard).toHaveBeenLastCalledWith('harness-message://claude/claude%3Aorigin/native-user/native-user'))
   fireEvent.click(buttons[1])
   await waitFor(() => expect(writeClipboard).toHaveBeenLastCalledWith('harness-message://claude/claude%3Aorigin/native-user/native-answer'))
+})
+
+it('saves only explicitly copied SuperBot messages before publishing the reference', async () => {
+  const save = vi.spyOn(runtime, 'saveSuperbotReference').mockResolvedValue(undefined)
+  const { items, turns } = superbotTranscript({
+    session: {} as SuperbotSnapshot['session'], pending: {}, events: [],
+    page: { has_more: false, next_cursor: null, messages: [
+      { id: 'user', task_id: 'task', role: 'user', content: '问题', created_at: '' },
+      { id: 'answer', role: 'assistant', content: '答案', created_at: '' },
+    ] },
+  })
+  render(<ConversationView {...props()} threadId="superbot:one" provider="superbot" referenceTitle="标题" items={items} turns={turns} />)
+  const buttons = screen.getAllByRole('button', { name: '复制消息引用' })
+  expect(save).not.toHaveBeenCalled()
+  fireEvent.click(buttons[0])
+  await waitFor(() => expect(writeClipboard).toHaveBeenCalledWith('harness-message://superbot/superbot%3Aone/task/user'))
+  expect(save).toHaveBeenCalledWith({ threadId: 'superbot:one', turnId: 'task', itemId: 'user' }, { name: '标题', role: 'user', text: '问题' })
+  save.mockRejectedValueOnce(new Error('disk full'))
+  fireEvent.click(buttons[1])
+  await waitFor(() => expect(buttons[1].className).toBe('failed'))
+  expect(writeClipboard).toHaveBeenCalledTimes(1)
+  fireEvent.click(buttons[1])
+  await waitFor(() => expect(writeClipboard).toHaveBeenCalledWith('harness-message://superbot/superbot%3Aone/answer/answer'))
+  expect(save).toHaveBeenLastCalledWith({ threadId: 'superbot:one', turnId: 'answer', itemId: 'answer' }, { name: '标题', role: 'assistant', text: '答案' })
+  save.mockRestore()
 })

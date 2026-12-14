@@ -11,6 +11,7 @@ mod app_server;
 mod turn_ownership;
 mod claude_runtime;
 mod superbot;
+mod superbot_references;
 mod clipboard_image;
 mod codex_analytics;
 mod codex_radar;
@@ -1807,6 +1808,7 @@ pub fn run() {
             desktop_assistant::desktop_assistant_hide,
             desktop_pet::desktop_pet_visibility,
             superbot_request,
+            superbot_references::superbot_message_reference,
             relay_superbot_action,
             async_wait_list,
             async_wait_create,

@@ -42,7 +42,7 @@ Agent 使用原生 Skill 返回路径旁的 CLI：`python3 /absolute/path/harnes
 | `sessions.list` | `{}` | 当前已加载会话视图的元数据；complete=false，不包含消息正文 |
 | `sessions.search` | `{query?,provider?,archived?,cwd?,cursor?,limit?}` | 按标题查 Provider 历史目录，包含未加载会话；默认 Codex、未归档，cwd 精确匹配；limit 1–100，默认20；返回 data 和 nextCursor，不含正文 |
 | `sessions.history` | `{id,cursor?,limit?,direction?,maxMessageChars?}` | 按 ID 自动区分 Codex / Claude，分页返回已持久化的用户文字和 Agent 回答及原生消息引用；支持归档、未加载会话，不选择或续跑；limit 1–50、默认20，direction asc（默认）/desc，单条文字默认5000、可设2–10000字符，截断显式标记 |
-| `messages.get` | `{reference}` | 按 `harness-message://codex/THREAD/TURN/ITEM` 或 `harness-message://claude/THREAD/USER_UUID/MESSAGE_UUID` 只读回查消息；支持未加载历史，Claude 另返回原生 `nativeMessage`；不切换或续跑会话 |
+| `messages.get` | `{reference}` | 按 `harness-message://codex/THREAD/TURN/ITEM` 或 `harness-message://claude/THREAD/USER_UUID/MESSAGE_UUID` 只读回查消息。SuperBot 的 `harness-message://superbot/THREAD/TASK_OR_MESSAGE/MESSAGE` 仅查本机复制快照。Codex 和 Claude 支持未加载历史，Claude 另返回原生 `nativeMessage`；不切换或续跑会话 |
 | `sessions.create` | `{provider?,cwd?}` | 创建空会话；Codex省略cwd时沿用自动Router，显式cwd优先；不发送模型轮次 |
 | `sessions.createRelay` | `{}` | 复用侧栏流程创建并选中空的 Codex 路由会话，返回 `{id,cwd,provider,relay:true}`；首条消息由用户发送 |
 | `sessions.select` | `{id}` | 使用已有 openThread 流程打开会话 |

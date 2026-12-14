@@ -5,7 +5,7 @@ import { appServer } from '../runtime/appServerClient'
 import { runtime } from '../runtime/bridge'
 
 vi.mock('../runtime/appServerClient', () => ({ appServer: { readThread: vi.fn(), listItems: vi.fn() } }))
-vi.mock('../runtime/bridge', () => ({ runtime: { listClaudeSessions: vi.fn(), readClaudeHistory: vi.fn() } }))
+vi.mock('../runtime/bridge', () => ({ runtime: { readSuperbotReference: vi.fn(), listClaudeSessions: vi.fn(), readClaudeHistory: vi.fn() } }))
 const reference = 'harness-message://codex/origin/turn/message'
 const context = { harness: { phase: 'ready', selectedThreadId: 'unrelated' }, plugins: { loading: false } } as ManagementContext
 const handler = createManagementHandler(() => context)
@@ -118,4 +118,19 @@ it('verifies the exact reference before a relay can read its session history', a
   expect(appServer.listItems).toHaveBeenCalledExactlyOnceWith({
     threadId: 'origin', turnId: 'turn', cursor: null, limit: 1, sortDirection: 'asc',
   })
+})
+
+it.each(['user', 'assistant'] as const)('reads copied SuperBot %s text offline even from a relay', async role => {
+  const reference = 'harness-message://superbot/superbot%3Aone/task/item'
+  vi.mocked(runtime.readSuperbotReference).mockResolvedValue({ name: '云端', role, text: '原文' })
+  const item = role === 'user' ? { type: 'userMessage', content: [{ text: '原文' }] } : { type: 'agentMessage', text: '原文' }
+  expect(await call({ reference })).toMatchObject({ reference, provider: 'superbot', session: { name: '云端', cwd: null }, item })
+  expect(runtime.readSuperbotReference).toHaveBeenCalledWith({ threadId: 'superbot:one', turnId: 'task', itemId: 'item' })
+  expect(await relayRead({ reference, history: true })).toMatchObject({
+    message: { reference, role, text: '原文' }, history: { data: [], nextCursor: null, coverage: expect.stringContaining('单条消息') },
+  })
+  vi.mocked(runtime.readSuperbotReference).mockRejectedValueOnce(new Error('本机未找到'))
+  await expect(call({ reference })).rejects.toThrow('本机未找到')
+  await expect(call({ reference: reference.replace('//superbot/', '//codex/') })).rejects.toThrow('Provider')
+  expect(appServer.readThread).not.toHaveBeenCalled()
 })

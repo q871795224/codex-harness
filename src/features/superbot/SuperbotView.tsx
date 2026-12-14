@@ -67,7 +67,7 @@ export function SuperbotView({ id, session, snapshot, service, draft, onDraft, s
       <div className="thread-tabs"><button type="button" className="active"><MessageSquareText size={15} />对话</button></div>
       <div className="notification-tab-tools"><span className="connection-state"><span />Superbot · 公司云端</span></div>
     </div>
-    <ConversationView threadId={id} provider="superbot" items={transcript.items} turns={transcript.turns} cwd=""
+    <ConversationView threadId={id} referenceTitle={selected?.title} provider="superbot" items={transcript.items} turns={transcript.turns} cwd=""
       approvals={[]} workspace={null} workspaces={[]} workspaceChanging={false} initialScrollTop={null}
       scrollToLatestRequest={scrollRequest} hasOlderTurns={snapshot?.page.has_more ?? false} loadingOlderTurns={loadingOlder}
       onLoadOlderTurns={() => {
