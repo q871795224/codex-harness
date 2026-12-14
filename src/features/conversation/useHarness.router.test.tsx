@@ -102,6 +102,70 @@ it('bypasses routing after manually selecting even the same working directory', 
   expect(result.current.currentRoute).toBeNull()
   expect(appServer.startTurn).toHaveBeenCalledOnce()
 })
+
+it.each(['close notification', 'missing thread rejection'])(
+  'carries the chosen model and effort into a replacement in the same workspace after a %s',
+  async (cause) => {
+    const { result } = await ready()
+    vi.mocked(appServer.startThread).mockResolvedValueOnce(response('draft', '/a') as never)
+    await act(async () => { await result.current.createThread('/a') })
+    if (cause === 'close notification') {
+      act(() => { for (const listener of listeners) listener({ method: 'thread/closed', params: { threadId: 'draft' } }) })
+    } else {
+      vi.mocked(appServer.updateThreadSettings).mockRejectedValueOnce(new Error('thread not found: draft'))
+    }
+
+    await act(async () => {
+      await result.current.updateConversationSettings({ threadId: 'draft', model: 'gpt-6.3-astra' })
+      await result.current.updateConversationSettings({ threadId: 'draft', effort: 'persistent' })
+    })
+    expect(result.current.currentThread?.id).toBe('draft')
+    expect(result.current.currentDetail?.threadSettings).toMatchObject({ model: 'gpt-6.3-astra', effort: 'persistent' })
+    expect(appServer.updateThreadSettings).toHaveBeenCalledTimes(cause === 'close notification' ? 0 : 1)
+
+    const input = [textInput('work')]
+    await act(async () => { await result.current.sendMessage(input, 'queue') })
+    expect(appServer.startThread).toHaveBeenLastCalledWith(expect.objectContaining({ cwd: '/a', model: 'gpt-6.3-astra' }))
+    expect(appServer.updateThreadSettings).toHaveBeenLastCalledWith({ threadId: 'routed', effort: 'persistent' })
+    expect(appServer.updateThreadSettings).toHaveBeenCalledBefore(vi.mocked(appServer.startTurn))
+    expect(appServer.startTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: 'routed', input }))
+  },
+)
+
+it('reports other settings failures and preserves the live draft', async () => {
+  const { result } = await ready()
+  vi.mocked(appServer.startThread).mockResolvedValueOnce(response('draft', '/a') as never)
+  await act(async () => { await result.current.createThread('/a') })
+  vi.mocked(appServer.updateThreadSettings).mockRejectedValueOnce(new Error('invalid model'))
+  await expect(result.current.updateConversationSettings({ threadId: 'draft', model: 'bad-model' })).rejects.toThrow('invalid model')
+  expect(result.current.currentDetail?.threadSettings?.model).toBe('execution-model')
+  await act(async () => { await result.current.sendMessage([textInput('work')], 'queue') })
+  expect(appServer.startThread).toHaveBeenCalledOnce()
+  expect(appServer.startTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: 'draft' }))
+})
+
+it('waits for the model change before starting the first message', async () => {
+  const { result } = await ready()
+  vi.mocked(appServer.startThread).mockResolvedValueOnce(response('draft', '/a') as never)
+  await act(async () => { await result.current.createThread('/a') })
+  let rejectUpdate!: (error: Error) => void
+  vi.mocked(appServer.updateThreadSettings).mockImplementationOnce(() => new Promise((_, reject) => { rejectUpdate = reject }))
+
+  let update!: Promise<void>
+  let send!: Promise<void>
+  await act(async () => {
+    update = result.current.updateConversationSettings({ threadId: 'draft', model: 'gpt-6.3-astra' })
+    send = result.current.sendMessage([textInput('work')], 'queue')
+  })
+  expect(appServer.startTurn).not.toHaveBeenCalled()
+  await act(async () => {
+    rejectUpdate(new Error('thread not found: draft'))
+    await Promise.all([update, send])
+  })
+  expect(appServer.startThread).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'gpt-6.3-astra' }))
+  expect(appServer.startTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: 'routed' }))
+})
+
 it('does not execute the user task on invalid routing and keeps the draft available for retry', async () => {
   const { result } = await ready()
   await act(async () => { await result.current.createThread() })

@@ -101,7 +101,7 @@ export default function App() {
   const harness = useUnifiedHarness()
   useRouterSummaries(harness.workspaces, harness.phase === 'ready')
   useSeaTalkSync(harness)
-  const codex = useCodexCore()
+  const codex = useCodexCore(harness.updateConversationSettings)
   const selectAgentRunThread = useCallback(
     (threadId: string) => harness.selectThread(threadId, 'agent-run'),
     [harness.selectThread],

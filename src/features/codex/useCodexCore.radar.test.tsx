@@ -123,3 +123,22 @@ it('does not allow automatic selection when the preference cannot be read', asyn
   expect(result.current.overrideRadarModel).toBeNull()
   expect(result.current.error).toBe('read failed')
 })
+
+it('sends the compatible effort when switching away from a model with Persistent mode', async () => {
+  const astra: CodexModel = {
+    ...models[0], id: 'gpt-6.3-astra', model: 'gpt-6.3-astra', defaultReasoningEffort: 'low',
+    supportedReasoningEfforts: [{ reasoningEffort: 'low', description: '' }, { reasoningEffort: 'persistent', description: '' }],
+  }
+  vi.mocked(appServer.listModels).mockResolvedValue({ data: [...models, astra], nextCursor: null })
+  vi.mocked(appServer.readConfig).mockResolvedValue({
+    config: { model: astra.model, model_reasoning_effort: 'persistent', approval_policy: 'never' },
+  })
+  const { result } = renderHook(() => useCodexCore())
+  await waitFor(() => expect(result.current.defaults.effort).toBe('persistent'))
+  await act(async () => {
+    await result.current.updateThreadSettings('switch-effort', { model: 'gpt-6.2-sol' }, false)
+  })
+  expect(appServer.updateThreadSettings).toHaveBeenCalledWith({
+    threadId: 'switch-effort', model: 'gpt-6.2-sol', effort: 'high',
+  })
+})

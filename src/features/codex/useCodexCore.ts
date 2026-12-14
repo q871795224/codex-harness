@@ -15,7 +15,7 @@ interface McpStartupUpdate {
 const FALLBACK_APPROVAL: ApprovalPolicy = 'never'
 const OVERRIDE_RADAR_MODEL_KEY = 'codex.overrideRadarModel'
 
-export function useCodexCore() {
+export function useCodexCore(persistThreadSettings = appServer.updateThreadSettings) {
   const [models, setModels] = useState<CodexModel[]>([])
   const [config, setConfig] = useState<CodexConfig>({ model: null, model_reasoning_effort: null, approval_policy: null })
   const [threadSettings, setThreadSettings] = useState<Record<string, ThreadCodexSettings>>({})
@@ -111,10 +111,10 @@ export function useCodexCore() {
     const serviceTierChanged = patch.serviceTier !== undefined || previous.serviceTier !== next.serviceTier
     setThreadSettings((current) => ({ ...current, [threadId]: next }))
     try {
-      await appServer.updateThreadSettings({
+      await persistThreadSettings({
         threadId,
         ...(patch.model !== undefined ? { model: next.model } : {}),
-        ...(patch.effort !== undefined ? { effort: next.effort } : {}),
+        ...(patch.effort !== undefined || previous.effort !== next.effort ? { effort: next.effort } : {}),
         ...(serviceTierChanged ? { serviceTier: next.serviceTier } : {}),
         ...(patch.approvalPolicy !== undefined ? { approvalPolicy: next.approvalPolicy } : {}),
         ...(patch.approvalsReviewer !== undefined ? { approvalsReviewer: next.approvalsReviewer } : {}),
@@ -144,7 +144,7 @@ export function useCodexCore() {
     } catch (nextError) {
       setError(`当前会话设置已生效，但无法保存为下次默认值：${messageOf(nextError)}`)
     }
-  }, [defaults, models, threadSettings])
+  }, [defaults, models, persistThreadSettings, threadSettings])
 
   const updateDefault = useCallback(async (key: 'model' | 'model_reasoning_effort' | 'service_tier' | 'approval_policy', value: string) => {
     setError(null)
