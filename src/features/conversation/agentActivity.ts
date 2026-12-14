@@ -1,4 +1,4 @@
-import type { ThreadItemEntry } from '../../core/domain/codex'
+import type { Thread, ThreadItemEntry } from '../../core/domain/codex'
 
 export interface NativeAgentActivity {
   threadId: string
@@ -7,6 +7,21 @@ export interface NativeAgentActivity {
   task: string
   message: string
   approvalCount: number
+  agentPath?: string
+  model?: string
+  effort?: string
+}
+
+const activityStatuses: Record<string, string | undefined> = {
+  started: 'running',
+  completed: 'completed',
+  interrupted: 'interrupted',
+}
+
+export function subAgentParentId(thread: Thread | null): string | undefined {
+  const source = thread?.source
+  if (!source || typeof source !== 'object' || !('subAgent' in source) || typeof source.subAgent !== 'object') return
+  return source.subAgent.thread_spawn?.parent_thread_id
 }
 
 export function collectNativeAgentActivities(
@@ -15,19 +30,23 @@ export function collectNativeAgentActivities(
 ): NativeAgentActivity[] {
   const activities = new Map<string, NativeAgentActivity>()
   for (const { item } of items) {
-    if (item.type !== 'collabAgentToolCall' || !Array.isArray(item.receiverThreadIds)) continue
-    const task = typeof item.prompt === 'string' ? item.prompt.trim() : ''
-    for (const threadId of item.receiverThreadIds) {
+    const native = item.type === 'subAgentActivity'
+    const threadIds = native ? [item.agentThreadId] : item.type === 'collabAgentToolCall' ? item.receiverThreadIds ?? [] : []
+    for (const threadId of threadIds) {
       if (typeof threadId !== 'string' || !threadId) continue
       const previous = activities.get(threadId)
       const state = item.agentsStates?.[threadId]
+      const task = typeof item.prompt === 'string' ? item.prompt.trim() : ''
       activities.set(threadId, {
-        threadId,
+        ...previous, threadId,
         tool: typeof item.tool === 'string' ? item.tool : previous?.tool ?? '',
-        status: state?.status ?? item.status ?? previous?.status ?? '',
+        status: (native ? activityStatuses[item.kind ?? ''] : state?.status ?? (previous?.agentPath ? undefined : item.status)) ?? previous?.status ?? '',
         task: task || previous?.task || '',
         message: state?.message?.trim() || previous?.message || '',
         approvalCount: approvalCounts[threadId] ?? 0,
+        ...(native && item.agentPath ? { agentPath: item.agentPath } : {}),
+        ...(item.model ? { model: item.model } : {}),
+        ...(item.reasoningEffort ? { effort: item.reasoningEffort } : {}),
       })
     }
   }

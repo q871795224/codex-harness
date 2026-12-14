@@ -39,7 +39,7 @@ describe('session launcher model selection', () => {
     bestScore: false, bestPrice: false, bestMinutes: false, automatic: false, defaultCursor: false,
   })
 
-  it('shows exactly seven choices in three groups, independent of website rank or missing models', () => {
+  it('shows nine choices in three groups, independent of website rank or missing models', () => {
     const rows = availableRows([
       row('gpt-5.6-sol', 'high', 150), row('gpt-6.2-astra', 'xhigh', 149),
       row('gpt-6.2-sol', 'medium', 131), row('gpt-6.1-sol', 'high', 120),
@@ -48,7 +48,9 @@ describe('session launcher model selection', () => {
       ['reference', 'gpt-6.1-sol', 'medium'],
       ['reference', 'gpt-6.1-sol', 'high'],
       ['reference', 'gpt-6.2-sol', 'medium'],
+      ['reference', 'gpt-6.2-sol', 'ultra'],
       ['reference', 'gpt-6.1-terra', 'max'],
+      ['agi', 'gpt-6.3-astra', 'medium'],
       ['agi', 'gpt-6.2-astra', 'medium'],
       ['agi', 'gpt-6-astra', 'medium'],
       ['simple', 'gpt-6-luna', 'max'],
@@ -65,24 +67,25 @@ describe('session launcher model selection', () => {
     expect(rows[2]).toMatchObject({ score: 131, price: 0.779, available: false })
     expect(defaultRadarRow(rows)).toBeNull()
     const updated = availableRows([measured], [model('gpt-6.2-sol', ['medium', 'high'])])
-    expect(updated).toHaveLength(7)
+    expect(updated).toHaveLength(9)
     expect(updated[2].available).toBe(true)
     expect(defaultRadarRow(updated)).toBe(updated[2])
   })
 
-  it('keeps seven manual choices during a Radar outage without changing the configured default', () => {
+  it('keeps nine manual choices during a Radar outage without changing the configured default', () => {
     const rows = availableRows([], [model('gpt-6-astra', ['medium']), model('gpt-6.1-sol', ['high'])])
-    expect(rows).toHaveLength(7)
+    expect(rows).toHaveLength(9)
     expect(rows[1]).toMatchObject({ available: true, score: null, price: null, minutes: null })
-    expect(rows[5]).toMatchObject({ available: true, effort: 'medium' })
+    expect(rows[7]).toMatchObject({ available: true, effort: 'medium' })
     expect(defaultRadarRow(rows)).toBeNull()
-    expect(selectedRadarRow(rows, { model: 'gpt-6-astra', effort: 'medium' })).toBe(rows[5])
+    expect(selectedRadarRow(rows, { model: 'gpt-6-astra', effort: 'medium' })).toBe(rows[7])
     expect(selectedRadarRow(rows, { model: 'gpt-6-astra', effort: 'low' })).toBeNull()
   })
 
-  it('compares only the three Sol choices, excluding Terra, both Astras, Luna and unlisted efforts', () => {
+  it('excludes manual presets from automatic selection', () => {
     const sol = row('gpt-6.1-sol', 'high', 120)
     const excluded = [
+      row('gpt-6.2-sol', 'ultra', 150), row('gpt-6.3-astra', 'medium', 150),
       row('gpt-6.1-terra', 'max', 150), row('gpt-6.2-astra', 'medium', 149),
       row('gpt-6-astra', 'medium', 148), row('gpt-6-luna', 'max', 147),
       row('gpt-6.1-sol', 'max', 146), row('gpt-5.6-sol', 'high', 145),
@@ -118,7 +121,7 @@ describe('session launcher model selection', () => {
       row('gpt-6-luna', 'max', 90, 0.01),
     ], [])
     expect(rows[1]).toMatchObject({ bestPrice: true, bestScore: false })
-    expect(rows[3]).toMatchObject({ bestScore: true, bestPrice: false })
-    expect(rows[6]).toMatchObject({ bestScore: false, bestPrice: false })
+    expect(rows[4]).toMatchObject({ bestScore: true, bestPrice: false })
+    expect(rows[8]).toMatchObject({ bestScore: false, bestPrice: false })
   })
 })

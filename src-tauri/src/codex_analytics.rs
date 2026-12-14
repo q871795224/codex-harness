@@ -419,6 +419,19 @@ impl CodexAnalytics {
                     .into(),
             ),
             Some("turn/started") => Body::Started,
+            Some("item/started" | "item/completed")
+                if params.pointer("/item/type").and_then(Value::as_str) == Some("subAgentActivity")
+                    && params.pointer("/item/kind").and_then(Value::as_str) == Some("started") =>
+            {
+                let item = &params["item"];
+                let Some(id) = string_field(item, "agentThreadId") else {
+                    return;
+                };
+                Body::Child {
+                    ids: vec![id],
+                    model: string_field(item, "model"),
+                }
+            }
             Some("item/completed") => {
                 let Some(item) = params.get("item") else {
                     return;
@@ -829,7 +842,8 @@ impl Writer {
                 for id in ids {
                     if id != obs.thread_id {
                         db.execute(
-                            "INSERT OR IGNORE INTO analysis_children VALUES(?1,?2,?3)",
+                            "INSERT INTO analysis_children VALUES(?1,?2,?3)
+                             ON CONFLICT(thread_id) DO UPDATE SET model=COALESCE(analysis_children.model, excluded.model)",
                             params![id, obs.turn_id, model],
                         )?;
                         let mut matching = Vec::new();
