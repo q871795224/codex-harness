@@ -22,6 +22,11 @@ const dispatch = {
   defaults: { superbotPrefix: 'SuperBot 内置前缀', codexInstructions: 'Codex 内置指令', preferences: '' },
   preferencesHeading: '派发偏好：',
   codexHandoffPreview: '用户选择 Codex 接手。{{原任务}}',
+  callbackPreview: {
+    single: 'Harness 路由回调：以下子会话完成了你派出的任务。\n\n## 子会话「{{子会话标题}}」\nthreadId: {{子会话 ID}}\n状态：已完成\n{{子会话最终回复}}',
+    batch: 'Harness 路由回调：以下子会话完成了你派出的任务。\n\n## 子会话「{{子会话标题}}」\nthreadId: {{子会话 ID}}\n状态：已完成\n{{子会话最终回复}}\n\n## 子会话「{{另一个子会话标题}}」\nthreadId: {{另一个子会话 ID}}\n状态：已完成\n{{另一个子会话最终回复}}',
+    replyLimitChars: 1500,
+  },
 }
 
 // jsdom has no layout engine. Supply the measurements React Flow needs to mount its edges.
@@ -73,7 +78,7 @@ it('shows the first-turn fields and host tools for the selected provider', async
   expect(screen.queryByRole('button', { name: 'Claude 父会话' })).toBeNull()
   const graph = within(screen.getByRole('region', { name: '路由流程' }))
   expect(graph.getByText('用户输入')).toBeTruthy()
-  await waitFor(() => expect(graph.getAllByRole('button')).toHaveLength(5))
+  await waitFor(() => expect(graph.getAllByRole('button')).toHaveLength(6))
   expect(graph.getAllByText('父会话')).toHaveLength(1)
   expect(graph.getAllByText('子会话')).toHaveLength(1)
   const note = graph.getByText('默认 SuperBot，fallback Codex')
@@ -153,4 +158,27 @@ it('previews and saves the same preference for SuperBot, Codex takeover and the 
   expect(invoke).toHaveBeenLastCalledWith('relay_save_dispatch_prompt', { prompt: saved })
   fireEvent.click(await screen.findByRole('button', { name: '查看父会话首轮请求' }))
   expect(screen.getByText(/调用 harness_session_spawn.*优先开 Draft MR/)).toBeTruthy()
+})
+
+it('shows the callback assembly without editing or re-running it', async () => {
+  render(<RelayWorkflow />)
+  const edge = await screen.findByTestId('rf__edge-callback')
+  const hitArea = edge.querySelector('.react-flow__edge-interaction')
+  if (!hitArea) throw new Error('Callback edge has no click target')
+  fireEvent.click(hitArea)
+
+  const message = await screen.findByRole('region', { name: '回调消息预览' })
+  expect(message.querySelector('pre')?.textContent).toBe(dispatch.callbackPreview.single)
+  expect(screen.getByText(/Decision 2B/)).toBeTruthy()
+  expect(screen.getByText(/1,500 个字符/)).toBeTruthy()
+  expect(within(message).getByText('turn/start.input')).toBeTruthy()
+  expect(screen.getByText('同一轮派出多个子会话').nextElementSibling?.textContent).toBe(dispatch.callbackPreview.batch)
+  expect(screen.queryByRole('textbox')).toBeNull()
+
+  fireEvent.click(await screen.findByRole('button', { name: '切换子会话预览到 本机 Codex' }))
+  expect(screen.getByText(/本机 Codex 的派发轮次结束后/)).toBeTruthy()
+  fireEvent.click(await screen.findByRole('button', { name: '切换父会话预览到 Claude' }))
+  expect(within(message).getByText('role: user')).toBeTruthy()
+  expect(message.querySelector('pre')?.textContent).toBe(dispatch.callbackPreview.single)
+  expect(invoke).toHaveBeenCalledTimes(2)
 })

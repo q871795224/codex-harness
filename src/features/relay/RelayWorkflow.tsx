@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { runtime, type RelayDispatchPrompt, type RelayDispatchPromptSettings, type RelayParentPromptSettings } from '../../core/runtime/bridge'
 import { RelayDispatchInspector, relayPromptWithPreferences, type DispatchEdge } from './RelayDispatchInspector'
+import { RelayCallbackInspector } from './RelayCallbackInspector'
 import { RelayWorkflowGraph, type RelayGraphRequest } from './RelayWorkflowGraph'
 import './RelayWorkflow.css'
 
@@ -28,11 +29,14 @@ export function RelayWorkflow() {
   const [status, setStatus] = useState('')
   const [error, setError] = useState<string | null>(null)
   const detail = edge === 'parent' ? providers[provider] : null
+  const dispatchMode = edge === 'first' || edge === 'followUp' ? edge : null
   const child = childProviders[childProvider]
   const alternateChild = childProvider === 'superbot' ? 'codexChild' : 'superbot'
   const alternate = provider === 'codex' ? 'claude' : 'codex'
   const followUpTitle = child.name + ' 续派'
   const inspectorId = id + '-request'
+  const inspectorTitle = detail ? '发往 ' + detail.name + ' 父会话' :
+    edge === 'callback' ? '子会话回调父会话' : edge === 'first' ? child.firstTitle : followUpTitle
   const savedPreferences = dispatch?.prompt.preferences ?? ''
   let parentPreview = relayPromptWithPreferences(draft, savedPreferences, dispatch?.preferencesHeading ?? '')
   if (provider === 'claude') {
@@ -101,7 +105,7 @@ export function RelayWorkflow() {
         firstLabel={child.firstLabel} firstTitle={child.firstTitle} followUpTitle={followUpTitle}
         parent={{ name: providers[provider].name, alternate: providers[alternate].name, onSwitch: () => {
           setProvider(alternate)
-          setEdge('parent')
+          if (edge !== 'callback') setEdge('parent')
         } }}
         child={{ name: child.name, alternate: childProviders[alternateChild].name, onSwitch: () => {
           setChildProvider(alternateChild)
@@ -110,7 +114,7 @@ export function RelayWorkflow() {
     </section>
 
     <section id={inspectorId} className="relay-prompt-inspector" aria-labelledby={id + '-heading'}>
-      <header><h2 id={id + '-heading'}>{detail ? '发往 ' + detail.name + ' 父会话' : (edge === 'first' ? child.firstTitle : followUpTitle)}</h2></header>
+      <header><h2 id={id + '-heading'}>{inspectorTitle}</h2></header>
       {detail && <>
         <ol className="relay-prompt-parts" aria-label="消息与指令">
           {provider === 'codex' && <li className="relay-prompt-placeholder"><code>{'{{Codex 原生基础指令}}'}</code></li>}
@@ -154,11 +158,17 @@ export function RelayWorkflow() {
         </div>
         {!settings && !error && <p role="status">正在读取父会话指令…</p>}
       </>}
-      {edge !== 'parent' && <>
-        <RelayDispatchInspector edge={childProvider} mode={edge} settings={dispatch}
+      {dispatchMode && <>
+        <RelayDispatchInspector edge={childProvider} mode={dispatchMode} settings={dispatch}
           draft={dispatchDraft} onEdit={value => { setDispatchDraft(value); setStatus(''); setError(null) }}
           onSave={() => void saveDispatch()} saving={saving} />
         {!dispatch && !dispatchLoadError && <p role="status">正在读取派发设置…</p>}
+        {dispatchLoadError && <p role="alert">{dispatchLoadError}</p>}
+      </>}
+      {edge === 'callback' && <>
+        <RelayCallbackInspector childProvider={childProvider} parentInput={providers[provider].input}
+          preview={dispatch?.callbackPreview} />
+        {!dispatch && !dispatchLoadError && <p role="status">正在读取回调预览…</p>}
         {dispatchLoadError && <p role="alert">{dispatchLoadError}</p>}
       </>}
       {status && <p role="status">{status}</p>}

@@ -139,6 +139,7 @@ export interface RelayDispatchPromptSettings {
   defaults: RelayDispatchPrompt
   preferencesHeading: string
   codexHandoffPreview: string
+  callbackPreview: { single: string; batch: string; replyLimitChars: number }
 }
 
 export const runtime = {

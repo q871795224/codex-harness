@@ -134,3 +134,12 @@
 .relay-dispatch-fields { display: grid; gap: 8px; margin: 12px 0; }
 .relay-dispatch-fields label { font-weight: 650; }
 .relay-dispatch-fields textarea { margin: 0 0 6px; }
+
+.relay-callback-preview {
+  margin: 12px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--relay-line);
+  border-radius: 6px;
+  background: var(--relay-canvas);
+}
+.relay-callback-preview pre { margin: 10px 0 0; white-space: pre-wrap; line-height: 1.6; }

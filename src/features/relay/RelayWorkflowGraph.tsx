@@ -1,13 +1,13 @@
 import { createContext, useContext } from 'react'
 import {
-  BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, getBezierPath,
+  BaseEdge, EdgeLabelRenderer, Handle, MarkerType, Position, ReactFlow, getBezierPath, getSmoothStepPath,
   type Edge, type EdgeProps, type Node, type NodeProps,
 } from '@xyflow/react'
 import { Repeat2 } from 'lucide-react'
 import type { DispatchMode } from './RelayDispatchInspector'
 import '@xyflow/react/dist/style.css'
 
-export type RelayGraphRequest = 'parent' | DispatchMode
+export type RelayGraphRequest = 'parent' | 'callback' | DispatchMode
 
 type PreviewProvider = {
   name: string
@@ -49,11 +49,13 @@ function WorkflowNode({ data }: NodeProps<RelayGraphNode>) {
         title={'切换预览到 ' + provider.alternate} onClick={provider.onSwitch}>
         <Repeat2 aria-hidden="true" size={15} />
       </button>}
+      {kind === 'parent' && <Handle id="callback" type="target" position={Position.Left} />}
+      {kind === 'child' && <Handle id="callback" type="source" position={Position.Left} />}
     </div>
     {kind === 'child' && <small className="relay-graph-note">默认 SuperBot，fallback Codex</small>}
-    {kind === 'input' && <Handle type="source" position={Position.Bottom} />}
+    {kind === 'input' && <Handle id="parent" type="source" position={Position.Bottom} />}
     {kind === 'parent' && <>
-      <Handle type="target" position={Position.Top} />
+      <Handle id="parent" type="target" position={Position.Top} />
       <Handle id="first" type="source" position={Position.Bottom} style={{ left: '27%' }} />
       <Handle id="followUp" type="source" position={Position.Bottom} style={{ left: '73%' }} />
     </>}
@@ -66,7 +68,9 @@ function WorkflowNode({ data }: NodeProps<RelayGraphNode>) {
 
 function WorkflowEdge(props: EdgeProps<RelayGraphEdge>) {
   const { id, data, markerEnd, style } = props
-  const [path, x, y] = getBezierPath(props)
+  const [path, x, y] = id === 'callback'
+    ? getSmoothStepPath({ ...props, borderRadius: 18, offset: 44 })
+    : getBezierPath(props)
   if (!data) return null
 
   return <>
@@ -98,11 +102,15 @@ export function RelayWorkflowGraph({ parent, child, firstLabel, firstTitle, foll
     const color = active ? 'var(--relay-active)' : 'var(--relay-wire)'
     return {
       id, type: 'request',
-      source: id === 'parent' ? 'input' : 'parent',
-      target: id === 'parent' ? 'parent' : 'child',
-      ...(id === 'parent' ? {} : { sourceHandle: id, targetHandle: id }),
+      source: id === 'parent' ? 'input' : id === 'callback' ? 'child' : 'parent',
+      target: id === 'parent' || id === 'callback' ? 'parent' : 'child',
+      sourceHandle: id,
+      targetHandle: id,
       markerEnd: { type: MarkerType.ArrowClosed, width: 13, height: 13, color },
-      style: { stroke: color, strokeWidth: active ? 2 : 1.5 },
+      style: {
+        stroke: color, strokeWidth: active ? 2 : 1.5,
+        ...(id === 'callback' ? { strokeDasharray: '5 4' } : {}),
+      },
       data: { label, name, controls, active, onSelect: () => onSelect(id) },
     }
   }
@@ -111,6 +119,7 @@ export function RelayWorkflowGraph({ parent, child, firstLabel, firstTitle, foll
     request('parent', '首轮请求', '查看父会话首轮请求'),
     request('first', firstLabel, '查看 ' + firstTitle),
     request('followUp', '续派', '查看 ' + followUpTitle),
+    request('callback', '回调', '查看子会话回调父会话'),
   ]
 
   return <ProviderPreviews.Provider value={{ parent, child, controls }}>

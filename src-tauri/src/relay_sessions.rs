@@ -112,6 +112,7 @@ pub(crate) struct DispatchPromptSettings {
     defaults: DispatchPrompt,
     preferences_heading: &'static str,
     codex_handoff_preview: String,
+    callback_preview: CallbackPreview,
 }
 
 pub(crate) fn dispatch_prompt_settings(store: &HarnessStore) -> Result<DispatchPromptSettings, String> {
@@ -120,6 +121,7 @@ pub(crate) fn dispatch_prompt_settings(store: &HarnessStore) -> Result<DispatchP
         defaults: DispatchPrompt::default(),
         preferences_heading: PREFERENCES_HEADING,
         codex_handoff_preview: codex_handoff("{{原任务}}", "{{SuperBot 会话 ID}}", "{{SuperBot 执行历史}}"),
+        callback_preview: callback_preview(),
     })
 }
 
@@ -378,6 +380,10 @@ impl TurnReport {
     }
 }
 
+fn callback_title(title: &str) -> String {
+    format!("子会话「{title}」")
+}
+
 pub fn callback_message(items: &[(&str, &str)]) -> String {
     let body = items
         .iter()
@@ -385,6 +391,34 @@ pub fn callback_message(items: &[(&str, &str)]) -> String {
         .collect::<Vec<_>>()
         .join("\n\n");
     format!("Harness 路由回调：以下子会话完成了你派出的任务。\n\n{body}")
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CallbackPreview {
+    single: String,
+    batch: String,
+    reply_limit_chars: usize,
+}
+
+fn callback_preview() -> CallbackPreview {
+    let summary = |thread: &str, reply: &str| TurnReport {
+        thread_id: thread.to_owned(),
+        turn_id: String::new(),
+        status: "completed".to_owned(),
+        request: String::new(),
+        reply: reply.to_owned(),
+    }.callback_summary();
+    let title = callback_title("{{子会话标题}}");
+    let reply = summary("{{子会话 ID}}", "{{子会话最终回复}}");
+    let other_title = callback_title("{{另一个子会话标题}}");
+    let other_reply = summary("{{另一个子会话 ID}}", "{{另一个子会话最终回复}}");
+
+    CallbackPreview {
+        single: callback_message(&[(&title, &reply)]),
+        batch: callback_message(&[(&title, &reply), (&other_title, &other_reply)]),
+        reply_limit_chars: CALLBACK_REPLY_CHARS,
+    }
 }
 
 fn text_of_user(item: &Value) -> String {
@@ -1081,7 +1115,7 @@ impl RelaySessions {
         let wait = CreateWait {
             id: format!("relay-{turn}"),
             thread_id: parent.to_owned(),
-            title: format!("子会话「{title}」"),
+            title: callback_title(title),
             continuation: "子会话汇报已随回调消息送达；按路由会话指令整理后回复用户。".into(),
             condition: String::new(),
             checker_path: String::new(),
@@ -1350,6 +1384,23 @@ mod tests {
         let message = callback_message(&[("子会话「A」", &summary)]);
         assert!(message.contains("## 子会话「A」"));
         assert!(!message.contains("harness_session_read"));
+    }
+
+    #[test]
+    fn callback_preview_keeps_the_wire_format_and_shows_batch_assembly() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HarnessStore::open_at(dir.path().join("state")).unwrap();
+        let preview = dispatch_prompt_settings(&store).unwrap().callback_preview;
+        assert_eq!(preview.single, concat!(
+            "Harness 路由回调：以下子会话完成了你派出的任务。\n\n",
+            "## 子会话「{{子会话标题}}」\n",
+            "threadId: {{子会话 ID}}\n状态：已完成\n{{子会话最终回复}}",
+        ));
+        assert_eq!(preview.batch, format!(
+            "{}\n\n## 子会话「{{{{另一个子会话标题}}}}」\nthreadId: {{{{另一个子会话 ID}}}}\n状态：已完成\n{{{{另一个子会话最终回复}}}}",
+            preview.single,
+        ));
+        assert_eq!(preview.reply_limit_chars, CALLBACK_REPLY_CHARS);
     }
 
     #[test]
