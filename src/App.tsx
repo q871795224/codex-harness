@@ -516,6 +516,9 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     if (!sameComposerDraft(queuedComposerDraftsRef.current[threadId], message.draft)) throw new Error('草稿已变更，请重新设置延迟发送')
     await sendComposerMessage(threadId, message.input, message.mode, message.references, message.titleSource, true)
   }, (threadId, error) => harness.notify('延迟发送失败，草稿已保留', 'error', error, { threadId }))
+  const delayedSendThreadIds = useMemo(() => Object.fromEntries(
+    Object.entries(delayedSend.pending).map(([threadId, job]) => [threadId, !job.sending]),
+  ), [delayedSend.pending])
   const projectCard = useMemo(() => {
     const binding = projectBinding.binding
     if (!binding || binding.phase !== 'pending' || !projectBinding.project) return null
@@ -892,6 +895,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         threadStates={harness.threadStates}
         workingThreadIds={harness.workingThreadIds}
         waitingThreadIds={harness.waitingThreadIds}
+        delayedSendThreadIds={delayedSendThreadIds}
         selectedThreadId={harness.selectedThreadId}
         viewMode={harness.viewMode}
         navigationLayout={harness.navigation.layout}
