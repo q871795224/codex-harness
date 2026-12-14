@@ -41,6 +41,7 @@ struct ClaudeConnection {
 }
 
 pub struct ClaudeRuntime {
+    app_server: Arc<crate::app_server::AppServerManager>,
     state: Arc<crate::store::HarnessStore>,
     app: AppHandle,
     diagnostics: Arc<DiagnosticLog>,
@@ -73,12 +74,14 @@ pub(crate) fn session_settings(store: &crate::store::HarnessStore, thread: &str)
 
 impl ClaudeRuntime {
     pub fn new(
+        app_server: Arc<crate::app_server::AppServerManager>,
         app: AppHandle,
         diagnostics: Arc<DiagnosticLog>,
         project_tools: Arc<crate::project_tools::ProjectTools>,
         state: Arc<crate::store::HarnessStore>,
     ) -> Self {
         let runtime = Self {
+            app_server,
             state,
             app,
             diagnostics: diagnostics.clone(),
@@ -144,7 +147,10 @@ impl ClaudeRuntime {
                 params["cwd"] = json!(session.cwd);
                 params["providerSessionId"] = json!(session.provider_session_id);
                 params["projectTools"] = crate::relay_sessions::definitions();
-                params["relayInstructions"] = json!(crate::relay_sessions::parent_instructions(&self.state)?);
+                let skills = self.app_server.relay_skills(&session.cwd).await;
+                let base = crate::relay_sessions::parent_instructions(&self.state)?;
+                params["relayInstructions"] = json!(skills.instructions(&base));
+                crate::relay_sessions::skills::route_selections(&mut params);
             } else {
                 let session = self.state.claude_session(session_id)?
                     .filter(|session| !session.archived)

@@ -382,6 +382,40 @@ impl AppServerManager {
         );
         Ok(turn)
     }
+
+    pub(crate) async fn relay_skills(&self, cwd: &str) -> crate::relay_sessions::skills::RelaySkills {
+        let listing = async {
+            let connection = self.connection().await?;
+            self.send_request_with_timeout(&connection, "skills/list".into(),
+                json!({"cwds":[cwd]}), Duration::from_secs(3)).await
+        }.await;
+        match listing {
+            Ok(value) => crate::relay_sessions::skills::RelaySkills::from_listing(&value),
+            Err(_) => {
+                self.diagnostics.record("warn", "relay", "skills.unavailable", json!({}));
+                Default::default()
+            }
+        }
+    }
+
+    async fn configure_relay(&self, params: &mut Value, cwd: &Path, base: &str) -> Result<(), String> {
+        let skills = self.relay_skills(&cwd.to_string_lossy()).await;
+        skills.configure_codex(params, base)
+    }
+
+    async fn restore_relay_instructions(&self, params: &mut Value) -> Result<(), String> {
+        let Some(thread) = params["threadId"].as_str() else { return Ok(()) };
+        if let Some(base) = crate::relay_sessions::resume_instructions(&self.state, thread)? {
+            if crate::relay_sessions::is_relay(&self.state, thread)? {
+                let cwd = crate::relay_sessions::workspace_path(&crate::store::harness_data_dir()?);
+                self.configure_relay(params, &cwd, &base).await?;
+            } else {
+                params["developerInstructions"] = json!(base);
+            }
+        }
+        Ok(())
+    }
+
     pub async fn request(&self, method: String, mut params: Value) -> Result<Value, String> {
         let archived_listing = method == "thread/list" && params["archived"] == true;
         let thread_response = matches!(
@@ -395,7 +429,7 @@ impl AppServerManager {
         } else {
             None
         };
-        let relay_workspace = if thread_response {
+        let relay_workspace = if method == "thread/start" {
             crate::store::harness_data_dir().ok()
                 .map(|data_dir| crate::relay_sessions::workspace_path(&data_dir))
                 .and_then(|path| path.canonicalize().ok())
@@ -406,8 +440,10 @@ impl AppServerManager {
         let relay_start = method == "thread/start" && params["ephemeral"] != true
             && is_assistant_cwd(&params, relay_workspace.as_deref());
         if relay_start {
+            let cwd = relay_workspace.as_deref().ok_or("缺少路由目录")?;
+            let base = crate::relay_sessions::parent_instructions(&self.state)?;
+            self.configure_relay(&mut params, cwd, &base).await?;
             let object = params.as_object_mut().ok_or("thread/start 参数无效")?;
-            object.insert("developerInstructions".into(), json!(crate::relay_sessions::parent_instructions(&self.state)?));
             let tools = object.entry("dynamicTools").or_insert_with(|| json!([]));
             let tools = tools.as_array_mut().ok_or("dynamicTools 必须是数组")?;
             for tool in crate::relay_sessions::definitions().as_array().unwrap() {
@@ -419,11 +455,7 @@ impl AppServerManager {
         }
         // developerInstructions only lives for one load; restore it whenever a relay root or child resumes.
         if method == "thread/resume" {
-            if let Some(thread) = params["threadId"].as_str() {
-                if let Some(instructions) = crate::relay_sessions::resume_instructions(&self.state, thread)? {
-                    params["developerInstructions"] = json!(instructions);
-                }
-            }
+            self.restore_relay_instructions(&mut params).await?;
         }
         let register_tools = method == "thread/start" && params["ephemeral"] != true
             && !relay_start
@@ -466,7 +498,13 @@ impl AppServerManager {
                 self.ownership.check(thread, turn)?;
             }
         }
-        let runtime_load = if crate::runtime_skill::should_load(&method, params["turnTrigger"].as_str()) {
+        let relay_input = matches!(method.as_str(), "turn/start" | "turn/steer" | "thread/queue/add" | "thread/queue/update")
+            && params["threadId"].as_str().map(|id| crate::relay_sessions::is_relay(&self.state, id))
+                .transpose()?.unwrap_or(false);
+        if relay_input {
+            crate::relay_sessions::skills::route_selections(&mut params);
+        }
+        let runtime_load = if !relay_input && crate::runtime_skill::should_load(&method, params["turnTrigger"].as_str()) {
             let thread = params["threadId"].as_str().ok_or("turn/start 缺少 threadId")?;
             let load = self.runtime_skill.prepare(&resolved_codex_home()?, thread)?;
             if let Some(load) = &load {
@@ -641,10 +679,12 @@ impl AppServerManager {
     pub async fn take_over(&self, thread: &str, turn: &str) -> Result<Value, String> {
         // Resume against the daemon before transferring: never trust a UI's old turn ID.
         let connection = self.connection().await?;
-        let mut response = self.send_request(&connection, "thread/resume".into(), json!({
+        let mut params = json!({
             "threadId": thread, "excludeTurns": true,
             "initialTurnsPage": { "limit": 5, "sortDirection": "desc", "itemsView": "summary" }
-        })).await?;
+        });
+        self.restore_relay_instructions(&mut params).await?;
+        let mut response = self.send_request(&connection, "thread/resume".into(), params).await?;
         self.ownership.annotate_resume(&mut response, Some(turn))?;
         if response.pointer("/harnessOwnership/owned") != Some(&Value::Bool(true)) {
             return Err("此轮次没有可接管的 Harness 归属记录。".into());
