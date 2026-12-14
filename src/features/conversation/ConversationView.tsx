@@ -44,16 +44,17 @@ import {
 } from 'lucide-react'
 import type { ApprovalRequest, PendingSteer, SendShortcut, Thread, ThreadItemEntry, Turn, TurnPlanStep, Workspace } from '../../core/domain/codex'
 import { itemText, threadTitle } from '../../core/domain/codex'
-import { messageLocator } from '../../core/domain/messageLocator'
+import { messageLocator, parseMessageLocator } from '../../core/domain/messageLocator'
 import { formatDuration, truncate } from '../../core/domain/format'
 import { displayCommand } from './commandDisplay'
 import { groupTranscriptTurns, summarizeProcessRows, type TranscriptItem, type TranscriptTurn } from './transcript'
 import { runtime } from '../../core/runtime/bridge'
-import { writeClipboard } from '../markdown/clipboard'
+import { writeClipboard, writeClipboardAfter } from '../markdown/clipboard'
 import { Markdown, MarkdownLocalFilesContext } from '../markdown/Markdown'
 import { WorkingStatus } from './ConversationStats'
 import { collectNativeAgentActivities, type NativeAgentActivity } from './agentActivity'
 
+const ReferenceTitleContext = createContext('')
 const MessageThreadContext = createContext<string | null>(null)
 
 interface ConversationHeaderProps {
@@ -200,6 +201,7 @@ export function titleEditorKeyAction(key: string, isComposing: boolean, keyCode 
 
 interface ConversationViewProps {
   threadId?: string
+  referenceTitle?: string
   /** 路由会话不选工作区，子会话的目录由它派活时指定。 */
   relay?: boolean
   provider?: 'codex' | 'claude' | 'superbot'
@@ -254,7 +256,7 @@ interface ConversationViewProps {
   renderTurnActions?: (turnId: string) => ReactNode
 }
 
-export function ConversationView({ threadId, relay = false, provider = 'codex', items, turns, cwd, approvals, questionNavigation, pendingSteers = [], sendShortcut = 'mod-enter', workspace, workspaces, workspaceChanging, initialScrollTop, scrollToLatestRequest, hasOlderTurns, loadingOlderTurns, onAnswerApproval, onLoadOlderTurns, onScrollPosition, onWorkspaceChange, onChooseWorkspace, onForkTurn, forkingTurnId = null, onOpenThread, rawOverrides, onRawOverrideToggle, agentApprovalCounts = {}, activeTurnIds = {}, onInterruptAgent, newThreadHeader, newThreadPanels, automaticWorkspace = false, recap, rawMode, working, backgroundWorking = false, workingTurnId, workingStartedAt, onRawModeToggle, onContinueAfterFailure, continueDisabled = false, conversationFocusRequest = 0, renderTurnActions, banners }: ConversationViewProps) {
+export function ConversationView({ threadId, referenceTitle, relay = false, provider = 'codex', items, turns, cwd, approvals, questionNavigation, pendingSteers = [], sendShortcut = 'mod-enter', workspace, workspaces, workspaceChanging, initialScrollTop, scrollToLatestRequest, hasOlderTurns, loadingOlderTurns, onAnswerApproval, onLoadOlderTurns, onScrollPosition, onWorkspaceChange, onChooseWorkspace, onForkTurn, forkingTurnId = null, onOpenThread, rawOverrides, onRawOverrideToggle, agentApprovalCounts = {}, activeTurnIds = {}, onInterruptAgent, newThreadHeader, newThreadPanels, automaticWorkspace = false, recap, rawMode, working, backgroundWorking = false, workingTurnId, workingStartedAt, onRawModeToggle, onContinueAfterFailure, continueDisabled = false, conversationFocusRequest = 0, renderTurnActions, banners }: ConversationViewProps) {
   const skillCatalog = useSkillCatalog(cwd, provider === 'codex' && items.some(({ item }) => skillReads(item).length > 0))
   const scrollRef = useRef<HTMLDivElement>(null)
   const initiallyPositioned = useRef(false)
@@ -359,7 +361,8 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
   return (
     <MarkdownLocalFilesContext.Provider value={provider !== 'superbot'}>
     <SkillCatalogContext.Provider value={skillCatalog}>
-    <MessageThreadContext.Provider value={provider !== 'superbot' ? threadId ?? null : null}>
+    <ReferenceTitleContext.Provider value={referenceTitle ?? ''}>
+    <MessageThreadContext.Provider value={threadId ?? null}>
     <section className="conversation-pane" aria-label="对话内容">
       {working && <div className="conversation-working-line" aria-hidden><span /></div>}
       <div className="conversation-scroll" ref={scrollRef} tabIndex={0} onKeyDown={handleVimKeyDown} onScroll={(event) => {
@@ -508,6 +511,7 @@ export function ConversationView({ threadId, relay = false, provider = 'codex', 
       </button>
     </section>
     </MessageThreadContext.Provider>
+    </ReferenceTitleContext.Provider>
     </SkillCatalogContext.Provider>
     </MarkdownLocalFilesContext.Provider>
   )
@@ -902,6 +906,7 @@ function MessageActions({ entry, copyText, onFork, forking = false, rawActive = 
   const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const [referenceState, setReferenceState] = useState<'idle' | 'copied' | 'failed'>('idle')
   const threadId = useContext(MessageThreadContext)
+  const title = useContext(ReferenceTitleContext)
   const reference = entry ? messageLocator(threadId, entry) : undefined
   const canCopy = Boolean(copyText?.trim())
   if (!canCopy && !reference && !onFork && !onToggleRaw && !trailingActions) return null
@@ -909,7 +914,13 @@ function MessageActions({ entry, copyText, onFork, forking = false, rawActive = 
   const copyReference = async () => {
     if (!reference) return
     try {
-      await writeClipboard(reference)
+      if (threadId?.startsWith('superbot:') && entry) {
+        await writeClipboardAfter(reference, runtime.saveSuperbotReference(parseMessageLocator(reference), {
+          name: title, role: entry.item.type === 'userMessage' ? 'user' : 'assistant', text: itemText(entry.item),
+        }))
+      } else {
+        await writeClipboard(reference)
+      }
       setReferenceState('copied')
     } catch {
       setReferenceState('failed')
@@ -936,7 +947,7 @@ function MessageActions({ entry, copyText, onFork, forking = false, rawActive = 
         </button>
       )}
       {reference && (
-        <button type="button" className={referenceState} onClick={() => void copyReference()} aria-label="复制消息引用" data-tip={referenceState === 'copied' ? '已复制消息引用' : referenceState === 'failed' ? '复制失败，请重试' : '复制消息引用'}>
+        <button type="button" className={referenceState} onClick={() => void copyReference()} aria-label="复制消息引用" data-tip={referenceState === 'copied' ? '已复制消息引用' : referenceState === 'failed' ? '复制失败，请重试' : threadId?.startsWith('superbot:') ? '复制消息引用并在本机保存这条消息' : '复制消息引用'}>
           {referenceState === 'copied' ? <Check size={13} /> : <Link2 size={13} />}
         </button>
       )}

@@ -26,9 +26,11 @@ export function superbotTranscript(snapshot?: SuperbotSnapshot): { turns: Turn[]
     if (message.task_status === 'failed') turn.status = 'failed'
     else if (message.task_status === 'cancelled') turn.status = 'interrupted'
     if (message.failure_reason) { turn.status = 'failed'; turn.error = { message: message.failure_reason } }
+    // The visual turn can depend on pagination when a reply has no task ID.
+    const identity = { id: message.id, providerMessageId: message.id, providerTurnId: message.task_id || message.id }
     turn.items.push(message.role === 'user'
-      ? { id: message.id, type: 'userMessage', providerMessageId: message.id, content: [textInput(message.content)], remoteAttachments: message.attachments?.filter(file => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(file.id)).map(file => ({ name: file.filename || '附件', url: `https://collab.shopee.io/api/attachments/${file.id}/download?workspace_slug=naming` })) }
-      : { id: message.id, type: 'agentMessage', text: message.content, phase: 'final_answer' })
+      ? { ...identity, type: 'userMessage', content: [textInput(message.content)], remoteAttachments: message.attachments?.filter(file => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(file.id)).map(file => ({ name: file.filename || '附件', url: `https://collab.shopee.io/api/attachments/${file.id}/download?workspace_slug=naming` })) }
+      : { ...identity, type: 'agentMessage', text: message.content, phase: 'final_answer' })
   }
   const activeTurnId = snapshot.pending.task_id ?? null
   if (activeTurnId) {

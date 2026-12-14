@@ -25,6 +25,11 @@ export interface SuperbotModel {
   id: string; label: string; default?: boolean
   thinking?: { supported_levels: { value: string; label: string }[]; default_level?: string }
 }
+export interface SuperbotReferenceMessage {
+  name: string
+  role: 'user' | 'assistant'
+  text: string
+}
 export interface SuperbotMessage {
   id: string; role: string; content: string; task_id?: string | null; task_status?: string
   attachments?: { id: string; filename: string; content_type?: string }[]

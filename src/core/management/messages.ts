@@ -1,3 +1,4 @@
+import { textInput, type ThreadItem } from '../domain/codex'
 import { parseMessageLocator } from '../domain/messageLocator'
 import { appServer } from '../runtime/appServerClient'
 import { runtime } from '../runtime/bridge'
@@ -8,6 +9,14 @@ import { boolean, keys, string } from './validation'
 /** Read the precise persisted item, including unloaded history, without resuming a thread. */
 export async function readMessage(reference: string) {
   const locator = parseMessageLocator(reference)
+  if (locator.threadId.startsWith('superbot:')) {
+    const saved = await runtime.readSuperbotReference(locator)
+    const identity = { id: locator.itemId, providerMessageId: locator.itemId, providerTurnId: locator.turnId }
+    const item: ThreadItem = saved.role === 'user'
+      ? { ...identity, type: 'userMessage', content: [textInput(saved.text)] }
+      : { ...identity, type: 'agentMessage', text: saved.text, phase: 'final_answer' }
+    return { reference, ...locator, provider: 'superbot', session: { id: locator.threadId, name: saved.name, cwd: null }, item }
+  }
   if (locator.threadId.startsWith('claude:')) {
     const sessions = await runtime.listClaudeSessions(false)
     const session = sessions.find(s => s.id === locator.threadId)
@@ -52,6 +61,9 @@ export async function readRelayReference(params: Record<string, unknown>) {
   const { provider, session, threadId, turnId, item } = await readMessage(reference)
   const message = conversationMessage(threadId, { turnId, item }, 6000)
   if (!message) throw new Error('引用未指向用户或助理消息')
+  if (provider === 'superbot' && (includeHistory || cursor)) {
+    return { provider, session, message, history: { coverage: '仅保存了复制引用时的单条消息，无完整会话历史', data: [], nextCursor: null } }
+  }
   const history = includeHistory || cursor ? await readSessionHistory({
     id: threadId, direction: 'desc', limit: 8, maxMessageChars: 3000,
     ...(cursor === undefined ? {} : { cursor }),

@@ -13,3 +13,14 @@ export async function writeClipboard(text: string): Promise<void> {
   textarea.remove()
   if (!copied) throw new Error('clipboard unavailable')
 }
+
+// WebKit requires write() in the click handler. Publish the text only after the IPC succeeds.
+export async function writeClipboardAfter(text: string, ready: Promise<void>): Promise<void> {
+  if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+    const data = ready.then(() => new Blob([text], { type: 'text/plain' }))
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': data })])
+    return
+  }
+  await ready
+  await writeClipboard(text)
+}
