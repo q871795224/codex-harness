@@ -35,12 +35,12 @@ export function RelayDispatchInspector({ edge, mode, settings, draft, onEdit, on
       <p>父会话通过 send 把本轮补充发给原子会话。</p>
       <ol className="relay-prompt-parts" aria-label="续派请求">
         <li className="relay-prompt-placeholder"><code>{superbot ? '{{SuperBot 原生指令与工具}}' : '{{Codex 原生基础指令与工具}}'}</code></li>
-        {!superbot && <li className="relay-prompt-placeholder"><code>{'{{接手时的固定指令与派发偏好}}'}</code><code>developerInstructions</code></li>}
+        {!superbot && <li className="relay-prompt-placeholder"><code>{'{{首轮固定指令与派发偏好}}'}</code><code>developerInstructions</code></li>}
         <li className="relay-prompt-placeholder"><code>{'{{子会话历史}}'}</code></li>
         <li className="relay-prompt-placeholder"><code>{'{{父会话生成的 message}}'}</code><code>send.message</code></li>
       </ol>
     </> : <>
-      <p>{superbot ? '父会话通过 spawn 新建 SuperBot 子会话。' : 'SuperBot 受阻后，用户可选择由本机 Codex 接手。'}</p>
+      <p>{superbot ? '父会话通过 spawn 新建 SuperBot 子会话。' : '父会话可直接派给本机 Codex。SuperBot 受阻后，用户也可以选择由 Codex 接手。'}</p>
       <div className="relay-dispatch-fields">
         <label htmlFor={id + '-instructions'}>{title}</label>
         <textarea id={id + '-instructions'} rows={4} spellCheck={false} value={draft?.[field] ?? ''} disabled={!draft || saving}
@@ -62,7 +62,7 @@ export function RelayDispatchInspector({ edge, mode, settings, draft, onEdit, on
         <summary>首轮请求预览</summary>
         {superbot ? <pre>{'{{SuperBot 原生指令与工具}}\n\n用户消息\n' + instructions + '\n\n{{父会话生成的 task}}'}</pre>
           : <pre>{'{{Codex 原生基础指令}}\n\ndeveloperInstructions\n' + instructions +
-            '\n\nturn/start.input\n' + (settings?.codexHandoffPreview ?? '') + '\n\n{{Codex 可用工具}}'}</pre>}
+            '\n\n直接派发 turn/start.input\n{{父会话生成的 task}}\n\n接手 turn/start.input\n' + (settings?.codexHandoffPreview ?? '') + '\n\n{{Codex 可用工具}}'}</pre>}
       </details>}
   </>
 }
