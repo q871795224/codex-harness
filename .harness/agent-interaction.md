@@ -28,7 +28,7 @@
 - 关键机制：**回传通道 + 会话归属（链接元数据 + 状态机）**。
 - 对应实现：luna 线程。
 
-> **实现取向：路线 B（Harness 纳管）已落地。** 子 Agent 是与主会话**平级**的独立 Codex thread，由 `agentRuns.start({ mode: 'delegated' })` 创建，编排者是 Harness + 人，不是主 Agent。**不走**模型自治的 collab spawn（`collabAgentToolCall`）——那是模式 A 的变体，主 Agent 自主编排并被等待阻塞，与本模式"Harness 编排、Agent 平级互不可见"相悖。luna 插件（`src/plugins/luna`）注册 quickAction，触发 delegated run；回传走 `DelegationReturnCard`（注入/查看/忽略 + 验收意见反向回传），全程塞草稿经人审批、不自动发 turn。
+> **实现取向：路线 B（Harness 纳管）已落地。** 子 Agent 是与主会话**平级**的独立 Codex thread，由 `agentRuns.start({ mode: 'delegated' })` 创建，编排者是 Harness + 人，不是主 Agent。Codex 原生子 Agent 的编排和结果汇总由主 Agent 负责，见第十一节。luna 插件（`src/plugins/luna`）注册 quickAction，触发 delegated run；回传走 `DelegationReturnCard`（注入/查看/忽略 + 验收意见反向回传），全程塞草稿经人审批、不自动发 turn。
 
 ### 模式 C：接力 / 继任（relay / succession）
 
@@ -44,7 +44,7 @@
 
 ## 二、六条不变式
 
-无论哪种模式都成立，是范式的地基：
+以下约束适用于 Harness 编排的交互。Codex 原生子 Agent 见第十一节。
 
 1. **单向数据流，plugin 不直连 App Server。** 一切 Agent 间交互经由 Harness 核心（Rust/bridge）。子 Agent 不能把消息直接塞进主 Agent 会话；用户与 Harness 是唯一编排者，普通委派中 Agent 之间不自治互发；团队模式按第八节、路由会话按第十节的受控调度运行。
 2. **每次 run 只绑定一个发起 thread。** 记录 origin；handover 这类 succession 强制一对一，禁止广播。
@@ -180,14 +180,16 @@
 路由会话是用户主动新建的一类 Codex 或 Claude 会话：用户只跟它说话，它把事情拆给若干子会话去做，并整理子会话结果。参考 DeepSeek Super-agent 的 Router / Worker 分层，Router 只路由、不干活、不轮询。
 
 - 入口：侧栏中间的路由会话按钮跟随右侧所选 Provider。选中 Superbot 时提示暂不支持。`harnessctl sessions create --relay` 创建 Codex 路由会话。会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
-- Codex 路由能力：原生层在 `thread/start` 识别该目录，注册 `harness_session_spawn / send / read / list` 四个 dynamicTools，并写入固定 `developerInstructions`。`developerInstructions` 只在一次加载内有效，路由会话每次 `thread/resume` 由原生层补传。Claude 路由会话由原生层按持久化会话标记配置同一组 SDK MCP 工具和固定系统指令。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话均没有这组工具。
-- Claude 路由会话额外提供只读的 `harness_session_read_reference`。用户贴出 Codex 或 Claude 消息引用后，工具精确定位消息，并可按页读取该会话的用户和助理正文。历史读取沿用应用的管理服务，按原引用定位，可跨工作区和读取已归档会话。
+- 会话主区的「路由会话」页签用同一张图连接用户输入、父会话和子会话，点击连线查看首轮请求、首次派发、续派或接手。父会话节点旁的按钮切换 Codex 与 Claude 的请求预览。两者共用可编辑的父会话指令，恢复默认后使用当前版本内置指令。Claude 在下一轮创建查询时加载，Codex 在新建或由 App Server 重新加载会话时读取。已经加载的 Codex 会话沿用当前指令，单纯切换界面或恢复连接不强制重载。
+- 子会话节点旁的按钮切换 SuperBot 与本机 Codex 的请求预览。首轮和续派通过两条连线打开。设置中的同一份派发偏好在父会话指令末尾、SuperBot 首派前缀和新建 Codex 子会话的固定指令中使用，任务明确要求与授权优先。SuperBot 和本机 Codex 的固定指令分别可编辑。续派只传本轮消息，已创建的子会话沿用首轮上下文。云端历史解析只用前缀字节长度与摘要剥离首条消息的前缀，不额外保存云端正文。
+- 路由父会话共用 `harness_session_spawn / send / read / list / read_reference`。Codex 在 `thread/start` 注册 dynamicTools 并传入 `developerInstructions`，恢复时补传指令。现有 Codex 会话沿用创建时的工具。Claude 在 SDK 会话内 MCP 注册同一组工具并传入 `systemPrompt`。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话没有这组工具。
+- `harness_session_read_reference` 通过应用的只读管理服务精确定位用户贴出的 Codex 或 Claude 引用，并可按页查该会话的用户和助理正文。用法由共享工具描述和参数提供，支持跨工作区和已归档会话。
 - 新任务统一先派给 SuperBot 云端普通会话，父会话不选择 Provider。记录父子关系（`relayParent:` / `relayChildren:`），不把本机目录、Skills、凭据或项目背景自动上传。`cwd` 仅保留用户明确指定的本机接手目录；真正选择 Codex 接手时才调用工作区 Router。
 - SuperBot 回调先经 Decision 2B 分类：可汇报结果、能力不足、待补充/批准、额度/认证受阻、未知。分类只判断执行停点，不代替产物验收；否定的业务结论仍可正常汇报。空回复、执行失败、分类失败、候选概率未超过半数或输入超限不得按成功回传。
 - 受阻时暂停回调并发普通通知，不启动父会话、不填父会话草稿。用户在云端子会话页补充并继续、重新检查（也可核对在 Collab 的直接续聊结果），或手动选择 Codex 接手。暂停状态和同批次阻塞在重启后保留；同批次其他结果等处置完成后统一回传，其他批次独立运行。
-- Codex 接手使用普通本机会话，携带原任务、云端对话资料和核对已有操作的说明，沿用原派发批次且只登记一次回调。保留云端历史和接手会话入口；不自动创建第二次接手。Codex 父会话沿用已保存的审批和沙箱设置，Claude 父会话按其权限模式设置；固定子会话说明经 `developerInstructions` 写入并在恢复时补传。
+- Codex 接手使用普通本机会话，携带原任务、云端对话资料和核对已有操作的说明，沿用原派发批次且只登记一次回调。保留云端历史和接手会话入口；不自动创建第二次接手。Codex 父会话沿用已保存的审批和沙箱设置，Claude 父会话按其权限模式设置；固定子会话指令经 `developerInstructions` 写入并按创建时的内容在恢复时补传。
 - 云端派发与处置先记录发送意图，超时或结果未知不自动重发。未知云端发送仅在用户核对后可重新检查；未知 Codex 接手须先核对新建会话，不自动再开一份。诊断日志只保留任务/会话 ID、固定错误分类、Decision 分类和耗时，不记录对话、工具正文或凭据。
-- 回调：只有路由会话经 spawn/send 发出的那一轮会回调。核心登记内部异步等待 `Target::Session`，子会话 `turn/completed` 后立即检查并保存结果。同一父轮次派发的子轮次全部就绪后合在一条消息里送回，失败和中断也随结果汇报。不同父轮次互不等待，旧记录没有父轮次时沿用原投递。父会话忙时排队。IPC/CLI 不能创建该类型。用户直接在子会话里的对话不回调，路由会话用 read 查看。
+- 回调：只有路由会话经 spawn/send 发出的那一轮会回调。核心登记内部异步等待 `Target::Session`，子会话 `turn/completed` 后立即检查并保存结果。同一父轮次派发的子轮次全部就绪后合在一条消息里送回，失败和中断也随结果汇报。不同父轮次互不等待，旧记录没有父轮次时沿用原投递。父会话忙时排队。「路由会话」页签的回边用运行时同一套消息组装查看单条和批次预览。IPC/CLI 不能创建该类型。用户直接在子会话里的对话不回调，路由会话用 read 查看。
 - read 由核心记录已读位置：默认返回未读轮次（含用户直接对话），每轮只有请求和最终回复，`all=true` 查看最近历史；回调送达的轮次视为已读。
 - 提问：父会话对话区展示直属子会话的待回答问题，保留来源会话与原始请求身份；父子入口共用答案草稿和提交接口。审批继续使用原审批流程，不作为普通问题镜像。
 - 派发展示：真实成功派发回执显示为可点击的子会话名称；只有同时存在独立“已派发。”确认时才收起该确认，即时答复、链接、问题、失败和回调登记警告仍展示。原始模式保留原文；回调中的子会话原文可展开。纯派发轮次跳过完成弹窗和关注结果提醒。
@@ -197,3 +199,14 @@
 待办：
 
 - 路由会话的转述规则（`relay_sessions::DEVELOPER_INSTRUCTIONS` 的“回复用户”部分）和回调内容截断长度先用宽松版本，需按实际使用效果专门调整一次。
+
+
+## 十一、Codex 原生子 Agent 与 Ultra
+
+Codex 主 Agent 可以创建子 Agent 会话、并行分配工作并汇总结果。项目讨论中把允许主 Agent 主动派工的用法称为「蜂群」。在 Codex 0.177.4 的多 Agent v2 内置策略里，`ultra` 选用主动委派，主 Agent 按任务决定是否启动子 Agent。其余推理档位允许按用户、项目或 Skill 的明确要求派工。模型目录和运行配置可以覆盖内置策略。[Codex 源码](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/multi_agents.rs#L100-L139) · [子 Agent 文档](https://developers.openai.com/codex/subagents)
+
+输入框的「Ultra（主动委派）」和「Persistent 模式」按钮分别设置会话的 `effort` 为 `ultra` 和 `persistent`。两个按钮和普通推理档位互斥。切换模式会记住本会话最近的普通档位，退出时恢复，没有记录时用模型提供的普通默认档位。可用按钮以 App Server 模型目录为准。
+
+原生子 Agent 的启动、互动、完成和中断随 `subAgentActivity` 到达，旧客户端记录还可能包含 `collabAgentToolCall`。Harness 按子会话 ID 合并这些记录，复用右侧导航展示父子跳转、实际模型、推理档位和已收到的子会话累计 token。统计按子会话 ID 将用量关联到发起的父轮次。
+
+Harness 路由会话由核心登记派发批次、跨 Provider 接手和异步回调。Luna 委派由人发起并验收回传，团队任务由受控调度执行。Codex 原生委派由模型在当前任务中编排，并通过 App Server 汇总。后续用同类可并行任务对比几种方式，记录结果质量、端到端耗时、父子会话合计 token 和需要人工介入的次数，再决定各自的使用范围。

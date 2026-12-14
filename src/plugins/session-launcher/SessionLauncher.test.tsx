@@ -121,20 +121,23 @@ it('shows incomplete refresh results, preserves the table on failure, and clears
   expect(radar.modelTable.mock.calls.map(([force]) => force)).toEqual([false, true, true, true])
 })
 
-it('keeps missing models visible and disabled, then enables them when the catalog updates', async () => {
+it.each([
+  ['gpt-6.3-astra', 'medium', /6\.3 Astra.*medium/],
+  ['gpt-6.2-sol', 'ultra', /6\.2 Sol.*ultra/],
+] as const)('keeps %s %s visible and disabled until the catalog reports support', async (model, effort, label) => {
   const radar = { modelTable: vi.fn(async () => ({ fetchedAt: 1, rows: [] })) }
   const changed = vi.fn()
   const props = { radar, storage: { get: async () => null, set: async () => {} }, notifications: { publish: vi.fn() }, threadId: null, threadCwd: null, workspaceRoot: null, isNewThread: true, settings: { model: 'gpt-6.1-sol', effort: 'high', approvalPolicy: 'never' as const, approvalsReviewer: 'user' as const, sandboxMode: 'danger-full-access' as const, serviceTier: null }, disabled: false, onSettingsChange: changed }
   const view = render(<SessionLauncher {...props} models={[]} />)
-  const astra = await screen.findByRole('button', { name: /6.2 Astra.*medium/ }) as HTMLButtonElement
-  expect(screen.getAllByRole('row')).toHaveLength(8)
-  expect(astra.disabled).toBe(true)
-  fireEvent.click(astra)
+  const preset = await screen.findByRole('button', { name: label }) as HTMLButtonElement
+  expect(screen.getAllByRole('row')).toHaveLength(10)
+  expect(preset.disabled).toBe(true)
+  fireEvent.click(preset)
   expect(changed).not.toHaveBeenCalled()
-  const models: CodexModel[] = [{ id: 'gpt-6.2-astra', model: 'gpt-6.2-astra', displayName: 'Astra', description: '', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: '' }], defaultReasoningEffort: 'medium', inputModalities: ['text'], isDefault: false }]
+  const models: CodexModel[] = [{ id: model, model, displayName: model, description: '', hidden: false, supportedReasoningEfforts: [{ reasoningEffort: effort, description: '' }], defaultReasoningEffort: effort, inputModalities: ['text'], isDefault: false }]
   view.rerender(<SessionLauncher {...props} models={models} />)
-  expect(astra.disabled).toBe(false)
-  expect(screen.getAllByRole('row')).toHaveLength(8)
-  fireEvent.click(astra)
-  await waitFor(() => expect(changed).toHaveBeenCalledWith({ model: 'gpt-6.2-astra', effort: 'medium' }))
+  expect(preset.disabled).toBe(false)
+  expect(screen.getAllByRole('row')).toHaveLength(10)
+  fireEvent.click(preset)
+  await waitFor(() => expect(changed).toHaveBeenCalledWith({ model, effort }))
 })

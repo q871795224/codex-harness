@@ -541,7 +541,7 @@ function AgentActivitySummary({ activities, activeTurnIds, onOpenThread, onInter
         {activities.map((activity) => (
           <article key={activity.threadId}>
             <button type="button" className="agent-activity-open" onClick={() => onOpenThread?.(activity.threadId)} disabled={!onOpenThread} title="打开子 Agent 会话">
-              <strong>{activity.task ? truncate(activity.task, 72) : collabToolLabel(activity.tool)}</strong>
+              <strong>{activity.task ? truncate(activity.task, 72) : activity.agentPath || collabToolLabel(activity.tool)}</strong>
               <span>{activityStatusLabel(activity.status)}</span>
               {activity.approvalCount > 0 && <em>{activity.approvalCount} 个审批</em>}
               {activity.message && <small>{truncate(activity.message, 90)}</small>}
@@ -964,6 +964,7 @@ function GenericActivityItem({ item }: { item: ThreadItemEntry['item'] }) {
     webSearch: '网页搜索',
     dynamicToolCall: '工具调用',
     collabAgentToolCall: '协作 Agent',
+    subAgentActivity: '子 Agent 活动',
     imageGeneration: '图片生成',
     imageView: '查看图片',
     contextCompaction: '整理上下文',

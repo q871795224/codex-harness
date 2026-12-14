@@ -1,6 +1,6 @@
 import type { ThreadItem } from '../../core/domain/codex'
 
-export const toolItemTypes = new Set(['commandExecution', 'mcpToolCall', 'dynamicToolCall', 'fileChange', 'collabAgentToolCall', 'webSearch', 'imageView', 'imageGeneration', 'sleep'])
+export const toolItemTypes = new Set(['commandExecution', 'mcpToolCall', 'dynamicToolCall', 'fileChange', 'collabAgentToolCall', 'subAgentActivity', 'webSearch', 'imageView', 'imageGeneration', 'sleep'])
 
 export function inspectionText(value: unknown): string {
   if (value === undefined || value === null) return ''
@@ -18,6 +18,7 @@ export function inspectItem(item: ThreadItem): { name: string; input: unknown; o
     case 'dynamicToolCall': return { name: [item.namespace, item.tool].filter(Boolean).join('/'), input: item.arguments, output: fields(item, ['contentItems', 'success']) }
     case 'fileChange': return { name: 'apply_patch', input: item.changes, output: fields(item, ['status']) }
     case 'collabAgentToolCall': return { name: item.tool ?? 'agent', input: fields(item, ['prompt', 'senderThreadId', 'receiverThreadIds', 'model', 'reasoningEffort']), output: item.agentsStates }
+    case 'subAgentActivity': return { name: '子 Agent 活动', input: fields(item, ['agentThreadId', 'agentPath', 'model', 'reasoningEffort']), output: item.kind }
     case 'webSearch': return { name: 'webSearch', input: fields(item, ['query', 'action']), output: fields(item, ['status', 'result']) }
     case 'imageView': return { name: 'imageView', input: fields(item, ['path']), output: item.result }
     case 'imageGeneration': return { name: 'imageGeneration', input: fields(item, ['revisedPrompt']), output: fields(item, ['status', 'result']) }
@@ -28,6 +29,7 @@ export function inspectItem(item: ThreadItem): { name: string; input: unknown; o
 
 export function hasToolResult(item: ThreadItem): boolean {
   return ['completed', 'failed', 'interrupted', 'declined'].includes(item.status ?? '')
+    || item.type === 'subAgentActivity' && item.kind != null
     || item.exitCode != null || item.result != null || item.error != null || item.contentItems != null
     || typeof item.aggregatedOutput === 'string' && item.aggregatedOutput.length > 0
     || item.agentsStates != null && Object.keys(item.agentsStates).length > 0

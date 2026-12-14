@@ -32,7 +32,7 @@ import type { NotificationAction } from './core/notifications/store'
 import { ConversationReminders, NotificationCenter, OperationFeedback } from './features/notifications/Notifications'
 import { useReleaseNotifications } from './features/notifications/useReleaseNotifications'
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { Bell, Bot, ChevronLeft, ChevronRight, ChevronUp, Clock3, GitBranch, MessageSquareText, PanelLeftClose, RotateCw } from 'lucide-react'
+import { Bell, Bot, ChevronLeft, ChevronRight, ChevronUp, Clock3, GitBranch, MessageSquareText, PanelLeftClose, RotateCw, Workflow } from 'lucide-react'
 import { useAgentRunService } from './core/agent-runs/react'
 import type { AgentRunService } from './core/agent-runs/types'
 import { DEFAULT_FONT_SIZES, threadTitle, type CodexConfig, type HarnessActionId, type MessageReference, type UserInput } from './core/domain/codex'
@@ -64,6 +64,7 @@ import { QueueDock } from './features/conversation/QueueDock'
 import { useUnifiedHarness } from './features/conversation/useUnifiedHarness'
 import { RelayChildQuestions } from './features/conversation/RelayChildQuestions'
 import { RelayDock } from './features/navigation/RelayDock'
+import { collectNativeAgentActivities, subAgentParentId } from './features/conversation/agentActivity'
 import { useCodexCore } from './features/codex/useCodexCore'
 import { useCodexProviderRecovery } from './features/codex/useCodexProviderRecovery'
 import { useCodexUpdate } from './features/codex/useCodexUpdate'
@@ -89,10 +90,18 @@ const TeamMode = lazy(() => import('./features/teams/TeamMode').then((module) =>
 
 const ASYNC_WAIT_TAB_KEY = 'async-waits'
 const ROUTER_TAB_KEY = 'router'
+const RELAY_TAB_KEY = 'relay-workflow'
+const CORE_TABS = new Map([
+  ['chat', { label: '对话', icon: MessageSquareText }],
+  [ASYNC_WAIT_TAB_KEY, { label: '异步任务', icon: Clock3 }],
+  [ROUTER_TAB_KEY, { label: 'Router', icon: GitBranch }],
+  [RELAY_TAB_KEY, { label: '路由会话', icon: Workflow }],
+])
 const CONVERSATION_TAB_ORDER_KEY = 'conversationTabOrder'
 // 项目文档服务是无状态桥接封装，模块级单例即可（绑定走 appState，读写直连 Rust store）。
 const projectDocs = createProjectDocService()
 const memory = createMemoryService(notifications)
+const RelayWorkflow = lazy(() => import('./features/relay/RelayWorkflow').then((module) => ({ default: module.RelayWorkflow })))
 const SettingsDialog = lazy(() => import('./features/settings/SettingsDialog').then((module) => ({ default: module.SettingsDialog })))
 const PluginSettingsDialog = lazy(() => import('./features/settings/SettingsDialog').then((module) => ({ default: module.PluginSettingsDialog })))
 
@@ -270,6 +279,19 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   codex: ReturnType<typeof useCodexCore>
 }) {
   const nativeAgents = useNativeAgents(harness.currentThread, harness.isCurrentWorking, harness.currentDetail?.items)
+  const codexAgents = useMemo(() => {
+    if (harness.selectedProvider !== 'codex') return []
+    const children = collectNativeAgentActivities(harness.currentDetail?.items ?? [], {})
+    return children.filter((agent) => agent.threadId !== harness.selectedThreadId).map((agent) => ({
+      id: agent.threadId,
+      title: agent.agentPath || agent.task || agent.threadId.slice(0, 12),
+      status: harness.activeTurnIds[agent.threadId] ? 'running' : agent.status,
+      model: agent.model,
+      effort: agent.effort,
+      tokens: harness.threadTokenUsages[agent.threadId]?.total.totalTokens,
+    }))
+  }, [harness.activeTurnIds, harness.currentDetail?.items, harness.selectedProvider, harness.selectedThreadId, harness.threadTokenUsages])
+  const codexAgentParentId = harness.selectedProvider === 'codex' ? subAgentParentId(harness.currentThread) : undefined
   const superbotConversation = harness.selectedProvider === 'superbot'
   const localProvider = harness.selectedProvider === 'claude' ? 'claude' : 'codex'
   const restoreCodexProvider = useCodexProviderRecovery(harness.phase === 'ready')
@@ -552,13 +574,13 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   const quickPanelsVisible = shouldShowQuickPanels(Boolean(harness.currentThread && harness.viewMode === 'active'), composerVisible)
 
   useEffect(() => {
-    if (tab !== 'chat' && tab !== ASYNC_WAIT_TAB_KEY && tab !== ROUTER_TAB_KEY && !selectedPluginTab) {
+    if (!CORE_TABS.has(tab) && !selectedPluginTab) {
       setTab('chat')
       setFocusedTab(null)
     }
   }, [selectedPluginTab, tab])
   const orderedTabIds = orderConversationTabs(
-    ['chat', ASYNC_WAIT_TAB_KEY, ROUTER_TAB_KEY, ...pluginTabs.map((entry) => pluginTabKey(entry.pluginId, entry.contribution.id))],
+    [...CORE_TABS.keys(), ...pluginTabs.map((entry) => pluginTabKey(entry.pluginId, entry.contribution.id))],
     tabOrder,
   )
   const ctrlPressed = useModifierKey('Control')
@@ -615,10 +637,6 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       })
       .catch(() => undefined)
   }, [])
-
-  useEffect(() => {
-    if (tab !== 'chat' && tab !== ASYNC_WAIT_TAB_KEY && tab !== ROUTER_TAB_KEY && !selectedPluginTab) setTab('chat')
-  }, [selectedPluginTab, tab])
 
   useEffect(() => {
     if (focusedTab && (!tabFocusable || focusedTab !== tab)) setFocusedTab(null)
@@ -997,12 +1015,13 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
             <div className="tab-bar">
               <div className="thread-tabs">
                 {orderedTabIds.map((tabId, tabIndex) => {
-                  const entry = tabId === 'chat'
-                    ? null
-                    : pluginTabs.find((candidate) => pluginTabKey(candidate.pluginId, candidate.contribution.id) === tabId)
-                  if (tabId !== 'chat' && tabId !== ASYNC_WAIT_TAB_KEY && tabId !== ROUTER_TAB_KEY && !entry) return null
-                  const label = tabId === ROUTER_TAB_KEY ? 'Router' : tabId === ASYNC_WAIT_TAB_KEY ? '异步任务' : entry?.contribution.label ?? '对话'
-                  const Icon = tabId === ROUTER_TAB_KEY ? GitBranch : tabId === ASYNC_WAIT_TAB_KEY ? Clock3 : entry?.contribution.icon ?? MessageSquareText
+                  const coreTab = CORE_TABS.get(tabId)
+                  const contribution = coreTab ? undefined : pluginTabs.find(
+                    (candidate) => pluginTabKey(candidate.pluginId, candidate.contribution.id) === tabId,
+                  )?.contribution
+                  const tabDefinition = coreTab ?? contribution
+                  if (!tabDefinition) return null
+                  const { label, icon: Icon = MessageSquareText } = tabDefinition
                   return (
                     <button
                       key={tabId}
@@ -1130,6 +1149,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
             </RetainedTab>
             <RetainedTab active={tab === ROUTER_TAB_KEY}>
               <RouterSettings models={codex.models} workspaces={harness.workspaces} initialSection="workspaces" standalone />
+            </RetainedTab>
+            <RetainedTab active={tab === RELAY_TAB_KEY}>
+              <Suspense fallback={null}>
+                <RelayWorkflow />
+              </Suspense>
             </RetainedTab>
             {pluginTabs.map((entry) => (
               <RetainedTab key={`${entry.instanceId}:${entry.contribution.id}`} active={selectedPluginTab === entry}>
@@ -1341,11 +1365,13 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
           />
         </div>
       )}
-      {!notificationsOpen && (
+      {!notificationsOpen && tab !== RELAY_TAB_KEY && (
         <RelayDock current={harness.currentThread} threads={harness.threads} threadStates={harness.threadStates}
           workingThreadIds={harness.workingThreadIds} waitingThreadIds={harness.waitingThreadIds}
-          nativeAgents={nativeAgents.agents} selectedAgentId={nativeAgents.selected?.id}
-          onOpenAgent={nativeAgents.open} onBackFromAgent={nativeAgents.close}
+          nativeAgents={localProvider === 'claude' ? nativeAgents.agents : codexAgents} selectedAgentId={nativeAgents.selected?.id}
+          nativeParentId={codexAgentParentId}
+          onOpenAgent={localProvider === 'claude' ? nativeAgents.open : (threadId) => void harness.openThread(threadId)}
+          onBackFromAgent={nativeAgents.close}
           onOpen={(threadId) => { nativeAgents.close(); void harness.selectThread(threadId, 'sidebar') }} />
       )}
       </NativeAgentContext.Provider>

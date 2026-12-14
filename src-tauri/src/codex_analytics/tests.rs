@@ -590,6 +590,59 @@ fn real_collector_queue_replays_synthetic_protocol_without_storing_body() {
         }
     }
 }
+
+#[test]
+fn native_subagent_start_attributes_usage_once_when_both_item_events_arrive() {
+    let root = tempfile::tempdir().unwrap();
+    let collector = CodexAnalytics::open(root.path()).unwrap();
+    let pending = collector
+        .prepare_turn(&json!({"threadId":"parent","model":"gpt-6.3-astra","input":[]}))
+        .unwrap();
+    collector.record_turn_start(pending, &json!({"turn":{"id":"parent-turn"}}));
+    let spawn = json!({
+        "threadId":"parent","turnId":"parent-turn","item":{
+            "type":"subAgentActivity","id":"spawn","kind":"started","agentThreadId":"child",
+            "agentPath":"root/reviewer","model":"gpt-6.2-sol","reasoningEffort":"medium"
+        }
+    });
+    let usage = json!({
+        "threadId":"child","turnId":"child-turn","tokenUsage":{
+            "last":{"totalTokens":12,"inputTokens":10,"outputTokens":2},
+            "total":{"totalTokens":12,"inputTokens":10,"outputTokens":2}
+        }
+    });
+    collector.record_notification(Some("thread/tokenUsage/updated"), &usage);
+    collector.record_notification(Some("item/started"), &spawn);
+    collector.record_notification(Some("item/completed"), &spawn);
+    collector.record_notification(Some("thread/tokenUsage/updated"), &usage);
+
+    let db = open_connection(&root.path().join("state.sqlite")).unwrap();
+    let query = AnalyticsQuery {
+        since: 0,
+        until: now_ms() + 1000,
+        ..Default::default()
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let snapshot = collector.snapshot(&query).unwrap();
+        if snapshot.summary.actual.total_tokens != 0 {
+            assert_eq!(snapshot.summary.actual.total_tokens, 12);
+            assert_eq!(snapshot.total_sessions, 2);
+            let model: String = db
+                .query_row(
+                    "SELECT model FROM analysis_children WHERE thread_id='child' AND parent_turn_id='parent-turn'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(model, "gpt-6.2-sol");
+            break;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
 #[test]
 fn unchanged_cumulative_with_adjusted_breakdown_is_not_new_spend() {
     let mut f = Fixture::new();

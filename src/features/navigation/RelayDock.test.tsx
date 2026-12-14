@@ -8,6 +8,21 @@ afterEach(cleanup)
 const make = (id: string, extra: Partial<Thread> = {}): Thread => ({ id, name: id, preview: '', cwd: '/repo', createdAt: 1, updatedAt: 1, recencyAt: 1,
   status: { type: 'idle' }, ephemeral: false, canAcceptDirectInput: false, ...extra })
 
+it('opens Codex subagents and shows the return link, resolved settings, and observed token usage', () => {
+  const parent = make('parent')
+  const child = make('child')
+  const props = { threads: [parent, child], threadStates: {}, workingThreadIds: {}, onOpen: vi.fn(), onOpenAgent: vi.fn() }
+  const { rerender } = render(<RelayDock {...props} current={parent}
+    nativeAgents={[{ id: 'child', title: 'root/reviewer', status: 'running', model: 'gpt-6.2-sol', effort: 'medium', tokens: 123 }]} />)
+  expect(screen.getByText('子 Agent 1')).toBeTruthy()
+  expect(screen.getByText('gpt-6.2-sol · medium · 123 tok')).toBeTruthy()
+  fireEvent.click(screen.getByTitle('root/reviewer'))
+  expect(props.onOpenAgent).toHaveBeenLastCalledWith('child')
+  rerender(<RelayDock {...props} current={child} nativeParentId="parent" />)
+  fireEvent.click(screen.getByText('返回主会话'))
+  expect(props.onOpenAgent).toHaveBeenLastCalledWith('parent')
+})
+
 it('lists children with unread state in a relay and jumps back from a child', () => {
   const relay = make('relay', { name: '发布协调', harnessRelay: true })
   const child = make('child', { name: 'ADR 发布单', harnessRelayParent: 'relay' })
