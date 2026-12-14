@@ -29,6 +29,7 @@ import type {
   RecapGenerationSettings,
   Thread,
   ThreadDetail,
+  ThreadCodexSettings,
   ThreadItem,
   ThreadSort,
   ThreadTokenUsage,
@@ -304,6 +305,8 @@ export function useHarness() {
   const pendingCatalogThreadIdsRef = useRef(new Set<string>())
   const draftContentThreadIdsRef = useRef(new Set<string>())
   const draftInitialCwdsRef = useRef(new Map<string, string>())
+  const unloadedDraftSettingsRef = useRef(new Map<string, Partial<ThreadCodexSettings>>())
+  const pendingDraftSettingsRef = useRef(new Map<string, Promise<void>>())
   const activeTurnIdsRef = useRef<Record<string, string>>({})
   const ownedActiveThreadsRef = useRef<Record<string, boolean>>({})
   const completedTurnIdsRef = useRef(new Map<string, number>())
@@ -827,6 +830,40 @@ export function useHarness() {
       && !activeTurnIdsRef.current[threadId]
   }, [])
 
+  const updateConversationSettings = useCallback(async (params: JsonObject) => {
+    const threadId = typeof params.threadId === 'string' ? params.threadId : ''
+    if (!isUnstartedLocalThread(threadId)) return appServer.updateThreadSettings(params)
+    if (submittingThreadsRef.current.has(threadId)) throw new Error('消息正在发送，请稍候')
+
+    const apply = async () => {
+      if (!unloadedDraftSettingsRef.current.has(threadId)) {
+        try {
+          await appServer.updateThreadSettings(params)
+          return
+        } catch (error) {
+          if (!isUnstartedLocalThread(threadId) || !/(thread (?:is )?not (?:found|loaded)|unknown thread|no rollout found)/i.test(messageOf(error))) throw error
+        }
+      }
+      // Empty threads may be unloaded before App Server has a rollout to resume.
+      // Retain the requested settings for the replacement at first send.
+      const settings = { ...unloadedDraftSettingsRef.current.get(threadId), ...eventThreadSettings(params) }
+      unloadedDraftSettingsRef.current.set(threadId, settings)
+      updateDetail(threadId, detail => ({
+        ...detail,
+        model: settings.model ?? detail.model,
+        threadSettings: { ...detail.threadSettings, ...settings },
+      }))
+    }
+    const previous = pendingDraftSettingsRef.current.get(threadId)
+    const pending = previous ? previous.then(apply, apply) : apply()
+    pendingDraftSettingsRef.current.set(threadId, pending)
+    try {
+      await pending
+    } finally {
+      if (pendingDraftSettingsRef.current.get(threadId) === pending) pendingDraftSettingsRef.current.delete(threadId)
+    }
+  }, [isUnstartedLocalThread, updateDetail])
+
   const discardEmptyDraftThread = useCallback((threadId: string | null) => {
     if (!threadId || submittingThreadsRef.current.has(threadId) || !shouldDiscardDraftThread(
       isUnstartedLocalThread(threadId),
@@ -834,6 +871,7 @@ export function useHarness() {
     )) return
     unstartedDraftThreadIdsRef.current.delete(threadId)
     draftInitialCwdsRef.current.delete(threadId)
+    unloadedDraftSettingsRef.current.delete(threadId)
     setThreads((current) => current.filter((thread) => thread.id !== threadId))
     setDetails((current) => {
       const next = { ...current }
@@ -1720,9 +1758,13 @@ export function useHarness() {
     if (!unstartedDraftThreadIdsRef.current.has(threadId)) return threadId
     const thread = threadsRef.current.find((candidate) => candidate.id === threadId)
     const initialCwd = draftInitialCwdsRef.current.get(threadId)
-    if (!thread || !shouldRecreateDraftThread(initialCwd, thread.cwd)) return threadId
+    const unloadedSettings = unloadedDraftSettingsRef.current.get(threadId)
+    if (!thread || (!unloadedSettings && !shouldRecreateDraftThread(initialCwd, thread.cwd))) return threadId
 
-    const detail = detailsRef.current[threadId]
+    const previousDetail = detailsRef.current[threadId]
+    const detail = previousDetail && unloadedSettings
+      ? { ...previousDetail, threadSettings: { ...previousDetail.threadSettings, ...unloadedSettings } }
+      : previousDetail
     const binding = await runtime.projectDocThreadBinding(threadId)
     const response = await appServer.startThread(draftThreadStartRequest(thread.cwd, detail))
     const replacementId = response.thread.id
@@ -1767,6 +1809,7 @@ export function useHarness() {
     unstartedDraftThreadIdsRef.current.delete(threadId)
     draftContentThreadIdsRef.current.delete(threadId)
     draftInitialCwdsRef.current.delete(threadId)
+    unloadedDraftSettingsRef.current.delete(threadId)
     unstartedDraftThreadIdsRef.current.add(replacementId)
     draftInitialCwdsRef.current.set(replacementId, response.thread.cwd)
     if (selectedThreadIdRef.current === threadId) {
@@ -1849,6 +1892,7 @@ export function useHarness() {
     unstartedDraftThreadIdsRef.current.delete(threadId)
     draftContentThreadIdsRef.current.delete(threadId)
     draftInitialCwdsRef.current.delete(threadId)
+    unloadedDraftSettingsRef.current.delete(threadId)
     locallyStartingRef.current.add(threadId)
     setThreadStarting(threadId, true)
     try {
@@ -1951,6 +1995,7 @@ export function useHarness() {
         return
       }
       if (!activeTurnId) {
+        await pendingDraftSettingsRef.current.get(threadId)
         let record: RouteRecord | null = null
         const pending = automaticWorkspacesRef.current[threadId] ?? (await runtime.getAppState(pendingRouteKey(threadId)) === 'true')
         if (pending) {
@@ -2189,6 +2234,7 @@ export function useHarness() {
         unstartedDraftThreadIdsRef.current.delete(threadId)
         draftContentThreadIdsRef.current.delete(threadId)
         draftInitialCwdsRef.current.delete(threadId)
+        unloadedDraftSettingsRef.current.delete(threadId)
         setDetails((current) => {
           const next = { ...current }
           delete next[threadId]
@@ -2469,6 +2515,14 @@ export function useHarness() {
       return
     }
 
+    if (method === 'thread/closed') {
+      const threadId = eventThreadId(params)
+      if (threadId && isUnstartedLocalThread(threadId) && !unloadedDraftSettingsRef.current.has(threadId)) {
+        unloadedDraftSettingsRef.current.set(threadId, {})
+      }
+      return
+    }
+
     if (method === 'thread/status/changed') {
       const threadId = eventThreadId(params)
       const status = params.status as Thread['status'] | undefined
@@ -2657,6 +2711,7 @@ export function useHarness() {
         unstartedDraftThreadIdsRef.current.delete(threadId)
         draftContentThreadIdsRef.current.delete(threadId)
         draftInitialCwdsRef.current.delete(threadId)
+        unloadedDraftSettingsRef.current.delete(threadId)
         // Only an event that moves the thread out of the current view may
         // invalidate in-flight lists and drop the entry. A late
         // thread/unarchived in the active view (e.g. after our own restore)
@@ -2671,7 +2726,7 @@ export function useHarness() {
         }
       }
     }
-  }, [acknowledgeSteer, commitTurnOwnership, handleRecapGeneratorEvent, handleTitleGeneratorEvent, loadQueue, mapThreadRoots, notify, persistBadge, publishPendingSteers, queueDetailDelta, refreshThreads, setActiveTurn, setThreadStarting, startTurn, updateDetail, updateThread])
+  }, [acknowledgeSteer, commitTurnOwnership, handleRecapGeneratorEvent, handleTitleGeneratorEvent, isUnstartedLocalThread, loadQueue, mapThreadRoots, notify, persistBadge, publishPendingSteers, queueDetailDelta, refreshThreads, setActiveTurn, setThreadStarting, startTurn, updateDetail, updateThread])
 
   useEffect(() => {
     let disposed = false
@@ -2899,6 +2954,7 @@ export function useHarness() {
     setConversationStats,
     setSelectedWorkspaceRoot: selectWorkspaceRoot,
     changeThreadWorkspace,
+    updateConversationSettings,
     setViewMode: async (mode: ViewMode) => {
       setViewMode(mode)
       try {
