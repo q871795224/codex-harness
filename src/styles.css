@@ -231,7 +231,8 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .status-dot.success { background: #39a66a; box-shadow: 0 0 0 2px rgba(57, 166, 106, .1); }
 .status-dot.approval { background: #e39a38; box-shadow: 0 0 0 2px rgba(227, 154, 56, .12); }
 .status-dot.error { background: #dc5a5a; box-shadow: 0 0 0 2px rgba(220, 90, 90, .12); }
-.status-dot.working { display: block; width: 12px; height: 12px; overflow: visible; fill: none; stroke: #8499ef; stroke-width: 2; stroke-linecap: round; stroke-dasharray: 20 9; animation: spin .8s linear infinite; transform-box: fill-box; transform-origin: center; will-change: transform; }
+.status-dot.working, .status-dot.delayed-send { display: block; width: 12px; height: 12px; overflow: visible; fill: none; stroke: #8499ef; stroke-width: 2; stroke-linecap: round; }
+.status-dot.working { stroke-dasharray: 20 9; animation: spin .8s linear infinite; transform-box: fill-box; transform-origin: center; will-change: transform; }
 
 .sidebar-footer { display: grid; gap: 2px; padding: 9px 11px 12px; border-top: 1px solid #e8e9ec; }
 .archive-toggle, .settings-toggle, .notification-nav { display: flex; align-items: center; gap: 7px; width: 100%; height: 32px; padding: 0 7px; border: 0; border-radius: 7px; background: transparent; color: #555c67; text-align: left; cursor: pointer; font-size: 13px; }

@@ -27,6 +27,7 @@ import {
   CirclePlus,
   Clock3,
   FolderGit2,
+  Hourglass,
   LayoutList,
   ListTree,
   LoaderCircle,
@@ -64,6 +65,7 @@ interface SidebarProps {
   threadStates: Record<string, ThreadUiState>
   workingThreadIds: Record<string, boolean>
   waitingThreadIds?: Record<string, boolean>
+  delayedSendThreadIds?: Record<string, boolean>
   selectedThreadId: string | null
   viewMode: 'active' | 'archived'
   navigationLayout: NavigationLayout
@@ -114,6 +116,7 @@ export function Sidebar({
   threadStates,
   workingThreadIds,
   waitingThreadIds = {},
+  delayedSendThreadIds = {},
   selectedThreadId,
   viewMode,
   navigationLayout,
@@ -450,6 +453,7 @@ export function Sidebar({
       states={threadStates}
       workingThreadIds={workingThreadIds}
       waitingThreadIds={waitingThreadIds}
+      delayedSendThreadIds={delayedSendThreadIds}
       selectedThreadId={selectedThreadId}
       onSelect={onSelectThread}
       groupKey={groupKey}
@@ -781,6 +785,7 @@ function ThreadList({
   states,
   workingThreadIds,
   waitingThreadIds,
+  delayedSendThreadIds,
   selectedThreadId,
   onSelect,
   groupKey,
@@ -806,6 +811,7 @@ function ThreadList({
   states: Record<string, ThreadUiState>
   workingThreadIds: Record<string, boolean>
   waitingThreadIds: Record<string, boolean>
+  delayedSendThreadIds: Record<string, boolean>
   selectedThreadId: string | null
   onSelect: (threadId: string) => void
   groupKey: string
@@ -851,7 +857,7 @@ function ThreadList({
               title={thread.name || thread.preview || '新会话'}
             >
               {pinned && <i className="pinned-marker" aria-hidden />}
-              <StatusDot badge={badge} />
+              <StatusDot badge={badge} delayedSend={delayedSendThreadIds[thread.id]} />
               <NumberBadge number={numberHint ?? 0} visible={showNumberHint && numberHint !== undefined} />
               {thread.channelSource === 'seatalk' && <MessageSquareText size={12} aria-label="SeaTalk 会话" />}
               {thread.harnessRelay && <Network size={12} aria-label="路由会话" />}
@@ -915,7 +921,10 @@ export function reorderThreadIds(ids: string[], draggedId: string, targetId: str
   return next
 }
 
-export function StatusDot({ badge }: { badge: Badge }) {
+export function StatusDot({ badge, delayedSend = false }: { badge: Badge; delayedSend?: boolean }) {
+  if (delayedSend && badge !== 'approval' && badge !== 'error') {
+    return <Hourglass className="status-dot delayed-send" size={12} aria-label="等待延迟发送"><title>等待延迟发送</title></Hourglass>
+  }
   if (!badge) return <span className="status-dot empty" aria-hidden />
   if (badge === 'working') return <LoaderCircle className="status-dot working" size={12} aria-label="运行中" />
   return <span className={`status-dot ${badge}`} aria-label={badge === 'approval' ? '等待审批或回答' : badge === 'error' ? '发生错误' : '有新回复'} />

@@ -14,6 +14,52 @@ function props(): ComponentProps<typeof Sidebar> {
     onNewThread:vi.fn(), onToggleNewThreadProvider:vi.fn(), onSelectThread:vi.fn(), onSelectWorkspace:vi.fn(), onArchiveOldThreads:vi.fn(),onSearch:vi.fn(),onRefresh:vi.fn(),onViewMode:vi.fn(),onNavigationLayout:vi.fn(),onThreadSort:vi.fn(),onWorkspaceSort:vi.fn(),onManualThreadOrder:vi.fn(),onToggleThreadPinned:vi.fn(),onToggleWorkspacePinned:vi.fn(),onSidebarWidth:vi.fn(),onSidebarListSplitRatio:vi.fn(),onOpenSettings:vi.fn(),onOpenPlugins:vi.fn(),onVisibleThreadOrder:vi.fn() }
 }
 describe('sidebar conversation controls', () => {
+  it.each(['list', 'workspace'] as const)('shows delayed sends in the status slot across selection changes in %s layout', navigationLayout => {
+    const base = props()
+    const thread = (id: string, working: boolean): Thread => ({
+      id, name: id, preview: '', cwd: '/repo', createdAt: 1, updatedAt: 1, recencyAt: 1,
+      status: working ? { type: 'active', activeFlags: [] } : { type: 'idle' },
+      ephemeral: false, canAcceptDirectInput: false,
+    })
+    const threads = [thread('running', true), thread('idle', false)]
+    const shared = { ...base, threads, navigationLayout }
+    const { container, rerender } = render(<Sidebar {...shared} selectedThreadId="running" />)
+    const row = (id: string) => container.querySelector(`[data-thread-sort-id="${id}"]`)!
+    expect(row('running').querySelector('[aria-label="运行中"]')).toBeTruthy()
+    rerender(<Sidebar {...shared} selectedThreadId="idle" delayedSendThreadIds={{ running: true, idle: true }} />)
+    for (const id of ['running', 'idle']) {
+      expect(row(id).querySelector('.status-dot.delayed-send[aria-label="等待延迟发送"]')).toBeTruthy()
+      expect(row(id).querySelectorAll('.status-dot')).toHaveLength(1)
+      expect(row(id).querySelector('.status-dot.working')).toBeNull()
+    }
+    // Beginning a send clears the hourglass; cancelling removes the pending entry.
+    rerender(<Sidebar {...shared} delayedSendThreadIds={{ running: false, idle: true }} />)
+    expect(row('running').querySelector('[aria-label="运行中"]')).toBeTruthy()
+    expect(row('idle').querySelector('.status-dot.delayed-send')).toBeTruthy()
+    rerender(<Sidebar {...shared} delayedSendThreadIds={{}} />)
+    expect(row('idle').querySelector('.status-dot.empty')).toBeTruthy()
+    expect(container.querySelector('.status-dot.delayed-send')).toBeNull()
+  })
+
+  it('keeps approval and error indicators ahead of delayed sends, including relay children', () => {
+    const thread = (id: string, extra: Partial<Thread> = {}): Thread => ({
+      id, name: id, preview: '', cwd: '/repo', createdAt: 1, updatedAt: 1, recencyAt: 1,
+      status: { type: 'idle' }, ephemeral: false, canAcceptDirectInput: false, ...extra,
+    })
+    const threads = [
+      thread('relay', { harnessRelay: true }),
+      thread('child', { harnessRelayParent: 'relay' }),
+      thread('approval', { status: { type: 'active', activeFlags: ['waitingOnApproval'] } }),
+      thread('error', { status: { type: 'systemError' } }),
+    ]
+    const { container } = render(<Sidebar {...props()} threads={threads}
+      delayedSendThreadIds={{ child: true, approval: true, error: true }} />)
+    expect(container.querySelector('.relay-child .status-dot.delayed-send')).toBeTruthy()
+    expect(screen.getByLabelText('等待审批或回答')).toBeTruthy()
+    expect(screen.getByLabelText('发生错误')).toBeTruthy()
+    expect(container.querySelectorAll('.status-dot.delayed-send')).toHaveLength(1)
+  })
+
   it('uses archive time inside both pin groups even when active sessions use manual ordering', () => {
     const base = props()
     const now = Math.floor(Date.now() / 1000)
