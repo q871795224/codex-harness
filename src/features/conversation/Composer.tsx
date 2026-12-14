@@ -5,7 +5,7 @@ import { useInputCorrection } from './useInputCorrection'
 import { addReplacement } from '../../core/input-correction/settings'
 import type { Correction } from '../../core/input-correction/engine'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type ReactNode } from 'react'
-import { ChevronDown, Clock3, FileText, GitFork, Image, Infinity as InfinityIcon, NotebookPen, Plus, ShieldOff, Sparkles, Square, Terminal, X, Zap } from 'lucide-react'
+import { ChevronDown, Clock3, FileText, GitFork, Image, NotebookPen, Plus, ShieldOff, Sparkles, Square, Terminal, X, Zap } from 'lucide-react'
 import { findClaudeModel, type ClaudeModel, type ClaudeSessionSettings } from '../../core/claude/types'
 import type { ApprovalPolicy, CodexModel, CodexSkill, FollowUpMode, SendShortcut, ThreadCodexSettings, ThreadTokenUsage, UserInput, MessageReference } from '../../core/domain/codex'
 import type { ComposerCompletionItem } from '../../extensions/types'
@@ -39,11 +39,6 @@ import { findProjectCard, projectCardLabel } from '../project-doc/projectCard'
 import { parseComposerCommand, type ComposerCommand } from './composerCommands'
 import { fastServiceTier, fastServiceTierTooltip } from '../codex/serviceTier'
 import { isYoloMode, yoloModeSettings } from '../codex/yoloMode'
-
-const reasoningModes = [
-  { effort: 'ultra', label: 'Ultra（主动委派）', icon: GitFork, hint: '开启 Ultra，允许 Codex 主动委派给子 Agent' },
-  { effort: 'persistent', label: 'Persistent 模式', icon: InfinityIcon, hint: '开启 Persistent，持续工作，可能消耗更多 token' },
-] as const
 
 export interface ComposerProjectCard {
   projectId: string
@@ -219,16 +214,24 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
   const fastEnabled = fastTier?.id === settings.serviceTier
   const previousStandardEffort = useRef<{ threadId: typeof threadId; model: string; effort: string } | null>(null)
   const efforts = selectedModel?.supportedReasoningEfforts ?? []
-  const standardEfforts = efforts.filter(({ reasoningEffort }) => !reasoningModes.some(({ effort }) => effort === reasoningEffort))
-  const showReasoningModes = !assistant && provider === 'codex' && selectedModel?.model === settings.model
-    && standardEfforts.length > 0 && standardEfforts.length < efforts.length
-  const modeActive = showReasoningModes && reasoningModes.some(({ effort }) => effort === settings.effort)
+  const persistentEffort = efforts.find(({ reasoningEffort }) => reasoningEffort === 'persistent')
+  const hasMaxEffort = efforts.some(({ reasoningEffort }) => reasoningEffort === 'max')
+  const orderedEfforts = efforts.flatMap((option) => {
+    if (option.reasoningEffort === 'persistent' && hasMaxEffort) return []
+    if (option.reasoningEffort === 'max' && persistentEffort) return [option, persistentEffort]
+    return [option]
+  })
+  const standardEfforts = efforts.filter(({ reasoningEffort }) => reasoningEffort !== 'ultra' && reasoningEffort !== 'persistent')
+  const showUltra = !assistant && provider === 'codex' && selectedModel?.model === settings.model
+    && standardEfforts.length > 0 && efforts.some(({ reasoningEffort }) => reasoningEffort === 'ultra')
+  const ultraActive = settings.effort === 'ultra'
+  const effortTone = reasoningEffortTone(settings.effort)
   const selectedStandardEffort = standardEfforts.find(({ reasoningEffort }) => reasoningEffort === settings.effort)?.reasoningEffort
   useEffect(() => {
-    if (showReasoningModes && selectedStandardEffort) {
+    if (showUltra && selectedStandardEffort) {
       previousStandardEffort.current = { threadId, model: settings.model, effort: selectedStandardEffort }
     }
-  }, [selectedStandardEffort, settings.model, showReasoningModes, threadId])
+  }, [selectedStandardEffort, settings.model, showUltra, threadId])
   const previousEffort = previousStandardEffort.current
   const rememberedEffort = previousEffort?.threadId === threadId && previousEffort?.model === settings.model ? previousEffort.effort : null
   const standardEffort = standardEfforts.find(({ reasoningEffort }) => reasoningEffort === rememberedEffort)?.reasoningEffort
@@ -925,17 +928,13 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
                 <Zap size={14} fill={fastEnabled ? 'currentColor' : 'none'} />
               </button>
             )}
-            {showReasoningModes && reasoningModes.filter(({ effort }) => efforts.some(({ reasoningEffort }) => reasoningEffort === effort))
-              .map(({ effort, label, icon: Icon, hint }) => {
-                const active = settings.effort === effort
-                return <button key={effort} type="button" className="composer-icon-button reasoning-mode-button"
-                  disabled={settingsLocked}
-                  aria-label={`切换 ${label}`} aria-pressed={active}
-                  data-tip={active ? `关闭 ${label}，恢复推理档位` : hint}
-                  onClick={() => updateSettings({ effort: active ? standardEffort : effort })}>
-                  <Icon size={16} aria-hidden />
-                </button>
-              })}
+            {showUltra && <button type="button" className="composer-icon-button reasoning-mode-button"
+              disabled={settingsLocked}
+              aria-label="切换 Ultra（主动委派）" aria-pressed={ultraActive}
+              data-tip={ultraActive ? '关闭 Ultra，恢复推理档位' : '开启 Ultra，允许 Codex 主动委派给子 Agent'}
+              onClick={() => updateSettings({ effort: ultraActive ? standardEffort : 'ultra' })}>
+              <GitFork size={16} aria-hidden />
+            </button>}
           </div>
           {onCollapse && (
             <button type="button" className="composer-collapse-toggle expanded" onClick={onCollapse} aria-label="向下收起对话输入框" title="向下收起对话输入框">
@@ -949,9 +948,11 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
               <select value={settings.model} disabled={settingsLocked || models.length === 0} onChange={(event) => updateSettings({ model: event.target.value })} aria-label="模型" title={selectedModel?.description ?? '模型'}>
                 {models.map((model) => <option key={model.id} value={model.model}>{model.displayName}</option>)}
               </select>
-              <select className="effort-select" data-effort={reasoningEffortTone(settings.effort)} value={modeActive ? standardEffort : settings.effort} disabled={settingsLocked || !selectedModel || modeActive} onChange={(event) => updateSettings({ effort: event.target.value })} aria-label="推理强度" title={`推理强度：${settings.effort}`}>
-                {(showReasoningModes ? standardEfforts : efforts).map((option) => <option key={option.reasoningEffort} value={option.reasoningEffort}>{option.reasoningEffort}</option>)}
-              </select>
+              <span className="composer-effort" data-effort={effortTone}>
+                <select className="effort-select" data-effort={effortTone} value={settings.effort} disabled={settingsLocked || !selectedModel} onChange={(event) => updateSettings({ effort: event.target.value })} aria-label="推理强度" title={`推理强度：${settings.effort}`}>
+                  {orderedEfforts.map((option) => <option key={option.reasoningEffort} value={option.reasoningEffort}>{option.reasoningEffort}</option>)}
+                </select>
+              </span>
             </div>}
             {provider === 'claude' && claudeSettings && <div className="model-effort-control">
               <select value={selectedClaudeModel?.value ?? claudeSettings.model ?? ''} disabled={settingsLocked || claudeModels.length === 0} onChange={(event) => {

@@ -850,6 +850,45 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .fast-mode-button:focus-visible { outline: 2px solid rgba(201, 150, 27, .3); outline-offset: 2px; }
 .reasoning-mode-button[aria-pressed='true'] { background: #eee7ff; color: #6746a7; }
 .app-shell[data-theme='dark'] .reasoning-mode-button[aria-pressed='true'] { background: #352747; color: #c5a7ee; }
+.composer-effort { position: relative; display: inline-flex; margin-left: 5px; }
+.composer-effort .effort-select { max-width: 82px; }
+.composer-effort[data-effort='persistent'] .effort-select {
+  --persistent-effort-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='none' stroke='%23fff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  min-width: 96px;
+  max-width: none;
+  background-color: #53428b;
+  background-image: var(--persistent-effort-caret);
+  color: #fff;
+}
+.app-shell[data-theme='dark'] .composer-effort[data-effort='persistent'] .effort-select {
+  background-color: #47366f;
+  background-image: var(--persistent-effort-caret);
+  color: #fff;
+}
+.composer-effort[data-effort='persistent']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 8px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+  pointer-events: none;
+}
+@supports (offset-path: inset(3px round 999px)) {
+  @media (prefers-reduced-motion: no-preference) {
+    .composer-effort[data-effort='persistent']::after {
+      top: 0;
+      left: 0;
+      offset-path: inset(3px round 999px);
+      animation: persistent-effort-orbit 12s linear infinite;
+    }
+  }
+}
+@keyframes persistent-effort-orbit {
+  to { offset-distance: 100%; }
+}
 .yolo-mode-button { display: grid; flex: 0 0 auto; width: 29px; height: 29px; padding: 0; place-items: center; border: 1px solid transparent; border-radius: 7px; background: transparent; color: #858c97; cursor: pointer; transition: border-color .14s ease, background .14s ease, color .14s ease; }
 .yolo-mode-button:hover:not(:disabled) { border-color: #e7b2a6; background: #fff4f0; color: #b7553f; }
 .yolo-mode-button.active { border-color: #dc8d78; background: #ffe8e1; color: #a83e2d; box-shadow: inset 0 0 0 1px rgba(167, 62, 43, .06); }
