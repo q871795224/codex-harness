@@ -29,7 +29,9 @@ const choices = [
   { group: 'reference', model: 'gpt-6.1-sol', effort: 'medium', defaultEligible: true },
   { group: 'reference', model: 'gpt-6.1-sol', effort: 'high', defaultEligible: true },
   { group: 'reference', model: 'gpt-6.2-sol', effort: 'medium', defaultEligible: true },
+  { group: 'reference', model: 'gpt-6.2-sol', effort: 'ultra', defaultEligible: false },
   { group: 'reference', model: 'gpt-6.1-terra', effort: 'max', defaultEligible: false },
+  { group: 'agi', model: 'gpt-6.3-astra', effort: 'medium', defaultEligible: false },
   { group: 'agi', model: 'gpt-6.2-astra', effort: 'medium', defaultEligible: false },
   { group: 'agi', model: 'gpt-6-astra', effort: 'medium', defaultEligible: false },
   { group: 'simple', model: 'gpt-6-luna', effort: 'max', defaultEligible: false },
@@ -287,6 +289,7 @@ function groupLabel(group: PickerRow['group']): string {
 }
 
 function modelLabel(model: string): string {
+  if (model === 'gpt-6.3-astra') return '6.3 Astra'
   if (model === 'gpt-6.2-sol') return '6.2 Sol'
   if (model === 'gpt-6.2-astra') return '6.2 Astra'
   if (model === 'gpt-6.1-terra') return '6.1 Terra'

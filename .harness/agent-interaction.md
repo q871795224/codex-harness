@@ -28,7 +28,7 @@
 - 关键机制：**回传通道 + 会话归属（链接元数据 + 状态机）**。
 - 对应实现：luna 线程。
 
-> **实现取向：路线 B（Harness 纳管）已落地。** 子 Agent 是与主会话**平级**的独立 Codex thread，由 `agentRuns.start({ mode: 'delegated' })` 创建，编排者是 Harness + 人，不是主 Agent。**不走**模型自治的 collab spawn（`collabAgentToolCall`）——那是模式 A 的变体，主 Agent 自主编排并被等待阻塞，与本模式"Harness 编排、Agent 平级互不可见"相悖。luna 插件（`src/plugins/luna`）注册 quickAction，触发 delegated run；回传走 `DelegationReturnCard`（注入/查看/忽略 + 验收意见反向回传），全程塞草稿经人审批、不自动发 turn。
+> **实现取向：路线 B（Harness 纳管）已落地。** 子 Agent 是与主会话**平级**的独立 Codex thread，由 `agentRuns.start({ mode: 'delegated' })` 创建，编排者是 Harness + 人，不是主 Agent。Codex 原生子 Agent 的编排和结果汇总由主 Agent 负责，见第十一节。luna 插件（`src/plugins/luna`）注册 quickAction，触发 delegated run；回传走 `DelegationReturnCard`（注入/查看/忽略 + 验收意见反向回传），全程塞草稿经人审批、不自动发 turn。
 
 ### 模式 C：接力 / 继任（relay / succession）
 
@@ -44,7 +44,7 @@
 
 ## 二、六条不变式
 
-无论哪种模式都成立，是范式的地基：
+以下约束适用于 Harness 编排的交互。Codex 原生子 Agent 见第十一节。
 
 1. **单向数据流，plugin 不直连 App Server。** 一切 Agent 间交互经由 Harness 核心（Rust/bridge）。子 Agent 不能把消息直接塞进主 Agent 会话；用户与 Harness 是唯一编排者，普通委派中 Agent 之间不自治互发；团队模式按第八节、路由会话按第十节的受控调度运行。
 2. **每次 run 只绑定一个发起 thread。** 记录 origin；handover 这类 succession 强制一对一，禁止广播。
@@ -199,3 +199,14 @@
 待办：
 
 - 路由会话的转述规则（`relay_sessions::DEVELOPER_INSTRUCTIONS` 的“回复用户”部分）和回调内容截断长度先用宽松版本，需按实际使用效果专门调整一次。
+
+
+## 十一、Codex 原生子 Agent 与 Ultra
+
+Codex 主 Agent 可以创建子 Agent 会话、并行分配工作并汇总结果。项目讨论中把允许主 Agent 主动派工的用法称为「蜂群」。在 Codex 0.177.4 的多 Agent v2 内置策略里，`ultra` 选用主动委派，主 Agent 按任务决定是否启动子 Agent。其余推理档位允许按用户、项目或 Skill 的明确要求派工。模型目录和运行配置可以覆盖内置策略。[Codex 源码](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/multi_agents.rs#L100-L139) · [子 Agent 文档](https://developers.openai.com/codex/subagents)
+
+输入框的「Ultra（主动委派）」和「Persistent 模式」按钮分别设置会话的 `effort` 为 `ultra` 和 `persistent`。两个按钮和普通推理档位互斥。切换模式会记住本会话最近的普通档位，退出时恢复，没有记录时用模型提供的普通默认档位。可用按钮以 App Server 模型目录为准。
+
+原生子 Agent 的启动、互动、完成和中断随 `subAgentActivity` 到达，旧客户端记录还可能包含 `collabAgentToolCall`。Harness 按子会话 ID 合并这些记录，复用右侧导航展示父子跳转、实际模型、推理档位和已收到的子会话累计 token。统计按子会话 ID 将用量关联到发起的父轮次。
+
+Harness 路由会话由核心登记派发批次、跨 Provider 接手和异步回调。Luna 委派由人发起并验收回传，团队任务由受控调度执行。Codex 原生委派由模型在当前任务中编排，并通过 App Server 汇总。后续用同类可并行任务对比几种方式，记录结果质量、端到端耗时、父子会话合计 token 和需要人工介入的次数，再决定各自的使用范围。

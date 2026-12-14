@@ -64,6 +64,7 @@ import { QueueDock } from './features/conversation/QueueDock'
 import { useUnifiedHarness } from './features/conversation/useUnifiedHarness'
 import { RelayChildQuestions } from './features/conversation/RelayChildQuestions'
 import { RelayDock } from './features/navigation/RelayDock'
+import { collectNativeAgentActivities, subAgentParentId } from './features/conversation/agentActivity'
 import { useCodexCore } from './features/codex/useCodexCore'
 import { useCodexProviderRecovery } from './features/codex/useCodexProviderRecovery'
 import { useCodexUpdate } from './features/codex/useCodexUpdate'
@@ -278,6 +279,19 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   codex: ReturnType<typeof useCodexCore>
 }) {
   const nativeAgents = useNativeAgents(harness.currentThread, harness.isCurrentWorking, harness.currentDetail?.items)
+  const codexAgents = useMemo(() => {
+    if (harness.selectedProvider !== 'codex') return []
+    const children = collectNativeAgentActivities(harness.currentDetail?.items ?? [], {})
+    return children.filter((agent) => agent.threadId !== harness.selectedThreadId).map((agent) => ({
+      id: agent.threadId,
+      title: agent.agentPath || agent.task || agent.threadId.slice(0, 12),
+      status: harness.activeTurnIds[agent.threadId] ? 'running' : agent.status,
+      model: agent.model,
+      effort: agent.effort,
+      tokens: harness.threadTokenUsages[agent.threadId]?.total.totalTokens,
+    }))
+  }, [harness.activeTurnIds, harness.currentDetail?.items, harness.selectedProvider, harness.selectedThreadId, harness.threadTokenUsages])
+  const codexAgentParentId = harness.selectedProvider === 'codex' ? subAgentParentId(harness.currentThread) : undefined
   const superbotConversation = harness.selectedProvider === 'superbot'
   const localProvider = harness.selectedProvider === 'claude' ? 'claude' : 'codex'
   const restoreCodexProvider = useCodexProviderRecovery(harness.phase === 'ready')
@@ -1354,8 +1368,10 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       {!notificationsOpen && tab !== RELAY_TAB_KEY && (
         <RelayDock current={harness.currentThread} threads={harness.threads} threadStates={harness.threadStates}
           workingThreadIds={harness.workingThreadIds} waitingThreadIds={harness.waitingThreadIds}
-          nativeAgents={nativeAgents.agents} selectedAgentId={nativeAgents.selected?.id}
-          onOpenAgent={nativeAgents.open} onBackFromAgent={nativeAgents.close}
+          nativeAgents={localProvider === 'claude' ? nativeAgents.agents : codexAgents} selectedAgentId={nativeAgents.selected?.id}
+          nativeParentId={codexAgentParentId}
+          onOpenAgent={localProvider === 'claude' ? nativeAgents.open : (threadId) => void harness.openThread(threadId)}
+          onBackFromAgent={nativeAgents.close}
           onOpen={(threadId) => { nativeAgents.close(); void harness.selectThread(threadId, 'sidebar') }} />
       )}
       </NativeAgentContext.Provider>

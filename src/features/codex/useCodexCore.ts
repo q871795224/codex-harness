@@ -114,7 +114,7 @@ export function useCodexCore() {
       await appServer.updateThreadSettings({
         threadId,
         ...(patch.model !== undefined ? { model: next.model } : {}),
-        ...(patch.effort !== undefined ? { effort: next.effort } : {}),
+        ...(patch.effort !== undefined || previous.effort !== next.effort ? { effort: next.effort } : {}),
         ...(serviceTierChanged ? { serviceTier: next.serviceTier } : {}),
         ...(patch.approvalPolicy !== undefined ? { approvalPolicy: next.approvalPolicy } : {}),
         ...(patch.approvalsReviewer !== undefined ? { approvalsReviewer: next.approvalsReviewer } : {}),

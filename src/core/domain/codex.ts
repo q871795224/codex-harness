@@ -232,6 +232,7 @@ export interface Thread {
   harnessRelay?: boolean
   /** 由路由会话派出的子会话，值为父会话 ID。 */
   harnessRelayParent?: string
+  source?: string | { custom: string } | { subAgent: string | { thread_spawn?: { parent_thread_id: string }; other?: string } }
   id: string
   provider?: 'codex' | 'claude' | 'superbot'
   channelSource?: 'seatalk'
@@ -400,6 +401,11 @@ export interface ThreadItem extends JsonObject {
   prompt?: string | null
   senderThreadId?: string
   receiverThreadIds?: string[]
+  agentThreadId?: string
+  agentPath?: string
+  kind?: string
+  model?: string | null
+  reasoningEffort?: string | null
   agentsStates?: Record<string, { status?: string; message?: string | null }>
 }
 

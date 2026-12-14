@@ -178,7 +178,7 @@ fn parse_result_row(raw: &Value) -> Result<RadarModelRow, String> {
         .ok_or("缺少模型名")?;
     let effort = raw["effort"]
         .as_str()
-        .filter(|s| matches!(*s, "low" | "medium" | "high" | "xhigh" | "max" | "ultra"))
+        .filter(|s| matches!(*s, "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent"))
         .ok_or("无效推理强度")?;
     let score100 = |v: &Value| nonnegative_number(v).filter(|n| *n <= 100.0);
     let scores = [
@@ -327,6 +327,19 @@ mod tests {
         assert!((terra.score.unwrap() - 147.225).abs() < 1e-8);
         let wire = serde_json::to_value(terra).unwrap();
         assert_eq!(wire["requiredTasks"], 4);
+    }
+
+    #[test]
+    fn accepts_the_persistent_effort_from_the_new_radar_round() {
+        let mut raw = fixture()["response"]["rows"][0].clone();
+        raw["model"] = json!("gpt-6.3-astra");
+        raw["effort"] = json!("persistent");
+        let row = parse_result_row(&raw).unwrap();
+        assert_eq!(
+            (row.model.as_str(), row.effort.as_str()),
+            ("gpt-6.3-astra", "persistent")
+        );
+        assert_eq!(row.coverage, 4);
     }
 
     #[test]
