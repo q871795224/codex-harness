@@ -407,7 +407,7 @@ impl AppServerManager {
             && is_assistant_cwd(&params, relay_workspace.as_deref());
         if relay_start {
             let object = params.as_object_mut().ok_or("thread/start 参数无效")?;
-            object.insert("developerInstructions".into(), json!(crate::relay_sessions::DEVELOPER_INSTRUCTIONS));
+            object.insert("developerInstructions".into(), json!(crate::relay_sessions::parent_instructions(&self.state)?));
             let tools = object.entry("dynamicTools").or_insert_with(|| json!([]));
             let tools = tools.as_array_mut().ok_or("dynamicTools 必须是数组")?;
             for tool in crate::relay_sessions::definitions().as_array().unwrap() {
