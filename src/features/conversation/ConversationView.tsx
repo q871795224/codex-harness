@@ -9,6 +9,7 @@ import { SkillCatalogContext, useSkillCatalog } from './SkillCatalog'
 import { ToolCallDetails } from './ItemDetails'
 import { WorkspacePicker } from './WorkspacePicker'
 import { inspectItem } from './itemInspection'
+import { RelayReports, relayReports } from './RelayReports'
 import { UserMessageContent } from './UserMessageContent'
 import { PersistentUserInputCard, matchesQuestionNavigation } from './PersistentUserInputCard'
 import type { QuestionNavigation } from '../../core/questions/types'
@@ -623,8 +624,10 @@ function TranscriptTurnView({ turn, nativePlan, relay, historyThreadId, agentLab
   return (
     <section className={`conversation-turn${working ? ' running' : ''}`} data-turn-id={turn.turnId}>
       {turn.userRows.map((row, index) => {
-        // Internal callback input stays in history/model context and the raw view.
-        if (relay && /^Harness 路由回调：以下子会话完成了你派出的任务。\n\n## [^\n]+\nthreadId: [^\n]+\n状态：/.test(itemText(row.entry.item))) return null
+        if (relay && row.entry.item.type === 'userMessage') {
+          const reports = relayReports(itemText(row.entry.item))
+          if (reports) return <RelayReports key={transcriptRowKey(row, index)} reports={reports} />
+        }
         return <ThreadItemView key={transcriptRowKey(row, index)} entry={row.entry} rawMode={false}
           rawOverrides={rawOverrides} onRawOverrideToggle={onRawOverrideToggle}
           cwd={cwd} agentLabel={agentLabel} onOpenThread={onOpenThread} />

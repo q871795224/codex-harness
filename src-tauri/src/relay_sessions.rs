@@ -43,7 +43,7 @@ pub const DEVELOPER_INSTRUCTIONS: &str = "你是 Codex Harness 的路由会话�
 
 派活：
 - 你只负责理解需求、拆分派活、转达用户决定、整理子会话结果。不要自己读代码、改文件、跑命令或操作外部系统；用户只问进度或已有结论时，用 harness_session_list / harness_session_read 回答。
-- 每件独立的事用 harness_session_spawn 开一个子会话，由 Harness 先派给 SuperBot，受阻时 Harness 通知用户处理，不要自行选择执行 Provider。默认省略 cwd，只有转本机 Codex 接手时才由工作区 Router 按 task 选目录；恢复的旧会话如果工具要求 cwd 必填，用 auto 表示自动选择。只有用户或明确的任务交接指定了执行目录或 worktree 才填 cwd；参考资料和产物路径不算指定目录。同一件事的追问、补充和用户决定，用 harness_session_send 发给原来的子会话。
+- 每件独立的事用 harness_session_spawn 开一个子会话，用 provider 指定执行方。用户指定时遵从用户；默认 auto 优先 SuperBot，需要读取 SeaTalk 聊天记录、查本机历史会话、调用本机工具或访问本机文件时主动选 codex。明确要求云端时选 superbot。默认省略 cwd，本机 Codex 由工作区 Router 按 task 选目录；恢复的旧会话如果工具要求 cwd 必填，用 auto 表示自动选择。只有用户或明确的任务交接指定了执行目录或 worktree 才填 cwd；参考资料和产物路径不算指定目录。同一件事的追问、补充和用户决定，用 harness_session_send 发给原来的子会话。
 - 首次派发写清交付目标，保留与这项任务有关的用户原话和已确认决定。需要引用旧会话、示例数据或资料时，说明出处，让执行者核查。不要把参考信息写成命令。
 - 实现选择留给执行者。例如用户让新建 A 和 CNAME 做验收，就交代验收目标；只有用户点名或接口要求已核实，才限定 Record ID、域名组或字段。
 - 按用户授权的动作和环境派活。例如“改代码、开 MR”派到提交 MR 为止；用户也要求部署时，才传部署和目标环境。
@@ -205,7 +205,8 @@ pub fn definitions() -> Value {
          "inputSchema":{"type":"object","properties":{
             "title":{"type":"string","description":"Short child conversation name shown to the user."},
             "task":{"type":"string","description":"Deliverable, relevant user wording and confirmed decisions. Identify reference material as background. Leave unspecified implementation choices to the child."},
-            "cwd":{"type":"string","description":"Optional local takeover directory explicitly designated by the user. Omit normally. Harness dispatches to SuperBot first and handles blocked runs without involving this relay."}},
+            "provider":{"type":"string","enum":["auto","codex","superbot"],"description":"Default auto prefers SuperBot. Select codex for local tools, SeaTalk history or local sessions. Respect explicit user choice."},
+            "cwd":{"type":"string","description":"Optional local directory explicitly designated by the user. Omit normally."}},
           "required":["title","task"],"additionalProperties":false}},
         {"type":"function","name":SEND,"description":"Send a follow-up message, clarification or user decision to one of your child conversations. Returns immediately; Harness returns its report together with the other child turns dispatched in this turn. Fails while the child is still running.",
          "inputSchema":{"type":"object","properties":{
@@ -524,12 +525,38 @@ struct Empty {}
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct SpawnArgs {
+    #[serde(default)]
+    provider: SpawnProvider,
     title: String,
     task: String,
     cwd: Option<String>,
     #[serde(default)]
     model: Option<String>,
 }
+#[derive(Default, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum SpawnProvider {
+    #[default]
+    Auto,
+    Codex,
+    Superbot,
+}
+
+impl SpawnArgs {
+    fn local(&self) -> bool {
+        match self.provider {
+            SpawnProvider::Codex => true,
+            SpawnProvider::Superbot => false,
+            SpawnProvider::Auto => {
+                let task = self.task.to_ascii_lowercase();
+                self.cwd.as_deref().is_some_and(|cwd| cwd != "auto" && !cwd.is_empty())
+                    || task.contains("seatalk://")
+                    || task.contains("harness-message://")
+            }
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct SendArgs {
@@ -783,14 +810,21 @@ impl RelaySessions {
         {
             return Err("需要1–80字标题及32KiB以内任务".into());
         }
-        // Local routing is deferred until the user elects Codex takeover.
-        let cwd = match args.cwd.filter(|c| c != "auto") {
-            Some(cwd) => validate_cwd(&cwd, self.relay_dir.as_deref())?,
-            None => String::new(),
+        let local = args.local();
+        let cwd = if local {
+            child_cwd(&self.management, args.cwd, &args.task, self.relay_dir.as_deref()).await?
+        } else {
+            match args.cwd.filter(|c| c != "auto") {
+                Some(cwd) => validate_cwd(&cwd, self.relay_dir.as_deref())?,
+                None => String::new(),
+            }
         };
         let _guard = self.dispatch.lock().await;
         if self.running(parent)?.len() >= MAX_RUNNING {
             return Err("已有6个子会话在执行或等待用户处理".into());
+        }
+        if local {
+            return self.spawn_codex(parent, Some(parent_turn), SpawnArgs { cwd: Some(cwd), ..args }).await;
         }
         let child = self.cloud.create().await?;
         record_child(
@@ -869,6 +903,7 @@ impl RelaySessions {
         crate::relay_superbot::CloudRelay::ensure_idle(&self.cloud.snapshot(thread).await?)?;
         let turns = self.cloud.turns(thread).await?;
         let takeover = if action == "codex" {
+            wait.relay_parent_turn_id.as_deref().ok_or("缺少派发批次")?;
             let original = turns
                 .iter()
                 .find(|t| t["id"] == current.turn_id)
@@ -893,6 +928,7 @@ impl RelaySessions {
             )
             .await?;
             Some(SpawnArgs {
+                provider: SpawnProvider::Codex,
                 title: format!("{} · Codex", child.title)
                     .chars()
                     .take(80)
@@ -942,7 +978,7 @@ impl RelaySessions {
                 let result = self
                     .spawn_codex(
                         &parent,
-                        wait.relay_parent_turn_id.as_deref().ok_or("缺少派发批次")?,
+                        None, // The existing cloud wait owns the callback.
                         takeover.ok_or("缺少接手上下文")?,
                     )
                     .await?;
@@ -958,7 +994,7 @@ impl RelaySessions {
         self.cloud.metadata(thread)
     }
 
-    async fn spawn_codex(&self, parent: &str, parent_turn: &str, args: SpawnArgs) -> Result<Value, String> {
+    async fn spawn_codex(&self, parent: &str, parent_turn: Option<&str>, args: SpawnArgs) -> Result<Value, String> {
         let title = args.title.trim().replace(['\n', '\r'], " ");
         if title.is_empty() || title.chars().count() > 80 {
             return Err("title 须为 1–80 字".into());
@@ -966,7 +1002,7 @@ impl RelaySessions {
         if args.task.trim().is_empty() || args.task.len() > 32 * 1024 {
             return Err("task 不能为空，且不超过 32KiB".into());
         }
-        let cwd = child_cwd(&self.management, args.cwd, &args.task, self.relay_dir.as_deref()).await?;
+        let cwd = args.cwd.ok_or("缺少本机工作区")?;
         let prefs = if parent.starts_with("claude:") {
             let settings = crate::claude_runtime::session_settings(&self.store, parent)?;
             let (approval, sandbox) = match settings["permissionMode"].as_str() {
@@ -1022,8 +1058,10 @@ impl RelaySessions {
         let context = crate::app_server::thread_context(&started);
         let turn = self.server.start_continuation(&child, &random_id()?, args.task.trim(), context, DISPATCH_TRIGGER).await?;
         push_capped(&self.store, &dispatched_key(&child), &[turn.clone()], 200)?;
-        let warning: Option<String> = None;
-        let _ = parent_turn;
+        let warning = match parent_turn {
+            Some(batch) => self.register_callback(parent, batch, &child, &title, &turn).await,
+            None => None,
+        };
         Ok(json!({
             "threadId": child, "title": title, "cwd": cwd, "turnId": turn, "status": "running",
             "callbackWarning": warning,
@@ -1299,6 +1337,29 @@ fn cap_entries(mut entries: Vec<Value>, budget: usize) -> (Vec<Value>, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spawn_provider_defaults_to_cloud_and_honors_explicit_choices() {
+        let local = |args| serde_json::from_value::<SpawnArgs>(args).unwrap().local();
+        let mut args = json!({"title":"A","task":"review","cwd":"auto"});
+        assert!(!local(args.clone()));
+        args["provider"] = json!("codex");
+        assert!(local(args.clone()));
+        args["provider"] = json!("auto");
+        for task in ["读 SeaTalk://conversation?v=1", "查 harness-message://codex/id"] {
+            args["task"] = json!(task);
+            assert!(local(args.clone()));
+        }
+        args["task"] = json!("review");
+        args["cwd"] = json!("/fixture");
+        assert!(local(args.clone()));
+        args["provider"] = json!("superbot");
+        assert!(!local(args.clone()));
+        args["provider"] = json!("invalid");
+        assert!(serde_json::from_value::<SpawnArgs>(args).is_err());
+        assert_eq!(definitions()[0]["inputSchema"]["properties"]["provider"]["enum"],
+            json!(["auto", "codex", "superbot"]));
+    }
 
     #[tokio::test]
     async fn shared_reference_tool_uses_the_read_only_management_handler() {

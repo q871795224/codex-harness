@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ComponentProps } from 'react'
 import { ConversationView } from './ConversationView'
@@ -55,8 +55,8 @@ it.each(['harness_session_spawn', 'mcp__harness__harness_session_send'])('hides 
   expect(screen.getByText('最终回答')).toBeTruthy()
 })
 
-it.each(['codex', 'claude'] as const)('hides internal callback input for %s while preserving the answer, raw history and ordinary user messages', provider => {
-  const callback = 'Harness 路由回调：以下子会话完成了你派出的任务。\n\n## 测试回归\nthreadId: child\n状态：已完成\n子会话原始结果'
+it.each(['codex', 'claude'] as const)('collapses child reports for %s while preserving the answer, raw history and ordinary user messages', provider => {
+  const callback = 'Harness 路由回调：以下子会话完成了你派出的任务。\n\n## 测试回归\nthreadId: child\n状态：已完成\n子会话原始结果\n\n## 子会话「Redis 改造」\nthreadId: superbot:abc\n状态：已完成\n## 结论\n来自 GitLab'
   const props: ComponentProps<typeof ConversationView> = {
     threadId: provider === 'claude' ? 'claude:parent' : 'parent', relay: true, provider, cwd: '/fixture', turns: [],
     items: [
@@ -70,8 +70,17 @@ it.each(['codex', 'claude'] as const)('hides internal callback input for %s whil
     rawMode: false, working: false, workingTurnId: null, workingStartedAt: null,
   }
   const view = render(<ConversationView {...props} />)
-  expect(screen.queryByText(/子会话原始结果/)).toBeNull()
-  expect(screen.queryByText('子会话汇报原文')).toBeNull()
+  expect(screen.getByText('测试回归')).toBeTruthy()
+  expect(screen.getByText('Redis 改造')).toBeTruthy()
+  expect(screen.getByText('SuperBot')).toBeTruthy()
+  const [first, second] = screen.getAllByText(/子会话汇报 · 已完成/)
+  expect(first.closest('details')?.open).toBe(false)
+  fireEvent.click(second)
+  expect(second.closest('details')?.open).toBe(true)
+  expect(second.closest('details')?.textContent).toContain('## 结论\n来自 GitLab')
+  expect(first.closest('details')?.open).toBe(false)
+  fireEvent.click(second)
+  expect(second.closest('details')?.open).toBe(false)
   expect(screen.getByText('主会话整理后的回答')).toBeTruthy()
   expect(screen.getByText('检查执行结果')).toBeTruthy()
   view.rerender(<ConversationView {...props} rawMode />)

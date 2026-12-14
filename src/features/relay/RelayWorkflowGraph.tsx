@@ -52,7 +52,7 @@ function WorkflowNode({ data }: NodeProps<RelayGraphNode>) {
       {kind === 'parent' && <Handle id="callback" type="target" position={Position.Left} />}
       {kind === 'child' && <Handle id="callback" type="source" position={Position.Left} />}
     </div>
-    {kind === 'child' && <small className="relay-graph-note">默认 SuperBot，fallback Codex</small>}
+    {kind === 'child' && <small className="relay-graph-note">默认 SuperBot，可选 Codex</small>}
     {kind === 'input' && <Handle id="parent" type="source" position={Position.Bottom} />}
     {kind === 'parent' && <>
       <Handle id="parent" type="target" position={Position.Top} />

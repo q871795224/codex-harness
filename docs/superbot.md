@@ -38,7 +38,7 @@ Rust `superbot.rs` 是唯一 Collab 网络入口，固定访问 `https://collab.
 
 ## 作为路由子会话
 
-Codex 和 Claude 路由会话的新任务统一先派给 SuperBot。父会话不选择 Provider，云端执行不自动继承本机工作区或凭据。
+Codex 和 Claude 路由会话的新任务默认优先 SuperBot。父会话可通过 `provider` 指定 `codex` 或 `superbot`。默认 `auto` 遇到 SeaTalk 链接、Harness 消息引用或明确的本机工作目录时直派 Codex。云端执行不自动继承本机工作区或凭据。
 
 原生调度器约每 10 秒核对已派发的云端任务。指定任务结束后，Decision 2B 按任务与回复判断停点；已有结果才进入原回调队列。能力不足、待用户补充或批准、额度/认证受阻和未知结果暂停（候选概率未超过半数也归为未知），并在通知中心提供子会话入口，不唤醒父会话。
 

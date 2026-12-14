@@ -7,7 +7,7 @@ import './RelayWorkflow.css'
 
 const childProviders = {
   superbot: { name: 'SuperBot', firstLabel: '首次派发', firstTitle: 'SuperBot 首次派发' },
-  codexChild: { name: '本机 Codex', firstLabel: '接手首轮', firstTitle: '本机 Codex 接手' },
+  codexChild: { name: '本机 Codex', firstLabel: '首次派发', firstTitle: '本机 Codex 首次派发' },
 } satisfies Record<DispatchEdge, { name: string; firstLabel: string; firstTitle: string }>
 
 const providers = {
