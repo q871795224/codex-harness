@@ -201,6 +201,9 @@ fn completed_turn_thread(payload: &str) -> Option<String> {
 type SettingsReader = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
 type Changed = Arc<dyn Fn() + Send + Sync>;
 trait WaitTransport: Send + Sync {
+    fn handoff(&self, _thread: &str, _turn: &str, _revision: u64) -> Result<Option<(String, String)>, String> {
+        Ok(None)
+    }
     fn cwd<'a>(
         &'a self,
         thread: &'a str,
@@ -231,6 +234,11 @@ struct ProviderWaitTransport {
 }
 
 impl WaitTransport for ProviderWaitTransport {
+    fn handoff(&self, thread: &str, turn: &str, revision: u64) -> Result<Option<(String, String)>, String> {
+        Ok(self.cloud.receipt(thread)?
+            .filter(|r| r.turn_id == turn && r.handoff_revision == Some(revision))
+            .and_then(|r| r.successor_thread_id.zip(r.successor_turn_id)))
+    }
     fn cwd<'a>(
         &'a self,
         thread: &'a str,
@@ -372,6 +380,27 @@ impl AsyncWaits {
         self.changed();
         Ok(task)
     }
+    pub fn finish_handoff(&self, wait: &WaitTask, child: &str, turn: &str) -> Result<(), String> {
+        self.store.handoff(wait, child, turn, now())?;
+        self.changed();
+        Ok(())
+    }
+
+    pub async fn request_repair(
+        &self, parent: &str, id: &str, message: &str, claim: impl FnOnce() -> Result<(), String>,
+    ) -> Result<Option<String>, String> {
+        let _gate = self.gate.lock().await;
+        let prefs = (self.settings)(parent)?;
+        match self.server.prepare(parent, prefs.as_deref()).await? {
+            WaitThreadState::Ready(context) => {
+                claim()?;
+                self.server.start(parent, id, message, context).await
+            }
+            WaitThreadState::Busy => Ok(None),
+            WaitThreadState::Unavailable => Err("路由会话不可用".into()),
+        }
+    }
+
     pub async fn action(&self, id: &str, action: &str) -> Result<WaitTask, String> {
         let _gate = self.gate.lock().await;
         let task = self.store.action(id, action, now())?;
@@ -420,8 +449,23 @@ impl AsyncWaits {
         let Some(_leader) = self.store.leader()? else {
             return Ok(());
         };
+        let mut recovery_error = None;
         let mut due = Vec::new();
         for mut task in self.store.list()? {
+            // Recover a committed takeover interrupted between the receipt and wait files.
+            if let Target::Session { thread_id, turn_id } = &task.target {
+                if task.status == "paused" && thread_id.starts_with("superbot:") {
+                    let recovery = self.server.handoff(thread_id, turn_id, task.revision)
+                        .and_then(|pair| match pair {
+                            Some((child, turn)) => self.finish_handoff(&task, &child, &turn),
+                            None => Ok(()),
+                        });
+                    // One bad receipt or a full wait queue must not starve unrelated batches.
+                    if let Err(error) = recovery {
+                        recovery_error = Some(error);
+                    }
+                }
+            }
             // Legacy custom checkers also require explicit approval before execution.
             if !task.approved && task.active() {
                 task.status = "awaitingApproval".into();
@@ -438,6 +482,9 @@ impl AsyncWaits {
                 continue;
             }
             let at = now();
+            if task.status == "ready" && matches!(task.target, Target::Session { .. }) {
+                continue; // Immutable callback, including a completed cloud handoff.
+            }
             if at >= task.deadline {
                 task.status = "expired".into();
                 task.summary = "等待已满7天，请核对后继续".into();
@@ -525,7 +572,7 @@ impl AsyncWaits {
         for (thread, tasks) in groups {
             self.deliver(&thread, tasks).await?;
         }
-        Ok(())
+        recovery_error.map_or(Ok(()), Err)
     }
     async fn deliver(&self, thread: &str, mut tasks: Vec<WaitTask>) -> Result<(), String> {
         // Serialize Claude readiness and submit with user sends and archive.
@@ -668,7 +715,7 @@ fn pending_relay_batches(tasks: &[WaitTask], at: u64) -> HashSet<(&str, &str)> {
     tasks.iter().filter(|task| {
         matches!(task.status.as_str(), "waiting" | "dispatching")
             || (matches!(task.status.as_str(), "paused" | "expired" | "uncertain")
-                && matches!(&task.target, Target::Session { thread_id, .. } if thread_id.starts_with(crate::relay_superbot::PREFIX)))
+                && matches!(&task.target, Target::Session { .. }))
             || (task.status == "ready" && task.next_delivery_at > at)
     }).filter_map(relay_batch).collect()
 }
@@ -691,11 +738,12 @@ fn session_observation(
     })
 }
 fn continuation_message(tasks: &[WaitTask]) -> String {
-    let (sessions, others): (Vec<&WaitTask>, Vec<&WaitTask>) = tasks
+    let (mut sessions, others): (Vec<&WaitTask>, Vec<&WaitTask>) = tasks
         .iter()
         .partition(|t| matches!(t.target, Target::Session { .. }));
     let mut parts = Vec::new();
     if !sessions.is_empty() {
+        sessions.sort_by_key(|task| task.created_at);
         parts.push(crate::relay_sessions::callback_message(
             &sessions
                 .iter()
@@ -758,8 +806,13 @@ mod tests {
         busy_on_submit: AtomicBool,
         calls: Mutex<Vec<(String, String)>>,
         report: Mutex<Option<crate::relay_sessions::TurnReport>>,
+        recover_handoff: AtomicBool,
     }
     impl WaitTransport for FakeServer {
+        fn handoff(&self, thread: &str, _: &str, _: u64) -> Result<Option<(String, String)>, String> {
+            Ok((thread == "superbot:b" && self.recover_handoff.load(Ordering::SeqCst))
+                .then(|| ("codex-d".into(), "turn-d".into())))
+        }
         fn cwd<'a>(
             &'a self,
             _: &'a str,
@@ -824,6 +877,7 @@ mod tests {
             busy_on_submit: AtomicBool::new(false),
             calls: Mutex::new(Vec::new()),
             report: Mutex::new(None),
+            recover_handoff: AtomicBool::new(false),
         });
         let waits = AsyncWaits {
             store: WaitStore::open(dir.path().join("waits")).unwrap(),
@@ -1232,6 +1286,61 @@ mod tests {
         restarted.tick().await.unwrap();
         assert_eq!(server.calls.lock().unwrap().len(), 1);
         assert!(restarted.list().unwrap().data.iter().all(|t| t.status=="delivered"));
+    }
+
+    #[tokio::test]
+    async fn relay_takeover_recovers_both_slots_and_sends_one_batch_with_real_identities() {
+        let (dir, waits, server) = fixture();
+        for child in ["superbot:a", "superbot:b", "superbot:c"] {
+            let id = child.strip_prefix("superbot:").unwrap();
+            waits.create_session(CreateWait {
+                id: id.into(), thread_id: "thread-1".into(), title: format!("子会话「{id}」"),
+                continuation: "整理".into(), condition: String::new(), checker_path: String::new(),
+                target: Target::Session { thread_id: child.into(), turn_id: id.into() },
+            }, "batch").await.unwrap();
+        }
+        let report = |child: &str, turn: &str, status: &str| crate::relay_sessions::TurnReport {
+            thread_id: child.into(), turn_id: turn.into(), status: status.into(),
+            request: String::new(), reply: format!("{child} 的结果"),
+        };
+        for child in ["superbot:a", "superbot:b", "superbot:c"] {
+            let status = if child == "superbot:b" { "blocked:superbot" } else { "completed" };
+            *server.report.lock().unwrap() = Some(report(child, &child[9..], status));
+            waits.store.nudge_sessions(child, now()).unwrap();
+            waits.tick().await.unwrap();
+        }
+        let source = waits.list().unwrap().data.into_iter().find(|t| t.id == "b").unwrap();
+        assert_eq!(source.status, "paused");
+        // The app stopped after saving the receipt, before registering the Codex callback.
+        let restarted = AsyncWaits { store: WaitStore::open(dir.path().join("waits")).unwrap(), ..waits };
+        server.recover_handoff.store(true, Ordering::SeqCst);
+        restarted.tick().await.unwrap();
+        restarted.finish_handoff(&source, "codex-d", "turn-d").unwrap();
+        restarted.tick().await.unwrap();
+        let tasks = restarted.list().unwrap().data;
+        assert_eq!(tasks.len(), 4);
+        assert!(tasks.iter().all(|t| t.relay_parent_turn_id.as_deref() == Some("batch")));
+        assert!(server.calls.lock().unwrap().is_empty());
+        *server.report.lock().unwrap() = Some(report("codex-d", "turn-d", "completed"));
+        restarted.store.nudge_sessions("codex-d", now()).unwrap();
+        restarted.tick().await.unwrap();
+        restarted.tick().await.unwrap();
+        let calls = server.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        let message = &calls[0].1;
+        assert_eq!(message.matches("threadId: ").count(), 4);
+        assert!(message.contains("threadId: superbot:b\n状态：已转交 Codex"));
+        assert!(message.contains("threadId: codex-d\n状态：已完成\ncodex-d 的结果"));
+    }
+
+    #[tokio::test]
+    async fn relay_repair_request_sends_once_only_to_idle_parent() {
+        let (_dir, waits, server) = fixture();
+        server.busy.store(true, Ordering::SeqCst);
+        assert_eq!(waits.request_repair("thread-1", "first", "修复", || panic!("busy parent must not claim")).await.unwrap(), None);
+        server.busy.store(false, Ordering::SeqCst);
+        assert!(waits.request_repair("thread-1", "second", "修复", || Ok(())).await.unwrap().is_some());
+        assert_eq!(*server.calls.lock().unwrap(), vec![("second".into(), "修复".into())]);
     }
 
     #[tokio::test]

@@ -191,6 +191,48 @@ impl WaitStore {
         relay_parent_turn_id: Option<String>,
     ) -> Result<WaitTask, String> {
         let _guard = self.writer()?;
+        self.create_locked(input, cwd, now, relay_parent_turn_id)
+    }
+
+    // Publish the successor before releasing the paused sibling. Both writes are
+    // under the same cross-process lock. Replaying after a crash reuses the turn ID.
+    pub fn handoff(&self, source: &WaitTask, child: &str, turn: &str, now: u64) -> Result<(), String> {
+        let _guard = self.writer()?;
+        let mut task = self.read(&source.id)?;
+        if task.revision != source.revision || task.status != "paused" {
+            return Ok(());
+        }
+        let Target::Session { thread_id, .. } = &task.target else {
+            return Err("缺少原子会话".into());
+        };
+        if !thread_id.starts_with("superbot:") || task.relay_parent_turn_id.is_none() {
+            return Err("缺少 SuperBot 派发批次".into());
+        }
+        let name = task.title.strip_prefix("子会话「").and_then(|t| t.strip_suffix('」')).unwrap_or(&task.title);
+        let title = format!("子会话「{} · Codex」", name.chars().take(50).collect::<String>());
+        self.create_locked(CreateWait {
+            id: format!("relay-{turn}"),
+            thread_id: task.thread_id.clone(),
+            title,
+            continuation: task.continuation.clone(),
+            condition: String::new(),
+            checker_path: String::new(),
+            target: Target::Session { thread_id: child.into(), turn_id: turn.into() },
+        }, task.cwd.clone(), now, task.relay_parent_turn_id.clone())?;
+        let summary = format!("threadId: {thread_id}\n状态：已转交 Codex\n{}。用户已将原任务和已有调查结果交给 Codex 子会话 {child}，请结合该会话的回调汇报。", task.summary);
+        task.status = "ready".into();
+        task.last_observation = Some(summary.clone());
+        task.summary = summary;
+        task.updated_at = now;
+        task.next_delivery_at = now;
+        task.next_check_at = task.deadline;
+        task.revision += 1;
+        self.write(&task)
+    }
+
+    fn create_locked(
+        &self, input: CreateWait, cwd: String, now: u64, relay_parent_turn_id: Option<String>,
+    ) -> Result<WaitTask, String> {
         let path = self.path(&input.id)?;
         if input.thread_id.is_empty()
             || input.title.trim().is_empty()

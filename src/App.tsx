@@ -6,6 +6,7 @@ import type { AssistantSession } from './features/assistant/sessionAssistant'
 import type { AssistantMutation } from './core/desktop-pet/assistantTypes'
 import { HarnessNotificationSources, useDesktopPet } from './features/desktop-pet/useDesktopPet'
 import { HarnessAssistant } from './features/assistant/HarnessAssistant'
+import { RelayWorkerCards } from './features/superbot/SuperbotRelayCard'
 import { SuperbotView } from './features/superbot/SuperbotView'
 import { useAsyncWaitPrefill } from './core/async-waits/useAsyncWaitPrefill'
 import { RouterSettings } from './features/settings/RouterSettings'
@@ -1117,6 +1118,8 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                 pendingSteers={currentSteers}
                 workingStartedAt={turnStartedAtMilliseconds(localProvider, currentActiveTurn?.startedAt ?? null)}
                 banners={<>
+                  {harness.currentThread.harnessRelay && <RelayWorkerCards parent={harness.currentThread.id}
+                    tasks={asyncPrefill.relayTasks} sessions={harness.superbot.sessions} refresh={harness.superbot.refresh} />}
                   {harness.currentThread.harnessRelay && <RelayChildQuestions parent={harness.currentThread}
                     threads={harness.threads} approvals={harness.approvals} details={harness.details}
                     activeTurnIds={harness.activeTurnIds} steers={harness.pendingSteers}

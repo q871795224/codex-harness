@@ -21,8 +21,8 @@ it('notifies about a blocked cloud worker without putting its result in the rout
   }] })
   const hook = renderHook(() => useFixture())
   await waitFor(() => expect(notifications.publish).toHaveBeenCalledWith(expect.objectContaining({
-    threadId: 'superbot:child', diagnostic: true, level: 'warning',
-    actions: [{ kind: 'thread', target: 'superbot:child', label: '处理子会话' }],
+    threadId: 'background', diagnostic: true, level: 'warning',
+    actions: [{ kind: 'thread', target: 'background', label: '在路由会话处理' }],
   })))
   expect(hook.result.current.drafts).toEqual({})
   expect(runtime.upsertComposerDraft).not.toHaveBeenCalled()

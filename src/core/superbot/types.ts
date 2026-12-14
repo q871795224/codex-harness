@@ -7,6 +7,8 @@ export interface SuperbotRelayWorker {
   taskId: string
   outcome: 'reportable' | 'capabilityBlocked' | 'needsInput' | 'quotaOrAuth' | 'unknown' | null
   label: string | null
+  repairRequested?: boolean
+  reply?: string
   actionPending: boolean
   canRecheck: boolean
   successorThreadId: string | null

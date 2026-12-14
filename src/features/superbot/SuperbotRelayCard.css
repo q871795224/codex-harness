@@ -12,3 +12,10 @@
   border: 1px solid var(--border-color, #8885);
   border-radius: 6px;
 }
+.relay-worker-title { margin-bottom: 8px; overflow-wrap: anywhere; }
+.relay-worker-card .async-wait-actions + details { margin-top: 12px; }
+.relay-worker-preview { margin: 10px 0; }
+.relay-worker-preview p { max-height: 16em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.relay-worker-card button { color: inherit; padding: 5px 10px; background: transparent; border: 1px solid #8886; border-radius: 6px; }
+.relay-worker-card button:hover:not(:disabled) { background: #8882; }
+.relay-worker-card button:disabled { opacity: .55; }
