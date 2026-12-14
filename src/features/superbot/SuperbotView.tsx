@@ -82,7 +82,7 @@ export function SuperbotView({ id, session, snapshot, service, draft, onDraft, s
       working={active} workingTurnId={transcript.activeTurnId} workingStartedAt={activeTurn?.startedAt != null ? activeTurn.startedAt * 1000 : null}
       conversationFocusRequest={conversationFocusRequest}
       banners={<>
-        {selected?.harnessRelayWorker && <SuperbotRelayCard key={id} threadId={id} worker={selected.harnessRelayWorker}
+        {selected?.harnessRelayWorker && <SuperbotRelayCard key={id} threadId={id} worker={selected.harnessRelayWorker} parent={selected.harnessRelayParent}
           disabled={active || service.busy || selected.read_only || selected.status === 'archived'}
           onChanged={() => Promise.all([read(id), service.refresh()]).then(() => undefined)} />}
         {(localError || service.error) && <div className="composer-inline-error" role="alert">{localError || service.error}</div>}

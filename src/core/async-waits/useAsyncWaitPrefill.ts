@@ -12,6 +12,7 @@ export function asyncWaitPrefill(task: AsyncWaitTask): string {
 /** Uses the live Composer value; never replaces text, attachments or collapsed pastes. */
 export function useAsyncWaitPrefill(drafts: Record<string, ComposerDraft>, apply: (threadId: string, draft: ComposerDraft) => void, loaded: boolean) {
   const live = useRef({ drafts, apply }); live.current = { drafts, apply }
+  const [relayTasks, setRelayTasks] = useState<AsyncWaitTask[]>([])
   const [tasks, setTasks] = useState<AsyncWaitTask[]>([])
   const [error, setError] = useState('')
   const applying = useRef(false)
@@ -43,14 +44,16 @@ export function useAsyncWaitPrefill(drafts: Record<string, ComposerDraft>, apply
       try {
         const state = await runtime.listAsyncWaits()
         if (disposed || version !== sequence) return
+        setRelayTasks(state.data.filter(task => task.target?.type === 'session' &&
+          task.target.threadId.startsWith('superbot:') && ['paused', 'ready'].includes(task.status)))
         for (const task of state.data) {
           if (task.target?.type !== 'session' || !task.target.threadId.startsWith('superbot:')) continue
           const id = `superbot-relay:${task.id}`
           if (['paused', 'expired', 'uncertain'].includes(task.status)) {
             notifications.publish({ id, source: 'SuperBot 子会话', level: 'warning', diagnostic: true, state: 'pending',
-              title: 'SuperBot 子会话需要处理', message: '打开子会话补充信息、重新检查或转 Codex 接手。',
-              threadId: task.target.threadId, eventKey: `${task.id}:${task.revision}`,
-              actions: [{ kind: 'thread', target: task.target.threadId, label: '处理子会话' }] })
+              title: 'SuperBot 子会话需要处理', message: task.title + ' · ' + task.summary,
+              threadId: task.threadId, eventKey: `${task.id}:${task.revision}`,
+              actions: [{ kind: 'thread', target: task.threadId, label: '在路由会话处理' }] })
           } else notifications.resolve(id)
         }
         const pending = state.data.filter(t => t.status === 'notified' && !t.draftStaged)
@@ -64,5 +67,5 @@ export function useAsyncWaitPrefill(drafts: Record<string, ComposerDraft>, apply
     void runtime.listenAsyncWaits(() => void refresh()).then(unlisten => { if (disposed) unlisten(); else { stop = unlisten; void refresh() } }).catch(cause => { if (!disposed) setError(String(cause)) })
     return () => { disposed = true; stop?.() }
   }, [loaded])
-  return { tasks, error, insert: (task: AsyncWaitTask) => stage(task, true) }
+  return { tasks, relayTasks, error, insert: (task: AsyncWaitTask) => stage(task, true) }
 }

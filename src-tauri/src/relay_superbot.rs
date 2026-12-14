@@ -61,6 +61,11 @@ pub struct Receipt {
     pub outcome: Option<Outcome>,
     pub successor_thread_id: Option<String>,
     pub successor_turn_id: Option<String>,
+    // Only new takeovers have an independent callback. Old receipts keep their single wait.
+    #[serde(default)]
+    pub handoff_revision: Option<u64>,
+    #[serde(default)]
+    pub repair_turn_id: Option<String>,
     pub action_pending: bool,
     #[serde(default)]
     pub pending_action: Option<String>,
@@ -130,7 +135,8 @@ impl CloudRelay {
         let mut r: Receipt = serde_json::from_str(&raw).map_err(|_| "SuperBot 派发状态损坏")?;
         if r.active_task_id != expected_task
             || (r.action_pending
-                && !(action == "recheck" && r.pending_action.as_deref() == Some("send")))
+                && !(action == "recheck" && matches!(r.pending_action.as_deref(), Some("send" | "repair"))))
+            || (action == "repair" && (r.repair_turn_id.is_some() || r.outcome != Some(Outcome::CapabilityBlocked)))
             || r.successor_thread_id.is_some()
             || !r.outcome.is_some_and(|o| o != Outcome::Reportable)
         {
@@ -158,7 +164,7 @@ impl CloudRelay {
         };
         Ok(
             json!({"taskId":r.active_task_id,"outcome":r.outcome,"label":r.outcome.map(Outcome::label),
-            "actionPending":r.action_pending,"canRecheck":r.pending_action.as_deref() == Some("send"),"successorThreadId":r.successor_thread_id}),
+            "repairRequested":r.repair_turn_id.is_some(),"actionPending":r.action_pending,"canRecheck":matches!(r.pending_action.as_deref(), Some("send" | "repair")),"successorThreadId":r.successor_thread_id}),
         )
     }
     pub fn annotate(&self, value: &mut Value) -> Result<(), String> {
@@ -231,6 +237,8 @@ impl CloudRelay {
             outcome: Some(Outcome::Unknown),
             successor_thread_id: None,
             successor_turn_id: None,
+            handoff_revision: None,
+            repair_turn_id: None,
             action_pending: true,
             pending_action: Some("send".into()),
             intro,
@@ -325,6 +333,9 @@ impl CloudRelay {
         if let (Some(child), Some(child_turn)) =
             (&receipt.successor_thread_id, &receipt.successor_turn_id)
         {
+            if receipt.handoff_revision.is_some() {
+                return Err("交接结果由同批次的独立回调处理".into());
+            }
             return crate::relay_sessions::finished_turn(server, child, child_turn)
                 .await
                 .map(|r| {
@@ -374,7 +385,7 @@ impl CloudRelay {
             receipt.outcome = Some(outcome);
             self.save(thread, &receipt)?;
             self.diagnostics.record(if outcome == Outcome::Reportable { "info" } else { "warning" }, "relay-superbot", "result.classified",
-                json!({"threadId":thread,"taskId":receipt.active_task_id,"remoteStatus":report.status,"outcome":outcome,"decisionFailed":decision_failed,"durationMs":started.elapsed().as_millis(),"classifierVersion":1}));
+                json!({"threadId":thread,"taskId":receipt.active_task_id,"remoteStatus":report.status,"outcome":outcome,"decisionFailed":decision_failed,"durationMs":started.elapsed().as_millis(),"classifierVersion":2}));
         }
         if outcome != Outcome::Reportable {
             return Ok(Some(blocked(thread, turn, outcome)));
@@ -487,6 +498,8 @@ mod tests {
             outcome: Some(Outcome::CapabilityBlocked),
             successor_thread_id: None,
             successor_turn_id: None,
+            handoff_revision: None,
+            repair_turn_id: None,
             action_pending: false,
             pending_action: None,
             intro: None,
@@ -515,6 +528,22 @@ mod tests {
                 .action_pending
         );
     }
+    #[test]
+    fn repair_is_once_per_blocked_task_and_forward_still_requires_current_identity() {
+        let (_dir, relay) = setup(SuperbotClient::new().unwrap());
+        let thread = "superbot:a";
+        let mut r = receipt();
+        relay.save(thread, &r).unwrap();
+        relay.claim(thread, "last", "repair").unwrap();
+        assert!(relay.claim(thread, "last", "forward").is_err());
+        r.repair_turn_id = Some("repair-turn".into());
+        relay.save(thread, &r).unwrap();
+        assert_eq!(relay.metadata(thread).unwrap()["repairRequested"], true);
+        assert!(relay.claim(thread, "last", "repair").is_err());
+        assert!(relay.claim(thread, "stale", "forward").is_err());
+        assert!(relay.claim(thread, "last", "forward").is_ok());
+    }
+
     #[test]
     fn history_correlates_exact_tasks_preserves_chronology_and_terminal_state() {
         let rows = vec![

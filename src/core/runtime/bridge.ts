@@ -238,7 +238,7 @@ export const runtime = {
     }
   },
 
-  relaySuperbotAction(threadId: string, taskId: string, action: 'continue' | 'codex' | 'recheck', message?: string): Promise<SuperbotRelayWorker> {
+  relaySuperbotAction(threadId: string, taskId: string, action: 'continue' | 'codex' | 'recheck' | 'forward' | 'repair' | 'preview', message?: string): Promise<SuperbotRelayWorker> {
     return invoke('relay_superbot_action', { threadId, taskId, action, message: message ?? null })
   },
   saveSuperbotReference(locator: MessageLocator, message: SuperbotReferenceMessage) {
