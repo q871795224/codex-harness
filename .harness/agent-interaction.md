@@ -177,6 +177,8 @@
 
 ## 十、路由会话（relay）
 
+与项目文档结合的职责尚未对齐，候选方式及待决问题见 [讨论记录](../docs/relay-project-document-discussion.md)。普通会话按需获得派发能力另见 [暂缓讨论](../docs/ordinary-session-relay-discussion.md)；两者均不改变下述现行行为。
+
 路由会话是用户主动新建的一类 Codex 或 Claude 会话：用户只跟它说话，它把事情拆给若干子会话去做，并整理子会话结果。参考 DeepSeek Super-agent 的 Router / Worker 分层，Router 只路由、不干活、不轮询。
 
 - 入口：侧栏中间的路由会话按钮跟随右侧所选 Provider。选中 Superbot 时提示暂不支持。`harnessctl sessions create --relay` 创建 Codex 路由会话。会话固定在 `~/.codex-harness/workspaces/relay`，不走工作区自动选择；普通会话不能转成路由会话。
