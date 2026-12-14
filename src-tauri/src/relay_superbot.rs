@@ -1,16 +1,36 @@
 //! Cloud worker receipts and result gate. Persist identifiers/classifications only.
 use crate::{
     diagnostics::DiagnosticLog,
-    relay_sessions::{parse_turn, TurnReport},
+    relay_sessions::{parse_turn, DispatchPrompt, TurnReport, SUPERBOT_PREFIX},
     store::HarnessStore,
     superbot::{FollowUpMode, Request, RunConfig, SuperbotClient},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
 pub const PREFIX: &str = "superbot:";
-const HEADER: &str = "【Harness 子会话】直接完成下面的任务；需要信息或授权时说明，不扩大授权。\n\n";
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct IntroMarker {
+    bytes: usize,
+    sha256: String,
+}
+
+impl IntroMarker {
+    fn new(prefix: &str) -> Self {
+        Self { bytes: prefix.len(), sha256: format!("{:x}", Sha256::digest(prefix.as_bytes())) }
+    }
+
+    fn strip<'a>(&self, message: &'a str) -> &'a str {
+        if let Some((prefix, body)) = message.split_at_checked(self.bytes) {
+            if self.sha256 == format!("{:x}", Sha256::digest(prefix.as_bytes())) {
+                return body;
+            }
+        }
+        message
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -44,6 +64,8 @@ pub struct Receipt {
     pub action_pending: bool,
     #[serde(default)]
     pub pending_action: Option<String>,
+    #[serde(default)]
+    intro: Option<IntroMarker>,
 }
 
 pub struct CloudRelay {
@@ -197,6 +219,12 @@ impl CloudRelay {
         let mut random = [0u8; 16];
         getrandom::fill(&mut random).map_err(|_| "无法创建发送标识")?;
         let intent: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let (content, intro) = if first {
+            let prefix = format!("{}\n\n", DispatchPrompt::load(&self.store)?.superbot_intro());
+            (format!("{prefix}{message}"), Some(IntroMarker::new(&prefix)))
+        } else {
+            (message.to_owned(), self.receipt(thread)?.and_then(|r| r.intro))
+        };
         let mut receipt = Receipt {
             turn_id: intent.clone(),
             active_task_id: intent,
@@ -205,13 +233,9 @@ impl CloudRelay {
             successor_turn_id: None,
             action_pending: true,
             pending_action: Some("send".into()),
+            intro,
         };
         self.save(thread, &receipt)?;
-        let content = if first {
-            format!("{HEADER}{message}")
-        } else {
-            message.to_owned()
-        };
         let result = self
             .request(Request::Send {
                 id: remote(thread)?,
@@ -243,6 +267,7 @@ impl CloudRelay {
     /// Read bounded history without persisting it. Missing older tasks fail closed.
     pub async fn turns(&self, thread: &str) -> Result<Vec<Value>, String> {
         let id = remote(thread)?;
+        let intro = self.receipt(thread)?.and_then(|r| r.intro);
         let mut before_created_at = None;
         let mut before_id = None;
         let mut messages = Vec::new();
@@ -267,6 +292,7 @@ impl CloudRelay {
                 return Ok(message_turns(
                     &messages,
                     snapshot["pending"]["task_id"].as_str(),
+                    intro.as_ref(),
                 ));
             }
             before_created_at = snapshot["page"]["next_cursor"]["created_at"]
@@ -367,7 +393,7 @@ fn blocked(thread: &str, turn: &str, outcome: Outcome) -> TurnReport {
     }
 }
 
-pub fn message_turns(messages: &[Value], pending: Option<&str>) -> Vec<Value> {
+fn message_turns(messages: &[Value], pending: Option<&str>, intro: Option<&IntroMarker>) -> Vec<Value> {
     let mut messages: Vec<&Value> = messages.iter().collect();
     messages.sort_by_key(|m| {
         (
@@ -377,6 +403,7 @@ pub fn message_turns(messages: &[Value], pending: Option<&str>) -> Vec<Value> {
     });
     let mut turns: BTreeMap<String, Value> = BTreeMap::new();
     let mut previous = None;
+    let mut first_user = true;
     for m in messages {
         let id = m["task_id"].as_str().or_else(|| {
             if m["role"] == "assistant" {
@@ -408,7 +435,17 @@ pub fn message_turns(messages: &[Value], pending: Option<&str>) -> Vec<Value> {
             });
         }
         let item = if m["role"] == "user" {
-            json!({"type":"userMessage","content":[{"type":"text","text":m["content"].as_str().unwrap_or("").strip_prefix(HEADER).unwrap_or(m["content"].as_str().unwrap_or(""))}]})
+            let text = m["content"].as_str().unwrap_or("");
+            let text = if std::mem::take(&mut first_user) {
+                match intro {
+                    Some(marker) => marker.strip(text),
+                    None => text.strip_prefix(SUPERBOT_PREFIX)
+                        .and_then(|body| body.strip_prefix("\n\n")).unwrap_or(text),
+                }
+            } else {
+                text
+            };
+            json!({"type":"userMessage","content":[{"type":"text","text":text}]})
         } else {
             json!({"type":"agentMessage","phase":"final_answer","text":m["content"]})
         };
@@ -452,6 +489,7 @@ mod tests {
             successor_turn_id: None,
             action_pending: false,
             pending_action: None,
+            intro: None,
         }
     }
     #[test]
@@ -481,17 +519,17 @@ mod tests {
     fn history_correlates_exact_tasks_preserves_chronology_and_terminal_state() {
         let rows = vec![
             json!({"id":"m3","role":"user","task_id":"a","task_status":"running","content":"later","created_at":"2026-12-02"}),
-            json!({"id":"m1","role":"user","task_id":"z","task_status":"completed","content":format!("{HEADER}original"),"created_at":"2026-12-01"}),
+            json!({"id":"m1","role":"user","task_id":"z","task_status":"completed","content":format!("{SUPERBOT_PREFIX}\n\noriginal"),"created_at":"2026-12-01"}),
             json!({"id":"m2","role":"assistant","task_id":"z","content":"done","created_at":"2026-12-01T00:01"}),
         ];
-        let turns = message_turns(&rows, Some("a"));
+        let turns = message_turns(&rows, Some("a"), None);
         assert_eq!(turns[0]["id"], "z");
         let report = parse_turn("superbot:a", &turns[0]);
         assert_eq!(report.request, "original");
         assert_eq!(report.reply, "done");
         assert_eq!(report.status, "completed");
         assert_eq!(turns[1]["status"], "inProgress");
-        let pending = message_turns(&rows, Some("z"));
+        let pending = message_turns(&rows, Some("z"), None);
         assert_eq!(pending[0]["status"], "inProgress");
     }
     #[test]
@@ -507,6 +545,42 @@ mod tests {
         snapshot["session"]["read_only"] = json!(true);
         assert!(CloudRelay::ensure_idle(&snapshot).is_err());
     }
+    #[tokio::test]
+    async fn sends_intro_once_and_keeps_its_identity_after_follow_up() {
+        use crate::superbot::tests::{fixture, runtimes_fixture, session_fixture};
+        let prefix = "自定义前缀\n\n派发偏好（当前任务的明确要求与授权优先）：\n优先开 Draft MR\n\n";
+        let first_message = format!("{prefix}实现邮件 client");
+        let mut requests = Vec::new();
+        for (content, task) in [(first_message.as_str(), "first"), ("新增一项测试", "next")] {
+            requests.extend([
+                ("GET", format!("/api/chat/sessions/{ID}"), None, 200, session_fixture()),
+                ("GET", "/api/runtimes".into(), None, 200, runtimes_fixture()),
+                ("POST", format!("/api/chat/sessions/{ID}/messages"),
+                    Some(json!({"content":content,"run_config":{"model":"claude-opus-5-5","thinking_level":"medium"}})),
+                    200, json!({"message_id":task,"task_id":task})),
+            ]);
+        }
+        let (client, server) = fixture(requests);
+        let (_dir, relay) = setup(client);
+        let thread = format!("superbot:{ID}");
+        let config = serde_json::from_value(json!({"superbotPrefix":"自定义前缀","preferences":"优先开 Draft MR"})).unwrap();
+        crate::relay_sessions::save_dispatch_prompt(&relay.store, config).unwrap();
+        assert_eq!(relay.send(&thread, "实现邮件 client", true).await.unwrap(), "first");
+        crate::relay_sessions::save_dispatch_prompt(&relay.store, DispatchPrompt::default()).unwrap();
+        assert_eq!(relay.send(&thread, "新增一项测试", false).await.unwrap(), "next");
+        server.join().unwrap();
+
+        let receipt = relay.receipt(&thread).unwrap().unwrap();
+        let rows = [
+            json!({"id":"1","role":"user","task_id":"first","content":first_message,"created_at":"2026-12-01"}),
+            json!({"id":"2","role":"user","task_id":"next","content":format!("{prefix}续派中的原文"),"created_at":"2026-12-02"}),
+        ];
+        let turns = message_turns(&rows, None, receipt.intro.as_ref());
+        assert_eq!(parse_turn(&thread, &turns[0]).request, "实现邮件 client");
+        assert_eq!(parse_turn(&thread, &turns[1]).request, format!("{prefix}续派中的原文").trim());
+        assert!(!serde_json::to_string(&receipt).unwrap().contains("自定义前缀"));
+    }
+
     #[tokio::test]
     async fn uncertain_send_keeps_an_intent_and_never_logs_the_request_or_server_body() {
         use crate::superbot::tests::{fixture, runtimes_fixture, session_fixture};
