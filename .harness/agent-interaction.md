@@ -207,7 +207,7 @@
 
 Codex 主 Agent 可以创建子 Agent 会话、并行分配工作并汇总结果。项目讨论中把允许主 Agent 主动派工的用法称为「蜂群」。在 Codex 0.177.4 的多 Agent v2 内置策略里，`ultra` 选用主动委派，主 Agent 按任务决定是否启动子 Agent。其余推理档位允许按用户、项目或 Skill 的明确要求派工。模型目录和运行配置可以覆盖内置策略。[Codex 源码](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/core/src/session/multi_agents.rs#L100-L139) · [子 Agent 文档](https://developers.openai.com/codex/subagents)
 
-输入框的「Ultra（主动委派）」和「Persistent 模式」按钮分别设置会话的 `effort` 为 `ultra` 和 `persistent`。两个按钮和普通推理档位互斥。切换模式会记住本会话最近的普通档位，退出时恢复，没有记录时用模型提供的普通默认档位。可用按钮以 App Server 模型目录为准。
+输入框的推理强度下拉框按 App Server 模型目录提供档位。支持 Persistent 的模型会显示 `persistent`，放在 `max` 后面。选中后使用紫色胶囊和沿边缘移动的白点，系统减少动态效果时白点静止。「Ultra（主动委派）」按钮是同一会话 `effort` 的快捷入口。关闭 Ultra 时恢复记住的最近普通档位，没有记录时使用模型提供的普通默认档位。Persistent、Ultra 和普通档位共用单个 `effort` 值。
 
 原生子 Agent 的启动、互动、完成和中断随 `subAgentActivity` 到达，旧客户端记录还可能包含 `collabAgentToolCall`。Harness 按子会话 ID 合并这些记录，复用右侧导航展示父子跳转、实际模型、推理档位和已收到的子会话累计 token。统计按子会话 ID 将用量关联到发起的父轮次。
 

@@ -113,10 +113,11 @@ export function shouldAttachSuggestion(kind: ComposerSuggestionLike['kind']): ki
   return kind === 'image' || kind === 'skill'
 }
 
-export type ReasoningEffortTone = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra'
+export type ReasoningEffortTone = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultra' | 'persistent'
 
 export function reasoningEffortTone(effort: string): ReasoningEffortTone {
   const normalized = effort.toLowerCase()
+  if (normalized === 'persistent') return 'persistent'
   if (normalized === 'ultra') return 'ultra'
   if (normalized === 'max') return 'max'
   if (normalized === 'xhigh') return 'xhigh'

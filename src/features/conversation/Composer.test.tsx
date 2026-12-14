@@ -13,11 +13,11 @@ const props = {
   rawMode: false, followUpMode: 'queue' as const, onSettingsChange: vi.fn(), onFollowUpModeChange: vi.fn(), onSend: vi.fn(), onCommand: vi.fn(), onStop: vi.fn(),
 }
 
-it('switches between Ultra and Persistent and restores the ordinary effort when either mode is turned off', () => {
+it('shows Persistent directly after Max and keeps the Ultra shortcut in sync with the effort selector', () => {
   const model = {
     id: 'test', model: 'test', displayName: 'Test', description: '', hidden: false,
     isDefault: true, defaultReasoningEffort: 'medium', inputModalities: ['text'],
-    supportedReasoningEfforts: ['medium', 'high', 'ultra', 'persistent'].map(reasoningEffort => ({ reasoningEffort, description: '' })),
+    supportedReasoningEfforts: ['medium', 'high', 'max', 'ultra', 'persistent'].map(reasoningEffort => ({ reasoningEffort, description: '' })),
     serviceTiers: [{ id: 'fast', name: 'Fast', description: '1.5x speed, increased usage' }],
   }
   const change = vi.fn()
@@ -29,32 +29,35 @@ it('switches between Ultra and Persistent and restores the ordinary effort when 
     }} />
   }
   render(<ControlledComposer />)
-  const persistent = screen.getByRole('button', { name: '切换 Persistent 模式' })
+  const effort = screen.getByRole<HTMLSelectElement>('combobox', { name: '推理强度' })
   const ultra = screen.getByRole('button', { name: '切换 Ultra（主动委派）' })
-  for (const name of ['切换 Persistent 模式', '切换 Ultra（主动委派）', '切换 Fast 模式', '切换 YOLO 模式']) {
+  for (const name of ['切换 Ultra（主动委派）', '切换 Fast 模式', '切换 YOLO 模式']) {
     const button = screen.getByRole('button', { name })
     expect(button.classList.contains('composer-icon-button')).toBe(true)
     expect(button.getAttribute('data-tip')).toBeTruthy()
     expect(button.hasAttribute('title')).toBe(false)
   }
-  fireEvent.click(persistent)
+  expect([...effort.options].map(option => option.value)).toEqual(['medium', 'high', 'max', 'persistent', 'ultra'])
+  expect(screen.queryByRole('button', { name: /切换 Persistent/ })).toBeNull()
+  fireEvent.change(effort, { target: { value: 'persistent' } })
   expect(change).toHaveBeenLastCalledWith({ effort: 'persistent' })
-  expect(persistent.getAttribute('aria-pressed')).toBe('true')
-  expect((screen.getByLabelText('推理强度') as HTMLSelectElement).disabled).toBe(true)
+  expect(effort.value).toBe('persistent')
+  expect(effort.closest('.composer-effort')?.getAttribute('data-effort')).toBe('persistent')
+  expect(effort.disabled).toBe(false)
   fireEvent.click(ultra)
   expect(change).toHaveBeenLastCalledWith({ effort: 'ultra' })
   expect(ultra.getAttribute('aria-pressed')).toBe('true')
-  expect(persistent.getAttribute('aria-pressed')).toBe('false')
+  expect(effort.value).toBe('ultra')
   fireEvent.click(ultra)
   expect(change).toHaveBeenLastCalledWith({ effort: 'high' })
   expect(ultra.getAttribute('aria-pressed')).toBe('false')
   fireEvent.click(ultra)
-  fireEvent.click(persistent)
+  fireEvent.change(effort, { target: { value: 'persistent' } })
   expect(change).toHaveBeenLastCalledWith({ effort: 'persistent' })
   expect(ultra.getAttribute('aria-pressed')).toBe('false')
-  fireEvent.click(persistent)
-  expect(change).toHaveBeenLastCalledWith({ effort: 'high' })
-  expect(persistent.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.change(effort, { target: { value: 'medium' } })
+  expect(change).toHaveBeenLastCalledWith({ effort: 'medium' })
+  expect(effort.closest('.composer-effort')?.getAttribute('data-effort')).toBe('medium')
 })
 
 it('shows only the reasoning mode offered by the current model', () => {
@@ -64,7 +67,7 @@ it('shows only the reasoning mode offered by the current model', () => {
     supportedReasoningEfforts: ['medium', 'ultra'].map(reasoningEffort => ({ reasoningEffort, description: '' })),
   }
   const { rerender } = render(<Composer {...props} models={[sol]} settings={{ ...props.settings, model: 'sol', effort: 'ultra' }} />)
-  expect(screen.queryByRole('button', { name: '切换 Persistent 模式' })).toBeNull()
+  expect(screen.queryByRole('option', { name: 'persistent' })).toBeNull()
   const ultra = screen.getByRole('button', { name: '切换 Ultra（主动委派）' })
   expect(ultra.getAttribute('aria-pressed')).toBe('true')
   fireEvent.click(ultra)

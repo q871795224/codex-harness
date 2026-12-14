@@ -91,6 +91,7 @@ describe('reasoningEffortTone', () => {
     expect(reasoningEffortTone('xhigh')).toBe('xhigh')
     expect(reasoningEffortTone('max')).toBe('max')
     expect(reasoningEffortTone('ultra')).toBe('ultra')
+    expect(reasoningEffortTone('persistent')).toBe('persistent')
   })
 })
 
