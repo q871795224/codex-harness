@@ -385,7 +385,7 @@ impl CloudRelay {
             receipt.outcome = Some(outcome);
             self.save(thread, &receipt)?;
             self.diagnostics.record(if outcome == Outcome::Reportable { "info" } else { "warning" }, "relay-superbot", "result.classified",
-                json!({"threadId":thread,"taskId":receipt.active_task_id,"remoteStatus":report.status,"outcome":outcome,"decisionFailed":decision_failed,"durationMs":started.elapsed().as_millis(),"classifierVersion":1}));
+                json!({"threadId":thread,"taskId":receipt.active_task_id,"remoteStatus":report.status,"outcome":outcome,"decisionFailed":decision_failed,"durationMs":started.elapsed().as_millis(),"classifierVersion":2}));
         }
         if outcome != Outcome::Reportable {
             return Ok(Some(blocked(thread, turn, outcome)));

@@ -187,7 +187,7 @@
 - 路由父会话共用 `harness_session_spawn / send / read / list / read_reference`。Codex 在 `thread/start` 注册 dynamicTools 并传入 `developerInstructions`，恢复时补传指令。现有 Codex 会话沿用创建时的工具。Claude 在 SDK 会话内 MCP 注册同一组工具并传入 `systemPrompt`。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话没有这组工具。
 - `harness_session_read_reference` 通过应用的只读管理服务精确定位用户贴出的 Codex 或 Claude 引用，并可按页查该会话的用户和助理正文。用法由共享工具描述和参数提供，支持跨工作区和已归档会话。
 - 父会话通过 `harness_session_spawn.provider` 选择 `auto`（默认）、`codex` 或 `superbot`。`auto` 在任务含 `seatalk://`、`harness-message://` 或指定本机工作区时直派 Codex，其他情况优先 SuperBot。记录父子关系（`relayParent:` / `relayChildren:`），不把本机目录、Skills、凭据或项目背景自动上传。本机直派和接手均在未指定目录时调用工作区 Router。
-- SuperBot 回调先经 Decision 2B 分类：可汇报结果、能力不足、待补充/批准、额度/认证受阻、未知。分类只判断执行停点，不代替产物验收；否定的业务结论仍可正常汇报。空回复、执行失败、分类失败、候选概率未超过半数或输入超限不得按成功回传。
+- SuperBot 回调先经 Decision 2B 分类：可汇报结果、能力不足、待补充/批准、额度/认证受阻、未知。分类只判断执行停点，不代替产物验收；否定的业务结论仍可正常汇报。因工具或权限限制漏查必需来源时，即使给出了部分结论也按能力不足处理。以用户最新要求为准，允许替代的来源可按约定替代。空回复、执行失败、分类失败、候选概率未超过半数或输入超限不得按成功回传。
 - 受阻时暂停回调并发普通通知，不启动父会话、不填父会话草稿。用户在云端子会话页补充并继续、重新检查（也可核对在 Collab 的直接续聊结果），或手动选择 Codex 接手。暂停状态和同批次阻塞在重启后保留；同批次其他结果等处置完成后统一回传，其他批次独立运行。
 - 路由父会话也展示受阻卡片。用户点击「完善 SuperBot 能力」才会直接发送独立的修复请求，原任务继续暂停。点击「直接回传当前结果」放行指定轮次并等待同批次其他任务。
 - Codex 接手使用普通本机会话，携带原任务、云端对话资料和核对已有操作的说明。先在原批次登记接手回调，再将 SuperBot 标为已转交。两条汇报使用各自的真实身份，全批次只投递一次。`harness_session_list` 通过 successorThreadId 和 predecessorThreadId 标明交接关系。保留云端历史和接手会话入口；不自动创建第二次接手。Codex 父会话沿用已保存的审批和沙箱设置，Claude 父会话按其权限模式设置；固定子会话指令经 `developerInstructions` 写入并按创建时的内容在恢复时补传。
