@@ -13,11 +13,11 @@ const props = {
   rawMode: false, followUpMode: 'queue' as const, onSettingsChange: vi.fn(), onFollowUpModeChange: vi.fn(), onSend: vi.fn(), onCommand: vi.fn(), onStop: vi.fn(),
 }
 
-it('toggles Persistent for a capable model and restores the prior effort using the shared tooltip', () => {
+it('switches between Ultra and Persistent and restores the ordinary effort when either mode is turned off', () => {
   const model = {
     id: 'test', model: 'test', displayName: 'Test', description: '', hidden: false,
     isDefault: true, defaultReasoningEffort: 'medium', inputModalities: ['text'],
-    supportedReasoningEfforts: ['medium', 'high', 'persistent'].map(reasoningEffort => ({ reasoningEffort, description: '' })),
+    supportedReasoningEfforts: ['medium', 'high', 'ultra', 'persistent'].map(reasoningEffort => ({ reasoningEffort, description: '' })),
     serviceTiers: [{ id: 'fast', name: 'Fast', description: '1.5x speed, increased usage' }],
   }
   const change = vi.fn()
@@ -30,7 +30,8 @@ it('toggles Persistent for a capable model and restores the prior effort using t
   }
   render(<ControlledComposer />)
   const persistent = screen.getByRole('button', { name: '切换 Persistent 模式' })
-  for (const name of ['切换 Persistent 模式', '切换 Fast 模式', '切换 YOLO 模式']) {
+  const ultra = screen.getByRole('button', { name: '切换 Ultra（主动委派）' })
+  for (const name of ['切换 Persistent 模式', '切换 Ultra（主动委派）', '切换 Fast 模式', '切换 YOLO 模式']) {
     const button = screen.getByRole('button', { name })
     expect(button.classList.contains('composer-icon-button')).toBe(true)
     expect(button.getAttribute('data-tip')).toBeTruthy()
@@ -40,9 +41,36 @@ it('toggles Persistent for a capable model and restores the prior effort using t
   expect(change).toHaveBeenLastCalledWith({ effort: 'persistent' })
   expect(persistent.getAttribute('aria-pressed')).toBe('true')
   expect((screen.getByLabelText('推理强度') as HTMLSelectElement).disabled).toBe(true)
+  fireEvent.click(ultra)
+  expect(change).toHaveBeenLastCalledWith({ effort: 'ultra' })
+  expect(ultra.getAttribute('aria-pressed')).toBe('true')
+  expect(persistent.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(ultra)
+  expect(change).toHaveBeenLastCalledWith({ effort: 'high' })
+  expect(ultra.getAttribute('aria-pressed')).toBe('false')
+  fireEvent.click(ultra)
+  fireEvent.click(persistent)
+  expect(change).toHaveBeenLastCalledWith({ effort: 'persistent' })
+  expect(ultra.getAttribute('aria-pressed')).toBe('false')
   fireEvent.click(persistent)
   expect(change).toHaveBeenLastCalledWith({ effort: 'high' })
   expect(persistent.getAttribute('aria-pressed')).toBe('false')
+})
+
+it('shows only the reasoning mode offered by the current model', () => {
+  const sol = {
+    id: 'sol', model: 'sol', displayName: 'Sol', description: '', hidden: false, isDefault: true,
+    defaultReasoningEffort: 'medium', inputModalities: ['text'],
+    supportedReasoningEfforts: ['medium', 'ultra'].map(reasoningEffort => ({ reasoningEffort, description: '' })),
+  }
+  const { rerender } = render(<Composer {...props} models={[sol]} settings={{ ...props.settings, model: 'sol', effort: 'ultra' }} />)
+  expect(screen.queryByRole('button', { name: '切换 Persistent 模式' })).toBeNull()
+  const ultra = screen.getByRole('button', { name: '切换 Ultra（主动委派）' })
+  expect(ultra.getAttribute('aria-pressed')).toBe('true')
+  fireEvent.click(ultra)
+  expect(props.onSettingsChange).toHaveBeenLastCalledWith({ effort: 'medium' })
+  rerender(<Composer {...props} models={[]} />)
+  expect(screen.queryByRole('button', { name: '切换 Ultra（主动委派）' })).toBeNull()
 })
 
 it('does not restore a draft echoed by the parent after removing the project card', () => {
