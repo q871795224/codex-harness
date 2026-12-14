@@ -14,6 +14,8 @@
 | Agent 能力的 Skill／自定义工具选型，以及自有 Skill 源码、分发与加载 | [skills.md](skills.md) | 新增 Agent 能力、考虑工具迁移或接入自有 Skill 前；发布和审计 Skill 暂保留仓库开发用途 |
 | 从 Agent 查询或管理 Harness 本身 | [../docs/management.md](../docs/management.md) | 使用应用随附 harness-runtime Skill、harnessctl 或维护本机管理入口时 |
 | 记录跨任务有效的协作决定 | [memory.md](memory.md) | 需要延续长期决定，或任务完成后沉淀可复用结论 |
+| 路由父会话与项目文档的职责讨论（尚未对齐） | [../docs/relay-project-document-discussion.md](../docs/relay-project-document-discussion.md) | 继续讨论父会话、专职文档子会话或执行子会话的维护职责时；不作为已选实现方案 |
+| 普通会话按需获得派发能力（暂缓） | [../docs/ordinary-session-relay-discussion.md](../docs/ordinary-session-relay-discussion.md) | 重新讨论普通会话开启子会话协作时，先复核历史协议结论 |
 | 项目文档维护、会话中途新建/加入、工具读取与人工精简边界 | [architecture.md](architecture.md) 的“项目文档维护”；中途接入见 [project-doc-onboarding.md](../docs/project-doc-onboarding.md) | 修改项目文档插件或讨论 Agent 管理接口前 |
 | 公司 Collab / Superbot 云端会话 | [../docs/superbot.md](../docs/superbot.md) | 调整 Superbot 登录、会话、模型、云端运行状态与界面前 |
 | 工作区自动选择、简介缓存、最终 Prompt、反馈与后端设置 | [workspace-router.md](workspace-router.md) | 修改 Router 或重新讨论其决策前 |
