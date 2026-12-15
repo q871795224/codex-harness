@@ -45,6 +45,100 @@ def gitlab(spec, query):
     return result('ready' if terminal else 'waiting', f"GitLab {spec['project']} pipeline {pipeline}: {state}；{data.get('web_url', '')}")
 
 
+GITLAB_CI_ACTIVE = {
+    'created', 'pending', 'preparing', 'running', 'scheduled', 'waiting_for_resource',
+}
+
+
+def gitlab_pipeline_has_active_jobs(api, pipeline_id):
+    # On a failed pipeline, created jobs may still be blocked behind the failure.
+    # GitLab excludes superseded attempts so a running retry can keep the wait alive.
+    for page in range(1, 11):
+        jobs = api(f'pipelines/{pipeline_id}/jobs?include_retried=false&per_page=100&page={page}')
+        if not isinstance(jobs, list):
+            raise ValueError('invalid GitLab pipeline jobs')
+        if any(job['status'] in GITLAB_CI_ACTIVE - {'created'} for job in jobs):
+            return True
+        if len(jobs) < 100:
+            return False
+    raise RuntimeError('GitLab jobs pagination incomplete')
+
+
+def gitlab_merge_request_status(api, target):
+    path = f'merge_requests/{target["iid"]}'
+    mr = api(path)
+    if (mr.get('iid') != target['iid'] or mr.get('sha', '').lower() != target['sha'].lower()
+            or mr.get('target_branch') != target['targetBranch']):
+        return 'needsAttention', '提交或目标分支与登记值不匹配'
+    if mr.get('state') != 'opened':
+        return 'needsAttention', f'MR 状态为 {mr.get("state", "unknown")}'
+    if mr.get('has_conflicts'):
+        return 'needsAttention', '合并冲突'
+    if mr.get('draft') or mr.get('work_in_progress'):
+        return 'needsAttention', 'MR 仍是草稿'
+    if mr.get('blocking_discussions_resolved') is False:
+        return 'needsAttention', '存在阻塞合并的未解决讨论'
+    if (mr.get('user') or {}).get('can_merge') is False:
+        return 'needsAttention', '当前 GitLab 身份没有合并权限'
+
+    merge_state = mr.get('detailed_merge_status') or mr.get('merge_status')
+    if merge_state in {
+        'conflict', 'discussions_not_resolved', 'draft_status', 'merge_request_blocked',
+        'need_rebase', 'requested_changes',
+    }:
+        return 'needsAttention', f'GitLab 合并阻塞：{merge_state}'
+
+    pipeline = mr.get('head_pipeline')
+    if pipeline is None:
+        return 'waiting', '等待当前提交的 CI'
+    pipeline_id = pipeline['id']
+    if type(pipeline_id) is not int or pipeline_id <= 0:
+        raise ValueError('invalid GitLab head pipeline ID')
+    if pipeline.get('sha', '').lower() != target['sha'].lower():
+        return 'needsAttention', '当前流水线未绑定登记的提交'
+    ci_state = pipeline['status']
+    if ci_state == 'failed' and gitlab_pipeline_has_active_jobs(api, pipeline_id):
+        return 'waiting', f'CI #{pipeline_id} 仍有作业在执行或排队'
+    if ci_state in GITLAB_CI_ACTIVE:
+        return 'waiting', f'CI #{pipeline_id}：{ci_state}'
+    if ci_state != 'success':
+        return 'needsAttention', f'CI #{pipeline_id}：{ci_state}'
+
+    rules = api(f'{path}/approval_state')['rules']
+    if not isinstance(rules, list):
+        raise ValueError('invalid GitLab approval rules')
+    unapproved = [
+        rule for rule in rules if rule['approvals_required'] > 0 and rule['approved'] is not True
+    ]
+    if unapproved or merge_state in {'not_approved', 'approvals_syncing'}:
+        return 'waiting', '等待 GitLab 审批'
+    if merge_state in {
+        'checking', 'unchecked', 'preparing', 'cannot_be_merged_recheck', 'ci_must_pass',
+        'ci_still_running',
+    }:
+        return 'waiting', f'等待 GitLab 更新合并状态：{merge_state}'
+    if merge_state not in {'mergeable', 'can_be_merged'}:
+        return 'needsAttention', f'GitLab 合并状态：{merge_state or "unknown"}'
+    return 'ready', f'CI #{pipeline_id} 通过，审批和合并条件满足'
+
+
+def gitlab_merge_ready(spec, query):
+    project = urllib.parse.quote(spec['project'], safe='')
+
+    def api(path):
+        return json.loads(query('gitlab-api', ['api', 'GET', f'projects/{project}/{path}']))
+
+    targets = spec['mergeRequests']
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(targets)) as pool:
+        checks = list(pool.map(lambda target: gitlab_merge_request_status(api, target), targets))
+    statuses = {status for status, _ in checks}
+    status = next(state for state in ('needsAttention', 'waiting', 'ready') if state in statuses)
+    summary = '；'.join(
+        f'!{target["iid"]} {message}' for target, (_, message) in zip(targets, checks)
+    )
+    return result(status, f'GitLab {spec["project"]}：{summary}')
+
+
 def github(spec, query):
     repo, sha = spec['repo'], spec['sha']
     api = lambda path: json.loads(query('gh', ['api', path]))
@@ -117,7 +211,10 @@ def seatalk(spec, query):
 
 def main(spec, query=run):
     try:
-        return {'gitlabCi': gitlab, 'githubCi': github, 'sdp': sdp, 'seatalk': seatalk}[spec['type']](spec, query)
+        return {
+            'gitlabCi': gitlab, 'gitlabMergeReady': gitlab_merge_ready, 'githubCi': github,
+            'sdp': sdp, 'seatalk': seatalk,
+        }[spec['type']](spec, query)
     except PermissionError:
         return result('needsAttention', '受控检查需要恢复登录态或访问权限。')
     except Exception:

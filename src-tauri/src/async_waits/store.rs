@@ -1,11 +1,16 @@
 use super::Target;
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     fs::{self, File, OpenOptions},
     io::Write,
     os::fd::AsRawFd,
     path::{Path, PathBuf},
 };
+
+// Older stable/dev builds share this directory and read every .json as a known
+// target. A new target needs a separate extension so it cannot stop their scheduler.
+const EXTENDED_WAIT_EXTENSION: &str = "wait-v2";
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -143,7 +148,12 @@ impl WaitStore {
         if !valid_id(id) {
             return Err("异步任务 ID 只能包含字母、数字、横线和下划线，最长96字符".into());
         }
-        let path = self.root.join(format!("{id}.json"));
+        let extended = self.root.join(format!("{id}.{EXTENDED_WAIT_EXTENSION}"));
+        let path = if extended.symlink_metadata().is_ok() {
+            extended
+        } else {
+            self.root.join(format!("{id}.json"))
+        };
         if path
             .symlink_metadata()
             .is_ok_and(|m| m.file_type().is_symlink())
@@ -157,8 +167,12 @@ impl WaitStore {
             .map_err(|e| e.to_string())
     }
     fn write(&self, task: &WaitTask) -> Result<(), String> {
+        let mut path = self.path(&task.id)?;
+        if matches!(task.target, Target::GitlabMergeReady { .. }) {
+            path.set_extension(EXTENDED_WAIT_EXTENSION);
+        }
         atomic(
-            &self.path(&task.id)?,
+            &path,
             &serde_json::to_vec_pretty(task).map_err(|e| e.to_string())?,
         )
     }
@@ -168,16 +182,20 @@ impl WaitStore {
     }
     fn list_unlocked(&self) -> Result<Vec<WaitTask>, String> {
         let mut tasks = Vec::new();
+        let mut ids = HashSet::new();
         for entry in fs::read_dir(&self.root).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
-            if path.extension().and_then(|s| s.to_str()) == Some("json") {
-                tasks.push(
-                    self.read(
-                        path.file_stem()
-                            .and_then(|s| s.to_str())
-                            .ok_or("任务文件名无效")?,
-                    )?,
-                );
+            if matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("json" | EXTENDED_WAIT_EXTENSION)
+            ) {
+                let id = path
+                    .file_stem()
+                    .and_then(|s| s.to_str())
+                    .ok_or("任务文件名无效")?;
+                if ids.insert(id.to_owned()) {
+                    tasks.push(self.read(id)?);
+                }
             }
         }
         tasks.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(a.id.cmp(&b.id)));
