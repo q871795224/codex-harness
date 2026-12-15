@@ -1662,6 +1662,57 @@ print(__import__('json').dumps(main(SPEC, lambda *args: '{"id":42,"sha":"aaaaaaa
         assert!(observed.summary.contains("failed"));
     }
     #[tokio::test]
+    async fn gitlab_merge_wait_persists_and_wakes_only_when_ready() {
+        let (dir, waits, server) = fixture();
+        let mut spec = input(dir.path(), "merge-ready", r#"{"status":"ready","summary":"ready"}"#);
+        let target = serde_json::json!({
+            "type": "gitlabMergeReady",
+            "project": "group/repo",
+            "mergeRequests": [
+                {"iid": 1, "sha": "a".repeat(40), "targetBranch": "main"},
+                {"iid": 2, "sha": "b".repeat(40), "targetBranch": "main"}
+            ]
+        });
+        let mut invalid = target.clone();
+        invalid["mergeRequests"][1]["iid"] = 1.into();
+        assert!(serde_json::from_value::<Target>(invalid).unwrap().validate(now()).is_err());
+        let mut invalid = target.clone();
+        invalid["mergeRequests"][1]["command"] = "ignored".into();
+        assert!(serde_json::from_value::<Target>(invalid).is_err());
+        spec.target = serde_json::from_value(target.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&spec.target).unwrap(), target);
+        spec.checker_path.clear();
+        spec.condition.clear();
+        let mut task = waits.create(spec).await.unwrap();
+        assert!(task.approved);
+        assert!(!dir.path().join("waits/merge-ready.json").exists());
+        assert!(dir.path().join("waits/merge-ready.wait-v2").is_file());
+
+        for (status, summary, expected) in [
+            ("waiting", "CI is still running", "waiting"),
+            ("needsAttention", "CI failed", "paused"),
+        ] {
+            apply_observation(&mut task, Ok(Observation { status: status.into(), summary: summary.into() }), now());
+            assert!(waits.store.update(&task).unwrap());
+            waits.tick().await.unwrap();
+            task = waits.list().unwrap().data.pop().unwrap();
+            assert_eq!(task.status, expected);
+            assert!(server.calls.lock().unwrap().is_empty());
+        }
+        let mut task = waits.action("merge-ready", "resume").await.unwrap();
+        apply_observation(&mut task, Ok(Observation { status: "ready".into(), summary: "Both MRs ready".into() }), now());
+        assert!(waits.store.update(&task).unwrap());
+        waits.tick().await.unwrap();
+        assert_eq!(waits.list().unwrap().data[0].status, "delivered");
+
+        let reopened = AsyncWaits {
+            store: WaitStore::open(dir.path().join("waits")).unwrap(),
+            ..waits
+        };
+        reopened.tick().await.unwrap();
+        assert_eq!(server.calls.lock().unwrap().len(), 1);
+    }
+    #[tokio::test]
     async fn ordinary_claude_custom_wait_preserves_approval_and_busy_delivery_after_restart() {
         let (dir, waits, server) = fixture();
         let mut spec = input(dir.path(), "claude-custom", r#"{"status":"ready","summary":"ready"}"#);

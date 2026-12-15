@@ -1,5 +1,13 @@
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct GitlabMergeRequest {
+    pub iid: u64,
+    pub sha: String,
+    pub target_branch: String,
+}
+
 /// Built-in checkers accept data only. No executable, shell, URL host or API path overrides.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
@@ -14,6 +22,11 @@ pub enum Target {
         project: String,
         pipeline: u64,
         sha: String,
+    },
+    GitlabMergeReady {
+        project: String,
+        #[serde(rename = "mergeRequests")]
+        merge_requests: Vec<GitlabMergeRequest>,
     },
     GithubCi {
         repo: String,
@@ -68,6 +81,24 @@ impl Target {
                 pipeline,
                 sha: commit,
             } => identifier(project) && *pipeline > 0 && sha(commit),
+            Self::GitlabMergeReady {
+                project,
+                merge_requests,
+            } => {
+                let mut iids = std::collections::HashSet::new();
+                identifier(project)
+                    && (1..=4).contains(&merge_requests.len())
+                    && merge_requests.iter().all(|mr| {
+                        mr.iid > 0
+                            && iids.insert(mr.iid)
+                            && sha(&mr.sha)
+                            && !mr.target_branch.is_empty()
+                            && mr.target_branch.len() <= 255
+                            && !mr.target_branch
+                                .chars()
+                                .any(|ch| ch.is_whitespace() || ch.is_control())
+                    })
+            }
             Self::GithubCi {
                 repo,
                 pr,

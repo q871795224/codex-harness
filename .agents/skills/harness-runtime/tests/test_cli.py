@@ -187,4 +187,15 @@ class CLITest(unittest.TestCase):
         self.assertEqual(self.run_cli('async-waits', 'sleep', '--file', str(file))[0], 1)
         self.assertEqual(len(self.calls), 1)
 
+        params['target'] = {
+            'type': 'gitlabMergeReady', 'project': 'group/repo',
+            'mergeRequests': [{'iid': 42, 'sha': 'a'*40, 'targetBranch': 'main'}],
+        }
+        file.write_text(json.dumps(params))
+        self.assertEqual(self.run_cli('async-waits', 'gitlab-merge-ready', '--file', str(file))[0], 0)
+        self.assertEqual(self.calls[-1]['method'], 'asyncWaits.create')
+        self.assertEqual(self.calls[-1]['params'], params)
+        self.assertEqual(self.run_cli('async-waits', 'ci', '--file', str(file))[0], 1)
+        self.assertEqual(len(self.calls), 2)
+
 if __name__ == '__main__': unittest.main()

@@ -180,7 +180,7 @@ Fork 继承来源会话的项目绑定，在打开分支前落盘；首次发送
 
 ## 异步等待
 
-- `src-tauri/src/async_waits/` 管理受控 CI、SDP、SeaTalk 和 sleep，以及需用户批准的自定义检查器；`src/core/async-waits/` 提供确认卡、任务页和草稿预填，Agent 经 `asyncWaits.*` 管理。契约见 `docs/management.md`。
+- `src-tauri/src/async_waits/` 管理受控 CI、GitLab 合并就绪、SDP、SeaTalk 和 sleep，以及需用户批准的自定义检查器；`src/core/async-waits/` 提供确认卡、任务页和草稿预填，Agent 经 `asyncWaits.*` 管理。契约见 `docs/management.md`。
 - 自定义提案先持久化为 `awaitingApproval`，仅用户通过 UI 专用 IPC 批准，管理 API 不开放批准；修订号和脚本快照绑定审批，执行前重新校验。旧自定义等待也需确认。
 - CI／SDP 终态通知并预填未发送草稿，不自动启动会话；已有草稿保留，提供手动插入。SeaTalk、sleep 和获批自定义任务自动继续来源 Codex / Claude 会话，忙时排队。后续操作不扩大原授权。
 - 任务正文、检查脚本和摘要位于 `~/.codex-harness/async-waits/` 原子文件，OS 文件锁协调稳定版／开发版。应用关闭或休眠后恢复补查，不承诺离线监控。脚本只读且不调用模型，以当前用户权限运行，固定超时与输出上限。

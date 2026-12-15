@@ -8,6 +8,80 @@ checkers = importlib.util.module_from_spec(module)
 module.loader.exec_module(checkers)
 
 
+class GitlabMergeReadyTest(unittest.TestCase):
+    def setUp(self):
+        targets = [
+            dict(iid=1, sha='a'*40, targetBranch='release/1.0'),
+            dict(iid=2, sha='b'*40, targetBranch='release/1.0'),
+        ]
+        self.spec = dict(type='gitlabMergeReady', project='group/repo', mergeRequests=targets)
+        self.responses = {}
+        for target in targets:
+            iid, sha = target['iid'], target['sha']
+            self.responses[f'merge_requests/{iid}'] = dict(
+                iid=iid, state='opened', sha=sha, target_branch=target['targetBranch'],
+                merge_status='can_be_merged', has_conflicts=False,
+                head_pipeline=dict(id=iid+10, sha=sha, status='success'),
+            )
+            self.responses[f'merge_requests/{iid}/approval_state'] = dict(
+                rules=[dict(approved=True, approvals_required=1)],
+            )
+
+    def check(self):
+        def query(cli, args):
+            self.assertEqual((cli, args[:2]), ('gitlab-api', ['api', 'GET']))
+            self.assertTrue(args[2].startswith('projects/group%2Frepo/'))
+            return json.dumps(self.responses[args[2].removeprefix('projects/group%2Frepo/')])
+        return checkers.main(self.spec, query)
+
+    def test_waits_for_retried_jobs_and_all_required_approvals_across_both_mrs(self):
+        pipeline = self.responses['merge_requests/2']['head_pipeline']
+        pipeline['status'] = 'failed'
+        jobs = 'pipelines/12/jobs?include_retried=false&per_page=100&page=1'
+        self.responses[jobs] = [dict(status='failed'), dict(status='running')]
+        self.assertEqual(self.check()['status'], 'waiting')
+
+        pipeline['status'] = 'success'
+        rule = self.responses['merge_requests/1/approval_state']['rules'][0]
+        rule['approved'] = False
+        approval = self.check()
+        self.assertEqual(approval['status'], 'waiting')
+        self.assertIn('!1 等待 GitLab 审批', approval['summary'])
+
+        rule['approved'] = True
+        self.responses['merge_requests/2']['detailed_merge_status'] = 'checking'
+        self.assertEqual(self.check()['status'], 'waiting')
+        self.responses['merge_requests/2']['detailed_merge_status'] = 'mergeable'
+        ready = self.check()
+        self.assertEqual(ready['status'], 'ready')
+        self.assertIn('!1 CI #11', ready['summary'])
+        self.assertIn('!2 CI #12', ready['summary'])
+
+    def test_pauses_on_failed_pipeline_with_no_active_jobs(self):
+        self.responses['merge_requests/1']['head_pipeline']['status'] = 'pending'
+        self.responses['merge_requests/2']['head_pipeline']['status'] = 'failed'
+        query = 'pipelines/12/jobs?include_retried=false&per_page=100'
+        self.responses[query+'&page=1'] = [dict(status='success')]*99 + [dict(status='failed')]
+        self.responses[query+'&page=2'] = [dict(status='pending')]
+        self.assertEqual(self.check()['status'], 'waiting')
+        self.responses[query+'&page=2'] = [dict(status='created'), dict(status='skipped')]
+        blocked = self.check()
+        self.assertEqual(blocked['status'], 'needsAttention')
+        self.assertIn('!2 CI #12：failed', blocked['summary'])
+
+    def test_pauses_on_changed_target_or_merge_block(self):
+        mr = self.responses['merge_requests/2']
+        for change in [
+            dict(sha='c'*40), dict(target_branch='main'), dict(state='merged'),
+            dict(has_conflicts=True), dict(draft=True), dict(detailed_merge_status='need_rebase'),
+            dict(head_pipeline=dict(id=12, sha='c'*40, status='success')),
+            dict(head_pipeline=dict(id=12, sha='b'*40, status='manual')),
+        ]:
+            with self.subTest(change=change):
+                self.responses['merge_requests/2'] = {**mr, **change}
+                self.assertEqual(self.check()['status'], 'needsAttention')
+
+
 class CheckersTest(unittest.TestCase):
     def test_gitlab_tracks_exact_pipeline_and_notifies_failures(self):
         spec = dict(type='gitlabCi', project='group/repo', pipeline=42, sha='a'*40)

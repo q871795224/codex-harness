@@ -12,6 +12,16 @@ import urllib.request
 import uuid
 
 
+ASYNC_WAIT_TYPES = {
+    "ci": {"gitlabCi", "githubCi"},
+    "gitlab-merge-ready": {"gitlabMergeReady"},
+    "sdp": {"sdp"},
+    "seatalk": {"seatalk"},
+    "sleep": {"sleep"},
+    "custom": {"custom"},
+}
+
+
 class ClientError(Exception):
     def __init__(self, message, *, request_id=None, uncertain=False):
         super().__init__(message)
@@ -184,7 +194,7 @@ def parser():
     waits.add_parser("list")
     get = waits.add_parser("get")
     get.add_argument("id")
-    for name in ("create", "ci", "sdp", "seatalk", "sleep", "custom"):
+    for name in ("create", *ASYNC_WAIT_TYPES):
         waits.add_parser(name).add_argument("--file", type=Path, required=True)
     for action in ("check", "pause", "resume", "cancel", "acknowledge"):
         waits.add_parser(action).add_argument("id")
@@ -238,11 +248,11 @@ def operation(args):
     if group == "messages": return "messages.get", {"reference": args.reference}
     if group == "async-waits":
         if action in {"list", "get"}: return "asyncWaits.list", {}
-        if action in {"create", "ci", "sdp", "seatalk", "sleep", "custom"}:
+        if action == "create" or action in ASYNC_WAIT_TYPES:
             params = read_object(args.file)
             kind = params.get("target", {}).get("type", "custom")
-            expected = {"ci": {"gitlabCi", "githubCi"}, "sdp": {"sdp"}, "seatalk": {"seatalk"}, "sleep": {"sleep"}, "custom": {"custom"}}
-            if action in expected and kind not in expected[action]: raise ClientError("工具类型与 target.type 不匹配")
+            if action in ASYNC_WAIT_TYPES and kind not in ASYNC_WAIT_TYPES[action]:
+                raise ClientError("工具类型与 target.type 不匹配")
             params.setdefault("threadId", os.environ.get("CODEX_HARNESS_THREAD_ID") or os.environ.get("CODEX_THREAD_ID"))
             if not params.get("threadId"): raise ClientError("需要来源 threadId 或 CODEX_THREAD_ID，不能用当前选中会话代替")
             return "asyncWaits.create", params

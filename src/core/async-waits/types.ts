@@ -2,6 +2,7 @@ export type AsyncWaitTarget =
   | { type: 'custom' }
   | { type: 'sleep'; wakeAt: number }
   | { type: 'gitlabCi'; project: string; pipeline: number; sha: string }
+  | { type: 'gitlabMergeReady'; project: string; mergeRequests: { iid: number; sha: string; targetBranch: string }[] }
   | { type: 'githubCi'; repo: string; pr: number; sha: string }
   | { type: 'sdp'; service: string; environment: string; callback: string; sha: string; tasks: string[] }
   | { type: 'seatalk'; reference: string; after: string; excludeSender: string }

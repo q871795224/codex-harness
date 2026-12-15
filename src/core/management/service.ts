@@ -225,8 +225,8 @@ export function createManagementHandler(get: () => ManagementContext) {
         return { ...instanceSummary(instance), settings, editableFields: Object.keys(settings), hiddenConfigKeys: Object.keys(instance.config).filter(k => !Object.hasOwn(settings, k)) }
       }
       case 'capabilities':
-        return { settingsGroups: Object.keys(settingsCatalog), manualOnly: ['project-document-compaction', 'project-onboarding', 'custom-async-wait-approval'], asyncWaitTools: ['ci', 'sdp', 'seatalk', 'sleep', 'custom'], protocolVersion: 1, methods: Object.entries(managementMethods).map(([name, writes]) => ({ name, writes })),
-          pluginSystem: 'Harness PluginHost（与 Codex/Claude 插件各自独立）', scope: '运行中的 Harness 实例；CI/SDP 通知并预填，SeaTalk/sleep/获批自定义任务唤醒来源会话' }
+        return { settingsGroups: Object.keys(settingsCatalog), manualOnly: ['project-document-compaction', 'project-onboarding', 'custom-async-wait-approval'], asyncWaitTools: ['ci', 'gitlab-merge-ready', 'sdp', 'seatalk', 'sleep', 'custom'], protocolVersion: 1, methods: Object.entries(managementMethods).map(([name, writes]) => ({ name, writes })),
+          pluginSystem: 'Harness PluginHost（与 Codex/Claude 插件各自独立）', scope: '运行中的 Harness 实例；CI/SDP 通知并预填，GitLab 合并就绪/SeaTalk/sleep/获批自定义任务唤醒来源会话' }
       case 'status':
         return { versions: await runtime.getRuntimeVersions(), flavor, phase: h.phase, selectedProvider: h.selectedProvider,
           selectedThreadId: h.selectedThreadId, claude: h.claudeStatus, plugins: { loading: plugins.loading, error: plugins.error },

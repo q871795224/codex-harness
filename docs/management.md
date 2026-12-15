@@ -110,7 +110,7 @@ Rust 测试验证端点认证、Origin 拒绝、权限和注册归属，以及�
 
 ## 异步等待（Codex / Claude）
 
-Harness 提供受控 CI（GitLab/GitHub）、SDP、SeaTalk 新回复及持久化 sleep 工具。Agent 只提交结构化目标，不能为受控工具指定检查脚本、命令或 API 路径。特殊任务使用自定义入口，先展示 Harness 确认卡，用户同意后才激活。资源空闲等低频条件用 sleep 唤醒后检查，或申请自定义等待。
+Harness 提供受控 CI（GitLab/GitHub）、GitLab 合并就绪、SDP、SeaTalk 新回复及持久化 sleep 工具。Agent 只提交结构化目标，不能为受控工具指定检查脚本、命令或 API 路径。特殊任务使用自定义入口，先展示 Harness 确认卡，用户同意后才激活。资源空闲等低频条件用 sleep 唤醒后检查，或申请自定义等待。
 
 | method | params | 行为 |
 | --- | --- | --- |
@@ -118,9 +118,11 @@ Harness 提供受控 CI（GitLab/GitHub）、SDP、SeaTalk 新回复及持久化
 | `asyncWaits.list` | `{}` | 返回 `{data,schedulerError}`，含目标、状态、最后观察、确认脚本及后续动作 |
 | `asyncWaits.action` | `{id,action}` | `check`、`pause`、`resume`、`cancel`、`acknowledge`；不允许批准自定义任务 |
 
-完整目标 schema、CLI 示例及脚本契约以随应用分发的 [异步任务参考](../.agents/skills/harness-runtime/references/async-waits.md) 为准。CLI 提供 `ci|sdp|seatalk|sleep|custom --file FILE`；原 `create` 保留为经过同样校验的兼容入口。
+完整目标 schema、CLI 示例及脚本契约以随应用分发的 [异步任务参考](../.agents/skills/harness-runtime/references/async-waits.md) 为准。CLI 提供 `ci|gitlab-merge-ready|sdp|seatalk|sleep|custom --file FILE`；原 `create` 保留为经过同样校验的兼容入口。
 
-CI／SDP 的成功和失败终态都通知用户并预填来源草稿，不提交 `turn/start`。用户已有文字、附件或折叠粘贴时保留原稿，在来源会话提供手动插入；结果先保存为未发送草稿，再登记已预填，恢复时按任务 ID 去重。SeaTalk 新回复、sleep 和获批自定义任务就绪后自动唤醒来源 Agent，忙时排队；后续操作沿用原授权。
+CI／SDP 的成功和失败终态都通知用户并预填来源草稿，不提交 `turn/start`。用户已有文字、附件或折叠粘贴时保留原稿，在来源会话提供手动插入；结果先保存为未发送草稿，再登记已预填，恢复时按任务 ID 去重。GitLab 合并就绪、SeaTalk 新回复、sleep 和获批自定义任务就绪后自动唤醒来源 Agent，忙时排队；后续操作沿用原授权。
+
+`gitlab-merge-ready` 以同项目 1–4 条 MR 的 IID、完整 head SHA 和目标分支为目标。Harness 使用固定 GitLab 只读检查器，等全部 CI 通过、审批满足且 MR 可合并后自动续跑。仍在运行或已重试的 CI 和待审批状态在后台继续检查，失败、人工阻塞或目标变化时暂停并通知。续跑的 Agent 回读当前状态后按原授权处理。该任务使用独立的 `.wait-v2` 文件扩展名，旧版 stable/dev 继续识别原有任务，新类型由支持它的实例调度。
 
 自定义创建返回 `awaitingApproval`，待确认状态不运行脚本。来源会话和异步任务页均展示条件、cwd、脚本快照、检查频率和就绪后动作；没有倒计时或默认批准。仅 UI 专用 IPC `async_wait_review(id,revision,approve)` 可以决定，管理 API 不暴露批准能力。决定校验状态、修订号和脚本快照，执行前再次核对快照。拒绝、修改脚本或过期修订不能激活任务；重启保留提案。旧自定义任务在继续执行或恢复前转为待确认。
 
