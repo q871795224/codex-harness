@@ -461,6 +461,58 @@ impl HarnessStore {
         Ok(session)
     }
 
+    // Reserve a native send before transport. Other app instances share this
+    // database and can discard the draft only before the reservation is made.
+    pub(crate) fn claim_claude_draft_turn(&self, id: &str) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|_| "本地状态库锁不可用")?;
+        let changed = connection.execute(
+            "INSERT INTO app_state(state_key, state_value, updated_at)
+             SELECT 'claude.turnAttempted:' || session_id, '1', ?2 FROM claude_sessions
+             WHERE session_id = ?1 AND archived = 0
+             ON CONFLICT(state_key) DO UPDATE SET updated_at = excluded.updated_at",
+            params![id, now_ms()],
+        ).map_err(|error| format!("无法记录 Claude 会话发送状态: {error}"))?;
+        if changed == 0 {
+            return Err("Claude 会话已归档或不存在，草稿已保留".into());
+        }
+        Ok(())
+    }
+
+    pub(crate) fn discard_claude_session_draft(&self, id: &str) -> Result<bool, String> {
+        let mut connection = self.connection.lock().map_err(|_| "本地状态库锁不可用")?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(|error| error.to_string())?;
+        let removed = tx.execute(
+            r#"
+            DELETE FROM claude_sessions
+            WHERE session_id = ?1 AND archived = 0 AND provider_session_id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM composer_drafts WHERE conversation_id = ?1)
+              AND NOT EXISTS (SELECT 1 FROM app_state WHERE state_key IN
+                  ('relayChildren:' || ?1, 'claude.turnAttempted:' || ?1))
+              AND NOT EXISTS (
+                  SELECT 1 FROM json_each((SELECT state_value FROM app_state
+                      WHERE state_key = 'projectDocThreadBindings'))
+                  WHERE key = ?1
+              )
+            "#,
+            [id],
+        ).map_err(|error| format!("无法清理 Claude 空白会话: {error}"))?;
+        if removed == 0 {
+            return Ok(false);
+        }
+        tx.execute(
+            "DELETE FROM app_state WHERE state_key IN ('workspace-router.pending:' || ?1, ?2)",
+            params![id, crate::relay_sessions::relay_key(id)],
+        ).map_err(|error| error.to_string())?;
+        tx.execute(
+            "UPDATE app_state SET state_value = json_remove(state_value, ?1), updated_at = ?2
+             WHERE state_key = 'claude.sessionSettings'",
+            params![format!(r#"$."{id}""#), now_ms()],
+        ).map_err(|error| error.to_string())?;
+        tx.commit().map_err(|error| error.to_string())?;
+        Ok(true)
+    }
+
     pub fn set_claude_session_archived(&self, id: &str, archived: bool) -> Result<(), String> {
         let connection = self
             .connection
@@ -1174,6 +1226,45 @@ mod tests {
             .expect("archives Claude session");
         assert!(store.list_claude_sessions(false).unwrap().is_empty());
         assert_eq!(store.list_claude_sessions(true).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn discards_only_empty_claude_drafts_across_store_connections() {
+        let directory = TestDir::new();
+        let store = HarnessStore::open_at(directory.0.clone()).unwrap();
+        let other = HarnessStore::open_at(directory.0.clone()).unwrap();
+        for id in ["empty", "draft", "sending", "bound", "archived", "native", "relay"] {
+            store.upsert_claude_session(&ClaudeSessionInput {
+                id: format!("claude:{id}"),
+                cwd: "/fixture".into(),
+                title: "Claude 会话".into(),
+                provider_session_id: (id == "native").then(|| "provider-id".into()),
+                relay: id == "relay",
+            }).unwrap();
+        }
+        store.set_app_state("workspace-router.pending:claude:empty", "true").unwrap();
+        store.set_app_state("claude.sessionSettings",
+            r#"{"claude:empty":{"model":"first"},"claude:draft":{"model":"second"}}"#).unwrap();
+        store.upsert_composer_draft(&ComposerDraftInput {
+            conversation_id: "claude:draft".into(),
+            draft: serde_json::json!({"text":"","attachments":[{"path":"fixture.png"}]}),
+        }).unwrap();
+        store.change_project_thread_binding("claude:bound", project_bindings::BindingChange::Bind("fixture")).unwrap();
+        store.set_claude_session_archived("claude:archived", true).unwrap();
+        other.claim_claude_draft_turn("claude:sending").unwrap();
+
+        assert!(store.discard_claude_session_draft("claude:empty").unwrap());
+        assert!(!store.discard_claude_session_draft("claude:empty").unwrap());
+        assert!(other.claim_claude_draft_turn("claude:empty").is_err());
+        assert!(other.claude_session("claude:empty").unwrap().is_none());
+        assert!(other.get_app_state("workspace-router.pending:claude:empty").unwrap().is_none());
+        assert_eq!(other.get_app_state("claude.sessionSettings").unwrap().unwrap(),
+            r#"{"claude:draft":{"model":"second"}}"#);
+        assert!(store.discard_claude_session_draft("claude:relay").unwrap());
+        assert!(!crate::relay_sessions::is_relay(&store, "claude:relay").unwrap());
+        for id in ["draft", "sending", "bound", "archived", "native"] {
+            assert!(!store.discard_claude_session_draft(&format!("claude:{id}")).unwrap(), "{id}");
+        }
     }
 
     #[test]

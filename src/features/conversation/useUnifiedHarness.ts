@@ -259,6 +259,7 @@ export function useUnifiedHarness() {
       await codex.setViewMode(session.archived ? 'archived' : 'active')
       await claude.refresh(session.archived)
     }
+    if (claude.isDiscardingDraft(threadId)) return
     restoredSelection.current = true
     const requestId = ++selectionRequestRef.current
     const previousThreadId = selectedThreadIdRef.current
@@ -330,7 +331,10 @@ export function useUnifiedHarness() {
       const cwd = relay ? await runtime.relayWorkspaceDirectory() : explicitCwd ?? await runtime.routerWorkspaceDirectory()
       const id = await claude.createSession(cwd, relay)
       await claudeRouting.setPending(id, automatic)
-      if (selectionRequestRef.current !== requestId) return undefined
+      if (selectionRequestRef.current !== requestId) {
+        await claude.discardEmptyDraft(id)
+        return undefined
+      }
       codex.setViewMode('active')
       claude.selectSession(id)
       selectedThreadIdRef.current = id
@@ -376,6 +380,7 @@ export function useUnifiedHarness() {
         && userText.trim()
         && shouldGenerateClaudeTitle(session.title, session.providerSessionId, Boolean(claude.activeTurnIds[threadId])))
       if (!session || session.archived) throw new Error('目标会话已不可用，草稿已保留')
+      claude.keepDraftSession(threadId)
       const accepted = await claudeRouting.send(threadId, input, mode)
       if (shouldGenerateTitle && session) {
         void codex.generateConversationTitle(session.id, accepted?.cwd ?? session.cwd, titleSource ?? userText)
@@ -484,6 +489,10 @@ export function useUnifiedHarness() {
     else await codex.resetThread()
   }, [codex, createThread, selectedProvider])
 
+  const discardEmptyClaudeDraft = useCallback(async (threadId: string) => {
+    if (selectedThreadIdRef.current !== threadId) await claude.discardEmptyDraft(threadId)
+  }, [claude.discardEmptyDraft])
+
   const busy: Record<string, boolean> = {
     ...codex.busy,
     ...(selectedProvider === 'claude' ? claude.busy : {}),
@@ -523,6 +532,8 @@ export function useUnifiedHarness() {
     toggleNewThreadProvider,
     capabilities,
     claudeStatus: claude.status,
+    isEmptyClaudeDraft: claude.isEmptyDraftCandidate,
+    discardEmptyClaudeDraft,
     currentTokenUsage: selectedProvider === 'superbot' ? null : selectedProvider === 'claude' ? currentDetail?.tokenUsage ?? null : codex.currentTokenUsage,
     currentCostUsd: selectedProvider === 'superbot' ? null : selectedProvider === 'claude' ? currentDetail?.costUsd ?? null : null,
     currentTaskPlan: selectedProvider === 'superbot' ? null : selectedProvider === 'claude' ? null : codex.currentTaskPlan,

@@ -295,6 +295,10 @@ export const runtime = {
     return this.claudeRequest('session/stopAgent', { sessionId, agentId })
   },
 
+  discardClaudeSessionDraft(sessionId: string): Promise<boolean> {
+    return invoke<boolean>('discard_claude_session_draft', { sessionId })
+  },
+
   setClaudeSessionArchived(sessionId: string, archived: boolean): Promise<void> {
     return invoke<void>('set_claude_session_archived', { sessionId, archived })
   },

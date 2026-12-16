@@ -185,6 +185,9 @@ impl ClaudeRuntime {
         let usage = (method == "turn/start" && params["turnTrigger"] != "async-wait").then(|| {
             Some((params["turnId"].as_str()?.to_owned(), params["cwd"].as_str()?.to_owned()))
         }).flatten();
+        if let Some(thread) = project_thread.as_deref().filter(|_| params["providerSessionId"].is_null()) {
+            self.state.claim_claude_draft_turn(thread)?;
+        }
         let result = send_request(&connection, id, method, params).await;
         if result.as_ref().is_ok_and(|value| value["accepted"] == true) {
             if let Some(thread) = project_thread {

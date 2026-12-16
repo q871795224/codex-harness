@@ -392,6 +392,23 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     }
     queuedComposerDraftsRef.current = composerDrafts
   }, [composerDrafts, composerDraftsLoaded])
+  const previousDraftSelection = useRef<string | null>(null)
+  const { isEmptyClaudeDraft, discardEmptyClaudeDraft } = harness
+  useEffect(() => {
+    const previous = previousDraftSelection.current
+    previousDraftSelection.current = harness.selectedThreadId
+    if (!previous || previous === harness.selectedThreadId || !composerDraftsRestored
+      || !isEmptyClaudeDraft(previous) || harness.navigation.pinnedThreadIds.includes(previous)) return
+    const canDiscard = () => {
+      const draft = queuedComposerDraftsRef.current[previous]
+      return selectedThreadRef.current !== previous && (!draft || !composerDraftHasContent(draft))
+    }
+    if (!canDiscard()) return
+    void (async () => {
+      await composerDraftWriterRef.current?.flush()
+      if (canDiscard()) await discardEmptyClaudeDraft(previous)
+    })()
+  }, [composerDraftsRestored, discardEmptyClaudeDraft, harness.navigation.pinnedThreadIds, harness.selectedThreadId, isEmptyClaudeDraft])
   useEffect(() => harness.onDraftThreadReplaced?.((from, to) => {
     draftReplacementIdsRef.current[from] = to
     const draft = queuedComposerDraftsRef.current[from]
