@@ -36,6 +36,7 @@ struct ClaudeConnection {
     pending: Arc<Mutex<HashMap<u64, PendingResponse>>>,
     alive: Arc<AtomicBool>,
     supports_relay: AtomicBool,
+    supports_relay_wait: AtomicBool,
     supports_wait_continuations: AtomicBool,
     supports_composer_skills: AtomicBool,
 }
@@ -178,6 +179,11 @@ impl ClaudeRuntime {
         if relay && !connection.supports_relay.load(Ordering::Acquire) {
             return Err("Claude Provider 尚不支持路由会话，请等待运行中的会话结束后重试".into());
         }
+        if relay && !connection.supports_relay_wait.load(Ordering::Acquire) {
+            if let Some(tools) = params["projectTools"].as_array_mut() {
+                tools.retain(|tool| tool["name"] != crate::relay_sessions::WAIT);
+            }
+        }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let project_thread = (method == "turn/start")
             .then(|| params["sessionId"].as_str().map(str::to_owned))
@@ -307,6 +313,7 @@ impl ClaudeRuntime {
                 "daemonPid": result.get("daemonPid"),
             }),
         );
+        connection.supports_relay_wait.store(result["relayWait"] == true, Ordering::Release);
         connection.supports_relay.store(result["relaySessions"] == true, Ordering::Release);
         connection.supports_wait_continuations.store(result["waitContinuations"] == true, Ordering::Release);
         connection.supports_composer_skills.store(result["composerSkills"] == true, Ordering::Release);
@@ -383,6 +390,7 @@ impl ClaudeRuntime {
             pending: pending.clone(),
             alive: alive.clone(),
             supports_relay: AtomicBool::new(false),
+            supports_relay_wait: AtomicBool::new(false),
             supports_wait_continuations: AtomicBool::new(false),
             supports_composer_skills: AtomicBool::new(false),
         });
@@ -393,6 +401,7 @@ impl ClaudeRuntime {
         let store = self.state.clone();
         let tool_connection = connection.clone();
         tauri::async_runtime::spawn(async move {
+            let (wait_lifetime, _) = tokio::sync::watch::channel(());
             let mut lines = BufReader::new(reader).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 let Ok(message) = serde_json::from_str::<Value>(&line) else {
@@ -405,13 +414,14 @@ impl ClaudeRuntime {
                     continue;
                 };
                 if message["method"] == "relay/toolCall" {
+                    let lifetime = wait_lifetime.subscribe();
                     let relay = app.try_state::<Arc<crate::relay_sessions::RelaySessions>>()
                         .map(|state| state.inner().clone());
                     let connection = tool_connection.clone();
                     tauri::async_runtime::spawn(async move {
                         let result = match relay {
                             Some(relay) if message["params"]["threadId"].as_str().is_some_and(|id| id.starts_with("claude:")) =>
-                                relay.execute(message["params"].clone()).await,
+                                relay.execute(message["params"].clone(), lifetime).await,
                             _ => json!({"success":false,"contentItems":[{"type":"inputText","text":"Claude 路由工具不可用"}]}),
                         };
                         let _ = connection.writer.lock().await.write_all(
@@ -462,6 +472,7 @@ impl ClaudeRuntime {
                     let _ = app.emit("claude:event", &message);
                 }
             }
+            drop(wait_lifetime);
             alive.store(false, Ordering::Release);
             for (_, sender) in pending.lock().await.drain() {
                 let _ = sender.send(Err("Claude Provider 已断开。".to_string()));

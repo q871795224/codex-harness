@@ -1,4 +1,5 @@
 //! Durable one-shot waits. The native scheduler owns polling; no model runs until ready.
+mod relay;
 mod store;
 mod target;
 use crate::{
@@ -170,32 +171,28 @@ struct PauseParams {
     #[serde(alias = "sessionId")]
     thread_id: Option<String>,
     turn: Option<PauseTurn>,
+    turn_id: Option<String>,
 }
 #[derive(Deserialize)]
 struct PauseTurn {
+    id: Option<String>,
     status: Option<String>,
 }
-/// Returns the thread to pause and whether only its current turn was interrupted.
-fn pause_event_thread(payload: &str) -> Option<(String, bool)> {
-    let event: PauseEvent = serde_json::from_str(payload).ok()?;
-    if matches!(event.method.as_str(), "thread/archived" | "thread/deleted") {
-        event.params.thread_id.map(|thread| (thread, false))
-    } else if event.method == "turn/interrupted" {
-        event.params.thread_id.map(|thread| (thread, true))
-    } else if event.method == "turn/completed"
-        && event.params.turn.and_then(|t| t.status).as_deref() == Some("interrupted")
-    {
-        event.params.thread_id.map(|thread| (thread, true))
-    } else {
-        None
+impl PauseEvent {
+    fn pause(self) -> Option<(String, bool)> {
+        let interrupted = match self.method.as_str() {
+            "thread/archived" | "thread/deleted" => false,
+            "turn/interrupted" => true,
+            "turn/completed" if self.params.turn?.status.as_deref() == Some("interrupted") => true,
+            _ => return None,
+        };
+        Some((self.params.thread_id?, interrupted))
     }
 }
-/// Any finished turn may complete a relay child wait; check it now instead of at the next poll.
-fn completed_turn_thread(payload: &str) -> Option<String> {
-    let event: PauseEvent = serde_json::from_str(payload).ok()?;
-    (event.method == "turn/completed")
-        .then_some(event.params.thread_id)
-        .flatten()
+
+#[cfg(test)]
+fn pause_event_thread(payload: &str) -> Option<(String, bool)> {
+    serde_json::from_str::<PauseEvent>(payload).ok()?.pause()
 }
 
 type SettingsReader = Arc<dyn Fn(&str) -> Result<Option<String>, String> + Send + Sync>;
@@ -293,6 +290,8 @@ impl WaitTransport for ProviderWaitTransport {
 }
 
 pub struct AsyncWaits {
+    relay_signals: relay::RelaySignals,
+    check_sessions: tokio::sync::Notify,
     store: WaitStore,
     settings: SettingsReader,
     server: Arc<dyn WaitTransport>,
@@ -322,36 +321,42 @@ impl AsyncWaits {
                 let _ = app.emit("async-waits:changed", ());
             }),
             error: std::sync::Mutex::new(None),
+            relay_signals: Default::default(),
+            check_sessions: Default::default(),
             gate: tokio::sync::Mutex::new(()),
         });
         for channel in ["app-server:event", "claude:event"] {
-        let weak = Arc::downgrade(&this);
-        events.listen(channel, move |event| {
-            if let (Some(thread), Some(this)) =
-                (completed_turn_thread(event.payload()), weak.upgrade())
-            {
-                if this.store.nudge_sessions(&thread, now()).unwrap_or(false) {
-                    this.changed();
-                }
-            }
-            if let (Some((thread, interrupted)), Some(this)) =
-                (pause_event_thread(event.payload()), weak.upgrade())
-            {
-                tauri::async_runtime::spawn(async move {
-                    let _gate = this.gate.lock().await;
-                    if this.pause_thread(&thread, interrupted).is_err() {
-                        if let Ok(mut error) = this.error.lock() {
-                            *error = Some("会话暂停状态未能保存，请暂停异步任务后再继续".into());
-                        }
+            let weak = Arc::downgrade(&this);
+            events.listen(channel, move |event| {
+                let Some(this) = weak.upgrade() else { return };
+                let Ok(end) = serde_json::from_str::<PauseEvent>(event.payload()) else { return };
+                let Some(thread) = end.params.thread_id.as_deref() else { return };
+                if matches!(end.method.as_str(), "turn/completed" | "turn/failed" | "turn/interrupted") {
+                    if let Some(turn) = end.params.turn_id.as_deref().or_else(|| end.params.turn.as_ref()?.id.as_deref()) {
+                        this.wake_relay(thread, Some(turn), true);
+                    }
+                    if this.store.nudge_sessions(thread, now()).unwrap_or(false) {
+                        this.check_sessions.notify_one();
                         this.changed();
                     }
-                });
-            }
-        });
+                }
+                if let Some((thread, interrupted)) = end.pause() {
+                    tauri::async_runtime::spawn(async move {
+                        let _gate = this.gate.lock().await;
+                        if this.pause_thread(&thread, interrupted).is_err() {
+                            if let Ok(mut error) = this.error.lock() {
+                                *error = Some("会话暂停状态未能保存，请暂停异步任务后再继续".into());
+                            }
+                            this.changed();
+                        }
+                    });
+                }
+            });
         }
         Ok(this)
     }
     fn changed(&self) {
+        self.relay_signals.changed();
         (self.changed)();
     }
     pub fn list(&self) -> Result<WaitSnapshot, String> {
@@ -371,10 +376,15 @@ impl AsyncWaits {
         if !matches!(input.target, Target::Session { .. }) {
             return Err("仅用于会话回调".into());
         }
-        self.create_unchecked(input, Some(parent_turn_id.to_owned())).await
+        let task = self.create_unchecked(input, Some(parent_turn_id.to_owned())).await?;
+        self.check_sessions.notify_one();
+        Ok(task)
     }
     async fn create_unchecked(&self, input: CreateWait, relay_parent_turn_id: Option<String>) -> Result<WaitTask, String> {
         let _gate = self.gate.lock().await;
+        if relay_parent_turn_id.as_deref().is_some_and(|turn| self.relay_stopped(&input.thread_id, turn)) {
+            return Err("父轮次已停止".into());
+        }
         let cwd = self.server.cwd(&input.thread_id).await?;
         let task = self.store.create(input, cwd, now(), relay_parent_turn_id)?;
         self.changed();
@@ -441,7 +451,10 @@ impl AsyncWaits {
                 // Another live Harness may be the scheduler leader and write shared files.
                 // Refresh this instance's view too; UI polling never owns execution.
                 this.changed();
-                tokio::time::sleep(Duration::from_secs(10)).await;
+                tokio::select! {
+                    _ = this.check_sessions.notified() => (),
+                    _ = tokio::time::sleep(Duration::from_secs(10)) => (),
+                }
             }
         });
     }
@@ -564,7 +577,7 @@ impl AsyncWaits {
                 continue;
             }
             if task.status == "ready" && task.next_delivery_at <= now()
-                && relay_batch(task).is_none_or(|key| !blocked_batches.contains(&key))
+                && relay_batch(task).is_none_or(|key| !blocked_batches.contains(&key) && !self.relay_signals.active(key))
             {
                 groups.entry(task.thread_id.clone()).or_default().push(task.clone());
             }
@@ -885,6 +898,8 @@ mod tests {
             server: server.clone(),
             changed: Arc::new(|| {}),
             error: Mutex::new(None),
+            relay_signals: Default::default(),
+            check_sessions: Default::default(),
             gate: tokio::sync::Mutex::new(()),
         };
         (dir, waits, server)
@@ -1202,6 +1217,91 @@ mod tests {
         );
         assert!(server.calls.lock().unwrap().is_empty());
     }
+    fn relay_input(parent: &str, id: &str) -> CreateWait {
+        CreateWait {
+            id: id.into(), thread_id: parent.into(), title: id.into(), continuation: "汇报".into(),
+            condition: String::new(), checker_path: String::new(),
+            target: Target::Session { thread_id: format!("child-{id}"), turn_id: id.into() },
+        }
+    }
+
+    #[tokio::test]
+    async fn synchronous_relay_waits_for_all_siblings_and_never_requeues_delivered_reports() {
+        for parent in ["thread-1", "claude:relay"] {
+            let (_dir, waits, server) = fixture();
+            for id in ["first", "second"] {
+                waits.create_session(relay_input(parent, id), "batch").await.unwrap();
+            }
+            let wait = waits.wait_relay(parent, "batch", "call");
+            tokio::pin!(wait);
+            assert!(futures_util::poll!(&mut wait).is_pending());
+            for (id, status) in [("first", "failed"), ("second", "completed")] {
+                let child = format!("child-{id}");
+                *server.report.lock().unwrap() = Some(crate::relay_sessions::TurnReport {
+                    thread_id: child.clone(), turn_id: id.into(), status: status.into(),
+                    request: String::new(), reply: format!("report-{id}"),
+                });
+                waits.store.nudge_sessions(&child, now()).unwrap();
+                waits.tick().await.unwrap();
+                if id == "first" { assert!(futures_util::poll!(&mut wait).is_pending()); }
+            }
+            let result = tokio::time::timeout(Duration::from_secs(1), wait).await.unwrap().unwrap();
+            assert_eq!(result["status"], "completed");
+            for id in ["first", "second"] {
+                assert!(result["reports"].as_str().unwrap().contains(&format!("report-{id}")));
+            }
+            assert_eq!(waits.wait_relay(parent, "batch", "call").await.unwrap(), result);
+            assert_eq!(waits.wait_relay(parent, "batch", "retry").await.unwrap()["status"], "empty");
+            waits.tick().await.unwrap();
+            assert!(server.calls.lock().unwrap().is_empty());
+            waits.create_session(relay_input(parent, "third"), "batch").await.unwrap();
+            assert_eq!(waits.cancel_relay(parent, "batch").unwrap(), vec![("child-third".into(), "third".into())]);
+        }
+    }
+
+    #[tokio::test]
+    async fn relay_interjection_preserves_children_and_stop_is_scoped_to_the_original_turn() {
+        let (_dir, waits, _server) = fixture();
+        for batch in ["background", "current"] {
+            waits.create_session(relay_input("thread-1", batch), batch).await.unwrap();
+        }
+        let wait = waits.wait_relay("thread-1", "current", "call");
+        tokio::pin!(wait);
+        assert!(futures_util::poll!(&mut wait).is_pending());
+        waits.wake_relay("thread-1", Some("background"), false);
+        assert!(futures_util::poll!(&mut wait).is_pending());
+        waits.wake_relay("thread-1", Some("current"), false);
+        assert_eq!(wait.await.unwrap()["status"], "interjected");
+        let again = waits.wait_relay("thread-1", "current", "again");
+        tokio::pin!(again);
+        assert!(futures_util::poll!(&mut again).is_pending());
+        assert_eq!(waits.cancel_relay("thread-1", "current").unwrap(), vec![("child-current".into(), "current".into())]);
+        assert!(again.await.is_err());
+        assert!(waits.create_session(relay_input("thread-1", "late"), "current").await.is_err());
+        assert!(waits.relay_stopped("thread-1", "current"));
+        assert_eq!(waits.list().unwrap().data.iter().filter(|t| t.active()).count(), 1);
+    }
+
+    #[tokio::test]
+    async fn disconnected_wait_falls_back_to_single_background_callback() {
+        let (_dir, waits, server) = fixture();
+        waits.create_session(relay_input("thread-1", "task"), "batch").await.unwrap();
+        {
+            let wait = waits.wait_relay("thread-1", "batch", "call");
+            tokio::pin!(wait);
+            assert!(futures_util::poll!(&mut wait).is_pending());
+        }
+        *server.report.lock().unwrap() = Some(crate::relay_sessions::TurnReport {
+            thread_id: "child-task".into(), turn_id: "task".into(), status: "completed".into(),
+            request: String::new(), reply: "fallback".into(),
+        });
+        waits.tick().await.unwrap();
+        waits.tick().await.unwrap();
+        let calls = server.calls.lock().unwrap();
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].1.contains("fallback"));
+    }
+
     #[tokio::test]
     async fn relay_child_callbacks_wait_for_the_turn_then_deliver_the_report() {
         for parent in ["thread-1", "claude:relay"] {
@@ -1276,7 +1376,9 @@ mod tests {
         assert!(server.calls.lock().unwrap().is_empty());
         assert_eq!(waits.list().unwrap().data.iter().find(|t| t.id=="cloud-b").unwrap().status, "paused");
         let restarted = AsyncWaits { store:waits.store.clone(), settings:waits.settings.clone(), server:server.clone(),
-            changed:Arc::new(|| {}),error:Mutex::new(None),gate:tokio::sync::Mutex::new(()) };
+            changed:Arc::new(|| {}),error:Mutex::new(None),relay_signals: Default::default(),
+            check_sessions: Default::default(),
+            gate:tokio::sync::Mutex::new(()) };
         drop(waits);
         restarted.tick().await.unwrap();
         assert!(server.calls.lock().unwrap().is_empty());

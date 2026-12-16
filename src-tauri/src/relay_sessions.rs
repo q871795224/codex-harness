@@ -22,6 +22,7 @@ use std::{
 pub const SPAWN: &str = "harness_session_spawn";
 pub const SEND: &str = "harness_session_send";
 pub const READ: &str = "harness_session_read";
+pub const WAIT: &str = "harness_session_wait";
 pub const LIST: &str = "harness_session_list";
 const READ_REFERENCE: &str = "harness_session_read_reference";
 /// 每个路由会话同时等待回调的子会话上限。
@@ -50,11 +51,12 @@ pub const DEVELOPER_INSTRUCTIONS: &str = "你是 Codex Harness 的路由会话�
 - 实现选择留给执行者。例如用户让新建 A 和 CNAME 做验收，就交代验收目标；只有用户点名或接口要求已核实，才限定 Record ID、域名组或字段。
 - 按用户授权的动作和环境派活。例如“改代码、开 MR”派到提交 MR 为止；用户也要求部署时，才传部署和目标环境。
 - 续发只传本轮变化；用户回答“同意”时，写清同意的是刚才问的哪个动作。不要重发整份任务或规定汇报格式，子会话的结果由你整理。
-- 派完活就结束本轮。不要轮询、sleep 或等待，不要读子会话的会话文件，也不要用 CLI 查子会话状态。子会话完成你派出的那一轮后，Harness 会自动把它的回复作为新消息送回本会话；回复被截断，或要看用户在子会话里的直接对话时，用 harness_session_read。
+- 默认先完成本批所有派发，再单独调用 harness_session_wait 等整批结果，收到汇报后再回答。不要在等待前发总结、推测或“暂时答不了”的占位回复。可根据结果再派发并等待。用户追加消息时先处理新要求。派发或回调登记失败时及时说明。
+- 用户明确要求后台执行或边做边聊时，跳过等待，Harness 在本轮结束后自动送回汇报。旧会话缺少等待工具时也走后台回调。不要轮询、sleep 或读会话文件。回复被截断时用 harness_session_read。
 - 子会话需要用户决定或授权时，把问题简短地转给用户，不替用户决定，不扩大用户给出的授权。
 
 回复用户：
-- 纯派发成功时，界面会用真实工具回执显示可点击的子会话状态。此轮只回复“已派发。”即可。若用户同时要链接、已有结论或其他即时答复，直接给出这些内容。派发失败、回调登记异常或需要用户决定时直接说明。收到完成回调后正常汇总结果。
+- 仅后台纯派发成功时，界面会用真实工具回执显示可点击的子会话状态。此轮只回复“已派发。”即可。若用户同时要链接、已有结论或其他即时答复，直接给出这些内容。派发失败、回调登记异常或需要用户决定时直接说明。收到完成回调后正常汇总结果。
 - 子会话的回复是原材料，不要原样转发。你的任务是把它翻译成用户一眼能看懂的话。
 - 第一句直接回答用户关心的事：成没成、能不能、卡在哪。
 - 删掉防御性和套话：“尚未定位到”“不能直接认定”“为避免混淆”“需要进一步确认”、层层叠加的限定词、过程复述。没坐实的地方只说一句，说成下一步要做什么。
@@ -186,7 +188,7 @@ pub(crate) fn save_parent_prompt(store: &HarnessStore, prompt: Option<&str>) -> 
 }
 
 pub fn is_tool(name: &str) -> bool {
-    matches!(name, SPAWN | SEND | READ | LIST | READ_REFERENCE)
+    matches!(name, SPAWN | SEND | READ | LIST | WAIT | READ_REFERENCE)
 }
 
 pub fn workspace_path(data_dir: &Path) -> PathBuf {
@@ -203,14 +205,14 @@ pub fn directory_at(data_dir: &Path) -> Result<String, String> {
 
 pub fn definitions() -> Value {
     json!([
-        {"type":"function","name":SPAWN,"description":"Open a new child conversation in Codex Harness and dispatch its first task. Returns immediately; end your turn after dispatching. Harness wakes this conversation once with the reports after all child turns dispatched in this turn finish. Never poll or wait. At most 6 children may be running at once.",
+        {"type":"function","name":SPAWN,"description":"Open a new child conversation in Codex Harness and dispatch its first task. Returns immediately; after dispatching all tasks, call harness_session_wait unless the user requested background work. At most 6 children may be running at once.",
          "inputSchema":{"type":"object","properties":{
             "title":{"type":"string","description":"Short child conversation name shown to the user."},
             "task":{"type":"string","description":"Deliverable, relevant user wording and confirmed decisions. Identify reference material as background. Leave unspecified implementation choices to the child."},
             "provider":{"type":"string","enum":["auto","codex","superbot"],"description":"Default auto prefers SuperBot. Select codex for local tools, SeaTalk history or local sessions. Respect explicit user choice."},
             "cwd":{"type":"string","description":"Optional local directory explicitly designated by the user. Omit normally."}},
           "required":["title","task"],"additionalProperties":false}},
-        {"type":"function","name":SEND,"description":"Send a follow-up message, clarification or user decision to one of your child conversations. Returns immediately; Harness returns its report together with the other child turns dispatched in this turn. Fails while the child is still running.",
+        {"type":"function","name":SEND,"description":"Send a follow-up message, clarification or user decision to one of your child conversations. Returns immediately; call harness_session_wait after all dispatches unless background work was requested. Fails while the child is still running.",
          "inputSchema":{"type":"object","properties":{
             "threadId":{"type":"string","description":"Child conversation id from harness_session_spawn or harness_session_list."},
             "message":{"type":"string","description":"Only the new decision, correction or information. For consent, identify the specific action the user approved."}},
@@ -220,6 +222,8 @@ pub fn definitions() -> Value {
             "threadId":{"type":"string"},
             "all":{"type":"boolean"}},
           "required":["threadId"],"additionalProperties":false}},
+        {"type":"function","name":WAIT,"description":"Call separately after all spawn/send results. Suspend until all outstanding child turns dispatched in this turn finish, including failures. No polling. Skip for explicit background work.",
+         "inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"type":"function","name":LIST,"description":"List children, status and the current visible local workspaces (including auto-discovered entries). A workspacesError means the catalog is unavailable. A transferred SuperBot task has successorThreadId pointing to the Codex child, which has predecessorThreadId. They report together.",
          "inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
         {"type":"function","name":READ_REFERENCE,
@@ -641,6 +645,26 @@ pub struct RelaySessions {
     dispatch: tokio::sync::Mutex<()>,
 }
 
+pub(crate) async fn stop_children(server: &AppServerManager, cloud: &crate::relay_superbot::CloudRelay, children: Vec<(String, String)>) -> Result<(), String> {
+    let results = futures_util::future::join_all(children.into_iter().map(|(child, turn)| async move {
+        if child.starts_with(crate::relay_superbot::PREFIX) {
+            let receipt = cloud.receipt(&child)?.ok_or("缺少云端派发记录")?;
+            if receipt.turn_id == turn && receipt.outcome.is_none() {
+                cloud.request(crate::superbot::Request::Stop {
+                    id: crate::relay_superbot::remote(&child)?, task_id: receipt.active_task_id,
+                }).await?;
+            }
+        } else {
+            server.request("turn/interrupt".into(), json!({"threadId":child,"turnId":turn})).await?;
+        }
+        Ok::<_, String>(())
+    })).await;
+    let failures: Vec<_> = results.into_iter().filter_map(Result::err).collect();
+    if failures.is_empty() { Ok(()) } else {
+        Err(format!("父会话已停止，部分子任务停止未确认：{}", failures.join("、")))
+    }
+}
+
 impl RelaySessions {
     pub fn new(
         store: Arc<HarnessStore>,
@@ -663,8 +687,14 @@ impl RelaySessions {
         }
     }
 
-    pub async fn execute(&self, params: Value) -> Value {
-        match self.execute_inner(&params).await {
+    pub async fn execute(&self, params: Value, mut lifetime: tokio::sync::watch::Receiver<()>) -> Value {
+        // Lose only the live subscription on disconnect. Dispatch writes must finish.
+        let result = tokio::select! {
+            biased;
+            _ = lifetime.changed(), if params["tool"] == WAIT => Err("连接已断开，保留后台回调".into()),
+            result = self.execute_inner(&params) => result,
+        };
+        match result {
             Ok(value) => response(true, value),
             Err(error) => response(false, json!({"error":error})),
         }
@@ -700,6 +730,10 @@ impl RelaySessions {
             return Err("会话工具参数过大".into());
         }
         match tool {
+            WAIT => {
+                serde_json::from_value::<Empty>(args.clone()).map_err(|e| e.to_string())?;
+                self.waits.wait_relay(thread, turn, call).await
+            }
             LIST => {
                 serde_json::from_value::<Empty>(args.clone()).map_err(|e| e.to_string())?;
                 self.list(thread).await
@@ -1129,7 +1163,7 @@ impl RelaySessions {
         Ok(json!({
             "threadId": child, "title": title, "cwd": cwd, "turnId": turn, "status": "running",
             "callbackWarning": warning,
-            "next": "已派发。结束本轮即可；同一轮派出的子会话都结束后，Harness 会统一送回汇报。"
+            "next": "已派发。默认派完后调用等待工具；用户明确要求后台执行时跳过等待。"
         }))
     }
 
@@ -1182,7 +1216,7 @@ impl RelaySessions {
         Ok(json!({
             "threadId": child.thread_id, "title": child.title, "turnId": turn, "status": "running",
             "callbackWarning": warning,
-            "next": "已发送。结束本轮即可；同一轮派出的子会话都结束后，Harness 会统一送回汇报。"
+            "next": "已发送。默认派完后调用等待工具；用户明确要求后台执行时跳过等待。"
         }))
     }
 
@@ -1227,11 +1261,12 @@ impl RelaySessions {
             },
         };
         // The child is already running; a failed callback registration must not hide that.
-        self.waits
-            .create_session(wait, parent_turn)
-            .await
-            .err()
-            .map(|_| "自动回调登记失败，请查看子会话并人工核对。".into())
+        let registered = self.waits.create_session(wait, parent_turn).await;
+        if registered.is_err() && self.waits.relay_stopped(parent, parent_turn) {
+            // Stop raced the provider's dispatch acknowledgment.
+            return stop_children(&self.server, &self.cloud, vec![(child.into(), turn.into())]).await.err();
+        }
+        registered.err().map(|_| "自动回调登记失败，请查看子会话并人工核对。".into())
     }
 
     async fn thread_status(&self, thread: &str) -> String {
@@ -1666,7 +1701,7 @@ mod tests {
     fn tool_definitions_are_unique_and_recognized() {
         let defs = definitions();
         let names: Vec<&str> = defs.as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 5);
+        assert_eq!(names.len(), 6);
         assert!(names.iter().all(|n| is_tool(n)));
         assert!(!is_tool("harness_project_read"));
     }

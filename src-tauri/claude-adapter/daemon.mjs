@@ -448,6 +448,11 @@ function finishTurn(runtime, status, message) {
   for (const pending of pendingApprovals.values()) {
     if (pending.sessionId === runtime.sessionId && pending.turnId === active.turnId) pending.expire('turn-ended')
   }
+  for (const pending of pendingHarnessCalls.values()) {
+    if (pending.waiting && pending.sessionId === runtime.sessionId && pending.turnId === active.turnId) {
+      pending.finish(new Error('路由等待已结束'))
+    }
+  }
   // Release ownership BEFORE notifying the UI (which can immediately drain a queue).
   activeTurns.delete(runtime.sessionId)
   publishSessionActivity(runtime)
@@ -656,7 +661,8 @@ function harnessToolCall(runtime, tool, args) {
   }
   const id = `${relay ? 'relay' : 'project'}:${randomUUID()}`
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
+    const waiting = relay && tool === 'harness_session_wait'
+    const timer = waiting ? null : setTimeout(() => {
       pendingHarnessCalls.delete(id)
       reject(new Error(relay ? '路由工具回包超时，结果未知；请用列表工具核对。' : '项目工具回包超时，结果未知；请先读取项目文档核对，不要重复写入。'))
     }, relay && tool === 'harness_session_spawn' && (!args.cwd || args.cwd === 'auto') ? 120_000 : 20_000)
@@ -666,7 +672,7 @@ function harnessToolCall(runtime, tool, args) {
       if (error) reject(error)
       else resolve(value)
     }
-    pendingHarnessCalls.set(id, { client, sessionId: runtime.sessionId, relay, finish })
+    pendingHarnessCalls.set(id, { client, sessionId: runtime.sessionId, turnId: active.turnId, waiting, relay, finish })
     send(client, { id, method: relay ? 'relay/toolCall' : 'project/toolCall', params: {
       threadId: runtime.sessionId, turnId: active.turnId, callId: id, tool, arguments: args,
     } })
@@ -1170,7 +1176,7 @@ async function handle(client, request) {
   const { id, method, params = {} } = request
   if (method === 'initialize') {
     const lastEventSeq = Number.isSafeInteger(params.lastEventSeq) ? params.lastEventSeq : 0
-    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', relaySessions: true, waitContinuations: true, composerSkills: true, runtimeId, ...runtimeSnapshot() })
+    respond(client, id, { protocolVersion: PROTOCOL_VERSION, daemonVersion: '0.4.0', relaySessions: true, relayWait: true, waitContinuations: true, composerSkills: true, runtimeId, ...runtimeSnapshot() })
     for (const event of replayEvents) {
       if (event.seq > lastEventSeq) send(client, { ...event, replayed: true })
     }
@@ -1270,8 +1276,9 @@ async function handle(client, request) {
     return
   }
   if (method === 'session/stop') {
+    const turnId = activeTurns.get(params.sessionId)?.turnId
     await stopSession(params.sessionId)
-    respond(client, id, {})
+    respond(client, id, { turnId })
     return
   }
   if (method === 'question/pending') {

@@ -88,3 +88,20 @@ it.each(['codex', 'claude'] as const)('collapses child reports for %s while pres
   view.rerender(<ConversationView {...props} relay={false} />)
   expect(screen.getByText(/子会话原始结果/)).toBeTruthy()
 })
+
+it.each(['harness_session_wait', 'mcp__harness__harness_session_wait'])('shows live wait status only while %s is pending', tool => {
+  const props: ComponentProps<typeof ConversationView> = {
+    threadId: 'parent', relay: true, cwd: '/fixture',
+    turns: [{ id: 't', status: 'inProgress', items: [], error: null, startedAt: 1, completedAt: null, durationMs: null }],
+    items: [{ turnId: 't', item: { id: 'call', type: 'dynamicToolCall', tool, status: 'inProgress' } }],
+    approvals: [], workspace: null, workspaces: [], workspaceChanging: false,
+    initialScrollTop: null, scrollToLatestRequest: 0, hasOlderTurns: false, loadingOlderTurns: false,
+    onAnswerApproval: vi.fn(), onLoadOlderTurns: vi.fn(), onScrollPosition: vi.fn(),
+    onWorkspaceChange: vi.fn(), onChooseWorkspace: vi.fn(), onRawModeToggle: vi.fn(),
+    rawMode: false, working: true, workingTurnId: 't', workingStartedAt: null,
+  }
+  const view = render(<ConversationView {...props} />)
+  expect(screen.getByText('等待子会话汇报')).toBeTruthy()
+  view.rerender(<ConversationView {...props} items={[{ turnId: 't', item: { ...props.items[0].item, status: 'completed' } }]} />)
+  expect(screen.queryByText('等待子会话汇报')).toBeNull()
+})

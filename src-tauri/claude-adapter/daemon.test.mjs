@@ -216,7 +216,7 @@ export function query({prompt, options}) {
     for await (const message of prompt) {
       const current = ++id
       const text = message.message.content
-      const call = text.startsWith('harness-message://')
+      const call = text === 'wait' ? {name:'harness_session_wait',arguments:{}} : text.startsWith('harness-message://')
         ? {name:'harness_session_read_reference',arguments:{reference:text,history:true}}
         : {name:'harness_session_spawn',arguments:{task:text}}
       transport.onmessage({jsonrpc:'2.0',id:current,method:'tools/call',params:call})
@@ -230,7 +230,7 @@ export function query({prompt, options}) {
     }
   } }
 }`, '#!/bin/sh\necho "--system-prompt-snapshot <on|off>"')
-  assert.equal((await daemon.request('initialize')).relaySessions, true)
+  assert.equal((await daemon.request('initialize')).relayWait, true)
   await mkdir(join(daemon.home, '.claude'))
   await writeFile(join(daemon.home, '.claude', 'settings.json'), JSON.stringify({
     env: {
@@ -242,6 +242,7 @@ export function query({prompt, options}) {
   const projectTools = [
     {name:'harness_session_spawn',description:'Delegate',inputSchema:{type:'object',
       properties:{task:{type:'string'}},required:['task'],additionalProperties:false}},
+    {name:'harness_session_wait',description:'Wait',inputSchema:{type:'object',properties:{},additionalProperties:false}},
     {name:'harness_session_read_reference',description:'Read a copied message',inputSchema:{type:'object',
       properties:{reference:{type:'string'},history:{type:'boolean'}},required:['reference'],additionalProperties:false}},
   ]
@@ -250,6 +251,7 @@ export function query({prompt, options}) {
   for (const [turnId, text, extra] of [
     ['turn-1', 'Original user request', {}],
     ['turn-2', 'Harness 路由回调：子会话已完成', {providerSessionId:'native-relay',effort:'high'}],
+    ['turn-wait', 'wait', {providerSessionId:'native-relay',effort:'high'}],
     ['turn-3', reference, {providerSessionId:'native-relay',effort:'high'}],
   ]) {
     await daemon.request('turn/start', {sessionId:'claude:relay',turnId,cwd:daemon.home,
@@ -257,8 +259,8 @@ export function query({prompt, options}) {
     const rpc = await waitFor(() => daemon.messages.find(event => event.method === 'relay/toolCall' && event.params.turnId === turnId))
     const isReference = text === reference
     assert.deepEqual(rpc.params, {threadId:'claude:relay',turnId,callId:rpc.id,
-      tool:isReference ? 'harness_session_read_reference' : 'harness_session_spawn',
-      arguments:isReference ? {reference,history:true} : {task:text},
+      tool:text === 'wait' ? 'harness_session_wait' : isReference ? 'harness_session_read_reference' : 'harness_session_spawn',
+      arguments:text === 'wait' ? {} : isReference ? {reference,history:true} : {task:text},
     })
     if (turnId === 'turn-1') {
       assert.deepEqual(await daemon.request('turn/start', {sessionId:'claude:relay',turnId:'busy-callback',cwd:daemon.home,
@@ -275,7 +277,7 @@ export function query({prompt, options}) {
     assert.equal(result.token, turnId === 'turn-1' ? 'fixture-token' : undefined)
     assert.equal(result.path, process.env.PATH)
     assert.deepEqual(result.tools, [])
-    assert.deepEqual(result.allowed, ['mcp__harness__harness_session_spawn', 'mcp__harness__harness_session_read_reference'])
+    assert.deepEqual(result.allowed, ['mcp__harness__harness_session_spawn', 'mcp__harness__harness_session_wait', 'mcp__harness__harness_session_read_reference'])
     assert.equal(result.snapshot, 'off')
     assert.equal(result.instructions, instructions.replaceAll('harness_session_', 'mcp__harness__harness_session_') + (turnId === 'turn-1' ? '' : ' Updated.'))
     assert.equal(result.resume, extra.providerSessionId ?? null)
