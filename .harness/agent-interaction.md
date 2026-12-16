@@ -186,6 +186,7 @@
 - 子会话节点旁的按钮切换 SuperBot 与本机 Codex 的请求预览。首轮和续派通过两条连线打开。设置中的同一份派发偏好在父会话指令末尾、SuperBot 首派前缀和新建 Codex 子会话的固定指令中使用，任务明确要求与授权优先。SuperBot 和本机 Codex 的固定指令分别可编辑。续派只传本轮消息，已创建的子会话沿用首轮上下文。云端历史解析只用前缀字节长度与摘要剥离首条消息的前缀，不额外保存云端正文。
 - 路由父会话共用 `harness_session_spawn / send / read / list / read_reference`。Codex 在 `thread/start` 注册 dynamicTools 并传入 `developerInstructions`，恢复时补传指令。现有 Codex 会话沿用创建时的工具。Claude 在 SDK 会话内 MCP 注册同一组工具并传入 `systemPrompt`。工具调用随当前轮次回到发起该轮次的 Harness 连接。普通会话和子会话没有这组工具。
 - `harness_session_read_reference` 通过应用的只读管理服务精确定位用户贴出的 Codex 或 Claude 引用，并可按页查该会话的用户和助理正文。用法由共享工具描述和参数提供，支持跨工作区和已归档会话。
+- `harness_session_list` 返回当前可见工作区，与侧栏使用同一份目录，包含自动发现的项目。目录不可用时仍返回子会话和状态，并标明工作区目录读取失败。
 - 父会话通过 `harness_session_spawn.provider` 选择 `auto`（默认）、`codex` 或 `superbot`。`auto` 在任务含 `seatalk://`、`harness-message://` 或指定本机工作区时直派 Codex，其他情况优先 SuperBot。记录父子关系（`relayParent:` / `relayChildren:`），不把本机目录、Skills、凭据或项目背景自动上传。本机直派和接手均在未指定目录时调用工作区 Router。
 - SuperBot 回调先经 Decision 2B 分类：可汇报结果、能力不足、待补充/批准、额度/认证受阻、未知。分类只判断执行停点，不代替产物验收；否定的业务结论仍可正常汇报。因工具或权限限制漏查必需来源时，即使给出了部分结论也按能力不足处理。以用户最新要求为准，允许替代的来源可按约定替代。空回复、执行失败、分类失败、候选概率未超过半数或输入超限不得按成功回传。
 - 受阻时暂停回调并发普通通知，不启动父会话、不填父会话草稿。用户在云端子会话页补充并继续、重新检查（也可核对在 Collab 的直接续聊结果），或手动选择 Codex 接手。暂停状态和同批次阻塞在重启后保留；同批次其他结果等处置完成后统一回传，其他批次独立运行。

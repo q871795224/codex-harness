@@ -35,6 +35,8 @@ export function useClaudeHarness() {
   const [sessionSettings, setSessionSettings] = useState<Record<string, ClaudeSessionSettings>>({})
   const [busy, setBusy] = useState<Record<string, boolean>>({})
   const sessionsRef = useRef<ClaudeSessionRecord[]>([])
+  const draftSessionIdsRef = useRef(new Set<string>())
+  const discardingDraftIdsRef = useRef(new Set<string>())
   const activeTurnIdsRef = useRef<Record<string, string>>({})
   const sessionActivitiesRef = useRef<Record<string, ClaudeSessionActivity>>({})
   const activitySeqRef = useRef<Record<string, number>>({})
@@ -327,8 +329,13 @@ export function useClaudeHarness() {
     await beginTurn(sessionId, next.input)
   }, [beginTurn])
 
+  const keepDraftSession = useCallback((sessionId: string) => {
+    draftSessionIdsRef.current.delete(sessionId)
+  }, [])
+
   const sendMessage = useCallback(async (sessionId: string, input: UserInput[], mode: 'interject' | 'queue') => {
     if (input.length === 0) return
+    keepDraftSession(sessionId)
     if (!activeTurnIdsRef.current[sessionId]) {
       const accepted = await beginTurn(sessionId, input)
       for (const listener of messageAcceptedListenersRef.current) listener(sessionId)
@@ -352,7 +359,7 @@ export function useClaudeHarness() {
         notify(`无法插话 Claude turn`, 'error', error)
       }
     }
-  }, [beginTurn, notify])
+  }, [beginTurn, keepDraftSession, notify])
 
   const editQueue = useCallback((sessionId: string, queueId: string, text: string) => {
     const value = text.trim()
@@ -681,6 +688,42 @@ export function useClaudeHarness() {
     void loadSessionHistory(sessionId)
   }, [loadSessionHistory])
 
+  const isEmptyDraftCandidate = useCallback((sessionId: string) => (
+    draftSessionIdsRef.current.has(sessionId)
+      && sessionsRef.current.some(session => session.id === sessionId && !session.providerSessionId && !session.archived)
+  ), [])
+
+  const isDiscardingDraft = useCallback((sessionId: string) => discardingDraftIdsRef.current.has(sessionId), [])
+
+  const discardEmptyDraft = useCallback(async (sessionId: string) => {
+    if (!isEmptyDraftCandidate(sessionId) || isDiscardingDraft(sessionId)) return
+    discardingDraftIdsRef.current.add(sessionId)
+    try {
+      if (!await runtime.discardClaudeSessionDraft(sessionId)) return
+      keepDraftSession(sessionId)
+      historyLoadedRef.current.delete(sessionId)
+      // Invalidate any list request whose snapshot predates the deletion.
+      ++sessionListRequestRef.current
+      const next = sessionsRef.current.filter(session => session.id !== sessionId)
+      sessionsRef.current = next
+      setSessions(next)
+      setDetails(current => {
+        const next = { ...current }
+        delete next[sessionId]
+        return next
+      })
+      const settings = { ...settingsRef.current }
+      delete settings[sessionId]
+      settingsRef.current = settings
+      setSessionSettings(settings)
+      await refresh()
+    } catch (error) {
+      notify('无法清理 Claude 空白会话', 'error', error, { threadId: sessionId })
+    } finally {
+      discardingDraftIdsRef.current.delete(sessionId)
+    }
+  }, [isDiscardingDraft, isEmptyDraftCandidate, keepDraftSession, notify, refresh])
+
   const createSession = useCallback(async (cwd: string, relay = false) => {
     setBusy((current) => ({ ...current, createThread: true }))
     try {
@@ -710,6 +753,7 @@ export function useClaudeHarness() {
       setDetails((current) => ({ ...current, [session.id]: emptyThreadDetail(sessionThread(session)) }))
       await saveSessionSettings(session.id, { ...initial, model,
         modelOption: selected?.value ?? null, modelDisplayName: selected?.displayName ?? null })
+      draftSessionIdsRef.current.add(session.id)
       return session.id
     } finally {
       setBusy((current) => ({ ...current, createThread: false }))
@@ -782,6 +826,7 @@ export function useClaudeHarness() {
   }, [notify, removeApproval])
 
   const renameSession = useCallback(async (sessionId: string, title: string) => {
+    keepDraftSession(sessionId)
     const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
     if (!session) return
     const saved = await runtime.upsertClaudeSession({
@@ -795,7 +840,7 @@ export function useClaudeHarness() {
       sessionsRef.current = next
       return next
     })
-  }, [])
+  }, [keepDraftSession])
 
   const applyGeneratedTitle = useCallback(async (sessionId: string, title: string) => {
     const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
@@ -873,6 +918,10 @@ export function useClaudeHarness() {
     onUserInputRequested,
     onMessageAccepted,
     selectSession,
+    isEmptyDraftCandidate,
+    isDiscardingDraft,
+    keepDraftSession,
+    discardEmptyDraft,
     createSession,
     sendMessage,
     stopTurn,

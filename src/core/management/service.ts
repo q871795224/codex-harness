@@ -87,9 +87,12 @@ export function createManagementHandler(get: () => ManagementContext) {
   }
   return async ({ method, params: p }: ManagementRequest): Promise<unknown> => {
     if (method === 'relay.readReference') return readRelayReference(p)
-    if (method === 'relay.selectWorkspace') {
+    if (method === 'relay.selectWorkspace' || method === 'relay.listWorkspaces') {
       const { harness } = get()
       if (harness.phase !== 'ready') throw new Error('工作区目录尚未加载完成')
+      if (method === 'relay.listWorkspaces') {
+        return harness.workspaces.map(({ name, root }) => ({ name, root }))
+      }
       return selectRelayCheckout(text(p, 'task'), harness.workspaces)
     }
     if (!Object.hasOwn(managementMethods, method)) throw new Error(`不支持的管理操作: ${method}`)

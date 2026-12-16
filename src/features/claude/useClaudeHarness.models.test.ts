@@ -7,7 +7,7 @@ import type { ClaudeModel, ClaudeSessionRecord } from '../../core/claude/types'
 import { useClaudeHarness } from './useClaudeHarness'
 
 vi.mock('../../core/runtime/bridge', () => ({ runtime: {
-  getAppState: vi.fn(), setAppState: vi.fn(),
+  getAppState: vi.fn(), setAppState: vi.fn(), discardClaudeSessionDraft: vi.fn(),
   listenClaudeEvents: vi.fn().mockResolvedValue(() => {}),
   listenClaudeTransport: vi.fn().mockResolvedValue(() => {}),
   claudeRuntimeStatus: vi.fn().mockResolvedValue({ available: true }),
@@ -75,6 +75,29 @@ it('saves the chosen global model as a concrete request ID before a new session 
   expect(restored.result.current.settingsForSession(id)).toMatchObject({ modelOption: 'fable', modelDisplayName: 'fable' })
   await act(async () => { await restored.result.current.sendMessage(id, [textInput('continue')], 'queue') })
   expect(runtime.startClaudeTurn).toHaveBeenLastCalledWith(expect.objectContaining({ model: 'claude-fable-5-2[1M]', effort: 'medium' }))
+})
+
+it('discards only eligible local drafts and updates the list on native confirmation', async () => {
+  const { result } = renderHook(() => useClaudeHarness())
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  const ids = await act(async () => {
+    const empty = await result.current.createSession('/repo')
+    const submitted = await result.current.createSession('/repo')
+    return { empty, submitted }
+  })
+  result.current.keepDraftSession(ids.submitted)
+  vi.mocked(runtime.discardClaudeSessionDraft).mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+  await act(async () => {
+    await result.current.discardEmptyDraft(session.id)
+    await result.current.discardEmptyDraft(ids.submitted)
+    await result.current.discardEmptyDraft(ids.empty)
+  })
+  expect(result.current.sessions.some(candidate => candidate.id === ids.empty)).toBe(true)
+  vi.mocked(runtime.listClaudeSessions).mockResolvedValue(result.current.sessions.filter(candidate => candidate.id !== ids.empty))
+  await act(async () => { await result.current.discardEmptyDraft(ids.empty) })
+  expect(vi.mocked(runtime.discardClaudeSessionDraft).mock.calls).toEqual([[ids.empty], [ids.empty]])
+  expect(result.current.sessions.some(candidate => candidate.id === ids.empty)).toBe(false)
+  expect(result.current.sessionSettings[ids.empty]).toBeUndefined()
 })
 
 it('snapshots the SDK default by identity rather than catalog position', async () => {

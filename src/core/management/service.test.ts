@@ -43,6 +43,21 @@ describe('management uses effective application state', () => {
     expect(result.data.filter((workspace) => !workspace.registered)).toHaveLength(10)
   })
 
+  it('gives relay parents the same visible catalog as the sidebar, including discovered checkouts', async () => {
+    const { context, call } = fixture()
+    const hidden = context.harness.allWorkspaces[0]
+    const discovered = { name: 'adr-api', root: '/local/adr-api', checkoutRoot: '/local/adr-api' }
+    context.harness.allWorkspaces = [...context.harness.allWorkspaces, discovered] as typeof context.harness.allWorkspaces
+    context.harness.workspaces = context.harness.allWorkspaces.filter(workspace => workspace !== hidden)
+    const workspaces = await call('relay.listWorkspaces')
+    expect(workspaces).toEqual(context.harness.workspaces.map(({ name, root }) => ({ name, root })))
+    expect(workspaces).toContainEqual({ name: discovered.name, root: discovered.root })
+    expect(workspaces).not.toContainEqual({ name: hidden.name, root: hidden.root })
+    expect(runtime.listWorkspaces).not.toHaveBeenCalled()
+    context.harness.phase = 'loading'
+    await expect(call('relay.listWorkspaces')).rejects.toThrow('尚未加载')
+  })
+
   it('reports hidden entries separately without dropping them from the catalog', async () => {
     const { context, call } = fixture()
     context.harness.workspaces = context.harness.workspaces.slice(1)

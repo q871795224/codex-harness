@@ -278,6 +278,15 @@ async fn upsert_claude_session(
 }
 
 #[tauri::command]
+async fn discard_claude_session_draft(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<bool, String> {
+    let _gate = state.async_waits.gate.lock().await;
+    state.store.discard_claude_session_draft(&session_id)
+}
+
+#[tauri::command]
 async fn set_claude_session_archived(
     state: State<'_, AppState>,
     session_id: String,
@@ -1834,6 +1843,7 @@ pub fn run() {
             list_claude_sessions,
             upsert_claude_session,
             set_claude_session_archived,
+            discard_claude_session_draft,
             record_client_diagnostic,
             workspace_router_directory,
             assistant_workspace_directory,
