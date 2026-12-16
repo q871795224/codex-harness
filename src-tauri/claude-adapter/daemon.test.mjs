@@ -133,6 +133,25 @@ test('passes explicitly configured values to Claude subprocesses after startup f
   })
 })
 
+test('lists native activity timestamps and stamps live turns', async (t) => {
+  const daemon = await fixture(t, sdkFixture + `
+history.push({ type: 'assistant', timestamp: '1970-01-01T00:00:00.100Z' })
+export async function listSessions({ dir, includeWorktrees }) {
+  if (dir !== process.env.HOME || includeWorktrees !== false) throw new Error('unexpected activity scope')
+  return [{ sessionId: 'fixture-session', lastModified: 123 }, { sessionId: 'external', lastModified: 456 }]
+}
+`)
+  const params = { cwd: daemon.home, registered: { 'fixture-session': 1 } }
+  assert.deepEqual(await daemon.request('sessions/activity', params), { 'fixture-session': 100 })
+  assert.deepEqual(await daemon.request('sessions/activity', { ...params, registered: { 'fixture-session': 124 } }), {})
+  const before = Date.now()
+  await daemon.turn()
+  const start = daemon.messages.find(event => event.method === 'turn/started')
+  const end = daemon.messages.find(event => event.method === 'turn/completed')
+  assert.ok(Number.isSafeInteger(start.params.updatedAt) && start.params.updatedAt >= before)
+  assert.ok(Number.isSafeInteger(end.params.updatedAt) && end.params.updatedAt >= start.params.updatedAt)
+})
+
 test('project tools use provider identity and return native results without rewriting input, including resume', async t => {
   const sdkUrl = new URL('../../node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs', import.meta.url).href
   const daemon = await fixture(t, `

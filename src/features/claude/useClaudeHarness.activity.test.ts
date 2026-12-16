@@ -34,6 +34,17 @@ beforeEach(() => {
 })
 afterEach(cleanup)
 
+it('keeps the latest Claude turn timestamp when a list refresh returns an older index', async () => {
+  const { result } = renderHook(() => useClaudeHarness())
+  await waitFor(() => expect(result.current.loaded).toBe(true))
+  const event = vi.mocked(runtime.listenClaudeEvents).mock.calls.at(-1)![0]
+  act(() => event({ method: 'turn/started', seq: 11, params: { sessionId: session.id, turnId: 'turn', updatedAt: 2_000 } }))
+  expect(result.current.threads[0].recencyAt).toBe(2)
+  act(() => event({ method: 'turn/completed', seq: 12, params: { sessionId: session.id, turnId: 'turn', updatedAt: 3_000 } }))
+  await act(async () => { await result.current.refresh() })
+  expect(result.current.threads[0].recencyAt).toBe(3)
+})
+
 it('restores background-only activity on mount without reopening a completed turn', async () => {
   const { result } = renderHook(() => useClaudeHarness())
   await waitFor(() => expect(result.current.loaded).toBe(true))

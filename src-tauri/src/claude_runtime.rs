@@ -208,6 +208,36 @@ impl ClaudeRuntime {
         result
     }
 
+    pub async fn list_sessions(&self, archived: bool) -> Result<Vec<crate::store::ClaudeSession>, String> {
+        let mut sessions = self.state.list_claude_sessions(archived)?;
+        if archived {
+            return Ok(sessions);
+        }
+        // All relay threads share one directory. Use native metadata to recover
+        // activity from before turn events were saved or while Harness was closed.
+        let Some(relay) = sessions.iter().find(|session| session.harness_relay && session.provider_session_id.is_some()) else {
+            return Ok(sessions);
+        };
+        let registered: HashMap<_, _> = sessions.iter()
+            .filter(|session| session.harness_relay && session.cwd == relay.cwd)
+            .filter_map(|session| Some((session.provider_session_id.as_deref()?, session.updated_at)))
+            .collect();
+        if let Ok(activity) = self.request("sessions/activity", json!({
+            "cwd": relay.cwd, "registered": registered,
+        })).await {
+            for session in sessions.iter_mut().filter(|session| session.harness_relay) {
+                if let Some(updated_at) = session.provider_session_id.as_deref()
+                    .and_then(|id| activity.get(id))
+                    .and_then(Value::as_i64)
+                {
+                    session.updated_at = session.updated_at.max(updated_at);
+                }
+            }
+            sessions.sort_by_key(|session| std::cmp::Reverse(session.updated_at));
+        }
+        Ok(sessions)
+    }
+
     pub async fn prepare_wait_continuation(&self, thread: &str) -> Result<crate::app_server::WaitThreadState, String> {
         use crate::app_server::WaitThreadState;
         let Some(session) = self.state.claude_session(thread)?
@@ -466,6 +496,14 @@ impl ClaudeRuntime {
                         ) {
                             if store.save_claude_provider_id(id, provider_id).is_err() {
                                 diagnostics.record("error", "claude-runtime", "session-id-save-failed", json!({}));
+                            }
+                        }
+                    }
+                    if matches!(message["method"].as_str(), Some("turn/started" | "turn/completed" | "turn/failed" | "turn/interrupted")) {
+                        let params = &message["params"];
+                        if let (Some(id), Some(updated_at)) = (params["sessionId"].as_str(), params["updatedAt"].as_i64()) {
+                            if store.record_claude_activity(id, updated_at).is_err() {
+                                diagnostics.record("error", "claude-runtime", "session-activity-save-failed", json!({}));
                             }
                         }
                     }

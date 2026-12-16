@@ -386,6 +386,16 @@ impl HarnessStore {
         Ok(())
     }
 
+    pub(crate) fn record_claude_activity(&self, id: &str, updated_at: i64) -> Result<(), String> {
+        let connection = self.connection.lock().map_err(|_| "本地状态库锁不可用")?;
+        connection.execute(
+            "UPDATE claude_sessions SET updated_at = ?2
+             WHERE session_id = ?1 AND archived = 0 AND updated_at < ?2",
+            params![id, updated_at],
+        ).map_err(|error| format!("无法保存 Claude 会话活动时间: {error}"))?;
+        Ok(())
+    }
+
     pub fn list_claude_sessions(&self, archived: bool) -> Result<Vec<ClaudeSession>, String> {
         let connection = self
             .connection
@@ -1226,6 +1236,29 @@ mod tests {
             .expect("archives Claude session");
         assert!(store.list_claude_sessions(false).unwrap().is_empty());
         assert_eq!(store.list_claude_sessions(true).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn claude_activity_survives_reopen_without_rewinding_or_touching_archived_rows() {
+        let directory = TestDir::new();
+        let store = HarnessStore::open_at(directory.0.clone()).unwrap();
+        let session = store.upsert_claude_session(&ClaudeSessionInput {
+            id: "claude:relay".into(),
+            provider_session_id: Some("native-relay".into()),
+            cwd: "/fixture".into(),
+            title: "Relay".into(),
+            relay: true,
+        }).unwrap();
+        let latest = session.updated_at + 1_000;
+        store.record_claude_activity(&session.id, latest).unwrap();
+        store.record_claude_activity(&session.id, latest - 500).unwrap();
+        let reopened = HarnessStore::open_at(directory.0.clone()).unwrap();
+        assert_eq!(reopened.list_claude_sessions(false).unwrap()[0].updated_at, latest);
+
+        reopened.set_claude_session_archived(&session.id, true).unwrap();
+        let archived_at = reopened.list_claude_sessions(true).unwrap()[0].updated_at;
+        store.record_claude_activity(&session.id, latest + 1_000).unwrap();
+        assert_eq!(reopened.list_claude_sessions(true).unwrap()[0].updated_at, archived_at);
     }
 
     #[test]
