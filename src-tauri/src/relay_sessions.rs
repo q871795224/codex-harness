@@ -616,6 +616,27 @@ fn permission_prefs(store: &HarnessStore, thread: &str) -> Result<Option<Value>,
     }
     Ok((prefs.as_object().is_some_and(|o| !o.is_empty())).then_some(prefs))
 }
+
+fn codex_child_start(cwd: &str, instructions: &str, prefs: Option<&Value>, model: Option<&str>) -> Value {
+    let mut start = json!({
+        "cwd": cwd,
+        "runtimeWorkspaceRoots": [cwd],
+        "developerInstructions": instructions
+    });
+    if let Some(prefs) = prefs.and_then(Value::as_object) {
+        for (key, value) in prefs {
+            start[key] = value.clone();
+        }
+    }
+    if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
+        start["model"] = json!(model);
+    } else {
+        start["model"] = json!("gpt-6.2-sol");
+        start["config"] = json!({"model_reasoning_effort": "medium"});
+    }
+    start
+}
+
 pub fn validate_cwd(cwd: &str, relay_dir: Option<&Path>) -> Result<String, String> {
     let path = Path::new(cwd);
     if !path.is_absolute() {
@@ -1114,17 +1135,7 @@ impl RelaySessions {
             permission_prefs(&self.store, parent)?
         };
         let instructions = DispatchPrompt::load(&self.store)?.codex_child_instructions();
-        let mut start = json!({
-            "cwd":cwd,"runtimeWorkspaceRoots":[cwd],"developerInstructions":instructions
-        });
-        if let Some(prefs) = &prefs {
-            for (key, value) in prefs.as_object().into_iter().flatten() {
-                start[key] = value.clone();
-            }
-        }
-        if let Some(model) = args.model.as_deref().map(str::trim).filter(|m| !m.is_empty()) {
-            start["model"] = json!(model);
-        }
+        let start = codex_child_start(&cwd, &instructions, prefs.as_ref(), args.model.as_deref());
         let started = self.server.request("thread/start".into(), start).await?;
         let child = started
             .pointer("/thread/id")
@@ -1447,6 +1458,32 @@ fn cap_entries(mut entries: Vec<Value>, budget: usize) -> (Vec<Value>, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_child_start_sets_model_and_effort_defaults() {
+        let prefs = json!({"approvalPolicy": "never", "sandbox": "read-only"});
+        for model in [None, Some("  ")] {
+            assert_eq!(
+                codex_child_start("/fixture", "child instructions", Some(&prefs), model),
+                json!({
+                    "cwd": "/fixture",
+                    "runtimeWorkspaceRoots": ["/fixture"],
+                    "developerInstructions": "child instructions",
+                    "approvalPolicy": "never",
+                    "sandbox": "read-only",
+                    "model": "gpt-6.2-sol",
+                    "config": {"model_reasoning_effort": "medium"}
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn codex_child_start_preserves_explicit_model_overrides() {
+        let request = codex_child_start("/fixture", "", None, Some(" gpt-6.3-astra "));
+        assert_eq!(request["model"], "gpt-6.3-astra");
+        assert!(request.get("config").is_none());
+    }
 
     #[test]
     fn spawn_provider_defaults_to_cloud_and_honors_explicit_choices() {

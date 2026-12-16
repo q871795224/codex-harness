@@ -114,8 +114,13 @@ export function useClaudeHarness() {
       sessionsRef.current = []
       setSessions([])
     }
-    const next = await runtime.listClaudeSessions(archived)
-    if (requestId !== sessionListRequestRef.current) return next
+    const records = await runtime.listClaudeSessions(archived)
+    if (requestId !== sessionListRequestRef.current) return records
+    const currentActivity = new Map(sessionsRef.current.map(session => [session.id, session.updatedAt]))
+    const next = archived ? records : records.map(session => ({
+      ...session,
+      updatedAt: Math.max(session.updatedAt, currentActivity.get(session.id) ?? 0),
+    }))
     sessionsRef.current = next
     setSessions(next)
     return next
@@ -228,7 +233,9 @@ export function useClaudeHarness() {
       title: current.title,
     })
     setSessions((sessions) => {
-      const next = sessions.map((session) => session.id === saved.id ? saved : session)
+      const next = sessions.map((session) => session.id === saved.id
+        ? { ...saved, updatedAt: Math.max(saved.updatedAt, session.updatedAt) }
+        : session)
       sessionsRef.current = next
       return next
     })
@@ -520,21 +527,26 @@ export function useClaudeHarness() {
       if (!detail) return current
       return { ...current, [sessionId]: reduceClaudeEvent(detail, event) }
     })
-    if (!event.replayed && event.method === 'turn/started' && typeof params.turnId === 'string') {
-      setActiveTurnIds((current) => {
-        const next = { ...current, [sessionId]: params.turnId as string }
-        activeTurnIdsRef.current = next
-        return next
-      })
+    const turnStarted = event.method === 'turn/started' && typeof params.turnId === 'string'
+    const turnEnded = event.method === 'turn/completed' || event.method === 'turn/failed' || event.method === 'turn/interrupted'
+    if (!event.replayed && (turnStarted || turnEnded) && !archivedViewRef.current) {
+      const updatedAt = typeof params.updatedAt === 'number' ? params.updatedAt : Date.now()
       setSessions((current) => {
-        const next = current.map((session) => session.id === sessionId
-          ? { ...session, updatedAt: Date.now() }
+        const next = current.map((session) => session.id === sessionId && session.updatedAt < updatedAt
+          ? { ...session, updatedAt }
           : session)
         sessionsRef.current = next
         return next
       })
     }
-    if (!event.replayed && (event.method === 'turn/completed' || event.method === 'turn/failed' || event.method === 'turn/interrupted')) {
+    if (!event.replayed && turnStarted) {
+      setActiveTurnIds((current) => {
+        const next = { ...current, [sessionId]: params.turnId as string }
+        activeTurnIdsRef.current = next
+        return next
+      })
+    }
+    if (!event.replayed && turnEnded) {
       const eventSeq = eventSequence(event)
       for (const request of approvalsRef.current[sessionId] ?? []) {
         const requestId = String(request.id)

@@ -258,11 +258,11 @@ async fn claude_runtime_request(
 }
 
 #[tauri::command]
-fn list_claude_sessions(
+async fn list_claude_sessions(
     state: State<'_, AppState>,
     archived: bool,
 ) -> Result<Vec<ClaudeSession>, String> {
-    state.store.list_claude_sessions(archived)
+    state.claude_runtime.list_sessions(archived).await
 }
 
 #[tauri::command]

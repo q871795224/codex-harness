@@ -91,7 +91,7 @@ try {
 } catch {
   sdk = await import('./sdk.mjs')
 }
-const { getSessionMessages, getSubagentMessages, listSubagents, forkSession, query, createSdkMcpServer } = sdk
+const { getSessionMessages, getSubagentMessages, listSessions, listSubagents, forkSession, query, createSdkMcpServer } = sdk
 
 const PROTOCOL_VERSION = 5
 const MAX_REPLAY_EVENTS = 5_000
@@ -102,6 +102,7 @@ const claudePath = process.env.CODEX_HARNESS_CLAUDE_PATH || undefined
 const daemonInstanceId = randomUUID()
 const activeTurns = new Map()
 const sessionQueries = new Map()
+const relayActivityCache = new Map()
 const QUERY_IDLE_MS = 5 * 60_000
 const LEGACY_RESULT_GRACE_MS = 1_000
 const INTERRUPT_GRACE_MS = 1_000
@@ -458,7 +459,7 @@ function finishTurn(runtime, status, message) {
   publishSessionActivity(runtime)
   state.lastStatus = status
   emit(`turn/${status}`, {
-    sessionId: runtime.sessionId, turnId: active.turnId,
+    sessionId: runtime.sessionId, turnId: active.turnId, updatedAt: Date.now(),
     providerSessionId: state.providerSessionId,
     ...(status === 'completed' ? {
       result: result?.result ?? '', usage: state.lastUsage,
@@ -782,7 +783,7 @@ async function startTurn(params, client) {
     runtime.sessionState = 'running'
     active.runtime = runtime
     publishSessionActivity(runtime)
-    emit('turn/started', { sessionId, turnId })
+    emit('turn/started', { sessionId, turnId, updatedAt: Date.now() })
     emit('message/user', { sessionId, turnId, itemId: `${turnId}:user`, providerMessageId: active.providerMessageId, content: params.input ?? [] })
     // Let Claude expand each native skill before the real user message. These
     // transcript appends consume no model turn and also support manual-only skills.
@@ -1028,6 +1029,30 @@ async function sessionMessagesAt(providerSessionId, cwd) {
   return messages.length || !cwd ? { messages, options } : { messages: await getSessionMessages(providerSessionId), options: {} }
 }
 
+async function readSessionActivity({ cwd, registered }) {
+  if (typeof cwd !== 'string' || !cwd || !registered || typeof registered !== 'object') {
+    throw new Error('Claude 活动查询需要工作区目录与已登记的会话')
+  }
+  const activity = Object.create(null)
+  if (typeof listSessions !== 'function' || typeof getSessionMessages !== 'function') return activity
+  for (const { sessionId, lastModified } of await listSessions({ dir: cwd, includeWorktrees: false })) {
+    if (!Object.hasOwn(registered, sessionId) || lastModified <= registered[sessionId]) continue
+    const cached = relayActivityCache.get(sessionId)
+    if (cached?.lastModified === lastModified && cached.cwd === cwd) {
+      activity[sessionId] = cached.timestamp
+      continue
+    }
+    const messages = await getSessionMessages(sessionId, { dir: cwd })
+    const latest = messages.findLast(message => !message.parent_tool_use_id
+      && (message.type === 'user' || message.type === 'assistant') && Number.isFinite(Date.parse(message.timestamp)))
+    const timestamp = latest ? Date.parse(latest.timestamp) : lastModified
+    if (relayActivityCache.size >= MAX_REPLAY_EVENTS) relayActivityCache.clear()
+    relayActivityCache.set(sessionId, { cwd, lastModified, timestamp })
+    activity[sessionId] = timestamp
+  }
+  return activity
+}
+
 async function forkHistory(params) {
   if (typeof forkSession !== 'function') throw new Error('当前 Claude SDK 不支持会话分支')
   const runtime = sessionQueries.get(params.sessionId)
@@ -1204,6 +1229,10 @@ async function handle(client, request) {
   }
   if (method === 'session/history') {
     respond(client, id, await readHistory(params))
+    return
+  }
+  if (method === 'sessions/activity') {
+    respond(client, id, await readSessionActivity(params))
     return
   }
   if (method === 'session/agents') {
