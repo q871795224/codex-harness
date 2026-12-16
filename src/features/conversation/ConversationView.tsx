@@ -778,12 +778,15 @@ function ProcessGroup({ rows: liveRows, loadHistory, agentLabel, status, hasFina
     else setOpen(false)
   }, [keepOpen])
 
+  const waitingForChildren = working && rows.some(({ entry: { item } }) =>
+    item.type === 'dynamicToolCall' && item.status === 'inProgress'
+      && (item.tool === 'harness_session_wait' || item.tool === 'mcp__harness__harness_session_wait'))
   const state = working ? 'running' : status === 'failed' ? 'failed' : status === 'interrupted' ? 'interrupted' : 'completed'
   return (
     <section className={`process-group ${state}`}>
       <button type="button" className="process-group-toggle" aria-expanded={open} onClick={toggle}>
         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        <span className="process-group-title">{working ? `${agentLabel} 正在执行` : status === 'failed' ? '执行失败' : status === 'interrupted' ? '执行已中断' : '执行过程'}</span>
+        <span className="process-group-title">{waitingForChildren ? '等待子会话汇报' : working ? `${agentLabel} 正在执行` : status === 'failed' ? '执行失败' : status === 'interrupted' ? '执行已中断' : '执行过程'}</span>
         <span className="process-group-summary">{loadHistory && historyRows === null ? '展开后加载历史过程' : summarizeProcessRows(rows, skillCatalog)}</span>
         {state !== 'completed' && <small>{state === 'running' ? '运行中' : state === 'failed' ? '失败' : '已中断'}</small>}
       </button>

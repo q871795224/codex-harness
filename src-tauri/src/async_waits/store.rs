@@ -360,6 +360,49 @@ impl WaitStore {
         self.write(&task)?;
         Ok(task)
     }
+    pub(super) fn cancel_relay_batch(&self, parent: &str, turn: &str, at: u64) -> Result<Vec<(String, String)>, String> {
+        let _guard = self.writer()?;
+        let mut running = Vec::new();
+        for mut task in self.list_unlocked()? {
+            if super::relay_batch(&task) != Some((parent, turn)) || !task.active() {
+                continue;
+            }
+            if let Target::Session { thread_id, turn_id } = &task.target {
+                let pending = task.status == "waiting";
+                task.status = "cancelled".into();
+                task.updated_at = at;
+                task.summary = "父会话已停止，取消本次回调".into();
+                task.revision += 1;
+                self.write(&task)?;
+                if pending {
+                    running.push((thread_id.clone(), turn_id.clone()));
+                }
+            }
+        }
+        Ok(running)
+    }
+
+    // Revalidate the entire batch against the shared scheduler before consuming any reply.
+    pub(super) fn complete_relay(&self, tasks: &[WaitTask], turn: &str, call: &str, at: u64) -> Result<bool, String> {
+        let _guard = self.writer()?;
+        for task in tasks {
+            let current = self.read(&task.id)?;
+            if current.revision != task.revision || current.status != "ready" {
+                return Ok(false);
+            }
+        }
+        for mut task in tasks.iter().cloned() {
+            task.status = "delivered".into();
+            task.delivery_id = Some(call.into());
+            task.turn_id = Some(turn.into());
+            task.updated_at = at;
+            task.revision += 1;
+            task.summary = "结果已交给路由会话等待工具".into();
+            self.write(&task)?;
+        }
+        Ok(true)
+    }
+
     pub fn update(&self, task: &WaitTask) -> Result<bool, String> {
         let _guard = self.writer()?;
         if self.read(&task.id)?.revision != task.revision {

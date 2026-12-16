@@ -238,7 +238,21 @@ async fn claude_runtime_request(
         if matches!(method.as_str(), "turn/interrupt" | "session/stop") {
             if let Some(id) = params["sessionId"].as_str() { state.async_waits.pause_thread(id, true)?; }
         }
-        return state.claude_runtime.request(&method, params).await;
+        let parent = params["sessionId"].as_str().map(str::to_owned);
+        let result = state.claude_runtime.request(&method, params).await?;
+        if let Some(parent) = parent {
+            // Claude interjection interrupts only the query and drains queued input.
+            if method == "turn/interrupt" {
+                state.async_waits.wake_relay(&parent, None, true);
+            } else if method == "session/stop" && relay_sessions::is_relay(&state.store, &parent)? {
+                if let Some(turn) = result["turnId"].as_str() {
+                    let children = state.async_waits.cancel_relay(&parent, turn)?;
+                    drop(_gate);
+                    relay_sessions::stop_children(&state.app_server, &state.cloud_relay, children).await?;
+                }
+            }
+        }
+        return Ok(result);
     }
     state.claude_runtime.request(&method, params).await
 }
@@ -686,7 +700,25 @@ async fn app_server_request(
     if matches!(method.as_str(), "turn/interrupt" | "thread/archive" | "thread/delete") {
         let _gate = state.async_waits.gate.lock().await;
         if let Some(thread) = params.get("threadId").and_then(Value::as_str) { state.async_waits.pause_thread(thread, method == "turn/interrupt")?; }
+        if method == "turn/interrupt" {
+            let parent = params["threadId"].as_str().ok_or("缺少会话 ID")?.to_owned();
+            let turn = params["turnId"].as_str().ok_or("缺少轮次 ID")?.to_owned();
+            let result = state.app_server.request(method, params).await?;
+            if !relay_sessions::is_relay(&state.store, &parent)? { return Ok(result); }
+            let children = state.async_waits.cancel_relay(&parent, &turn)?;
+            drop(_gate);
+            relay_sessions::stop_children(&state.app_server, &state.cloud_relay, children).await?;
+            return Ok(result);
+        }
         return state.app_server.request(method, params).await;
+    }
+    if method == "turn/steer" {
+        let parent = params["threadId"].as_str().ok_or("缺少会话 ID")?.to_owned();
+        let result = state.app_server.request(method, params).await?;
+        if let Some(turn) = result["turnId"].as_str() {
+            state.async_waits.wake_relay(&parent, Some(turn), false);
+        }
+        return Ok(result);
     }
     state.app_server.request(method, params).await
 }

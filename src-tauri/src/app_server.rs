@@ -826,6 +826,7 @@ impl AppServerManager {
         });
 
         tauri::async_runtime::spawn(async move {
+            let (wait_lifetime, _) = tokio::sync::watch::channel(());
             let mut disconnect_message: Option<String> = None;
             let mut retryable = true;
             while let Some(next) = reader.next().await {
@@ -896,12 +897,13 @@ impl AppServerManager {
                                     }
                                     if params["tool"].as_str().is_some_and(crate::relay_sessions::is_tool) {
                                         let relay = app.try_state::<Arc<crate::relay_sessions::RelaySessions>>().map(|s| s.inner().clone());
+                                        let lifetime = wait_lifetime.subscribe();
                                         let params = params.clone();
                                         let id = payload["id"].clone();
                                         let outgoing = tool_outgoing.clone();
                                         tauri::async_runtime::spawn(async move {
                                             let result = match relay {
-                                                Some(relay) => relay.execute(params).await,
+                                                Some(relay) => relay.execute(params, lifetime).await,
                                                 None => json!({"success":false,"contentItems":[{"type":"inputText","text":"Harness 会话工具尚未就绪"}]}),
                                             };
                                             let _ = outgoing.send(json!({"id":id,"result":result}).to_string()).await;
@@ -1008,6 +1010,7 @@ impl AppServerManager {
                 }
             }
 
+            drop(wait_lifetime);
             reader_alive.store(false, Ordering::Relaxed);
             reader_diagnostics.record("info", "app-server", "connection.closed", json!({}));
             let message = disconnect_message
