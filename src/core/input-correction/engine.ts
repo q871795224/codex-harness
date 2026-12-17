@@ -64,7 +64,7 @@ export function manuallyEditedRanges(before: string, after: string, ranges: Rang
   while (start < end && start < nextEnd && before[start] === after[start]) start++
   while (end > start && nextEnd > start && before[end - 1] === after[nextEnd - 1]) { end--; nextEnd-- }
   const delta = nextEnd - end
-  return ranges.filter((range) => range.end > start && range.start < end || start === end && range.start < start && range.end > start)
+  return ranges.filter((range) => range.start === range.end && start <= range.start && end >= range.end || range.end > start && range.start < end || start === end && range.start < start && range.end > start)
     .map((range) => ({ start: Math.min(range.start, start), end: Math.max(nextEnd, range.end + delta) }))
     .filter((range) => range.end > range.start)
 }

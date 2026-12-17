@@ -1,3 +1,4 @@
+import type { ModelCorrectionInput, ModelReplacement } from '../input-correction/model'
 import { approvalRequestFromSnapshot } from '../claude/approvalState'
 import type { DesktopAssistantOperations, DesktopAssistantRequest, DesktopAssistantSnapshot } from '../desktop-pet/assistantTypes'
 import { nativeSeaTalkUrl } from '../domain/seatalkLinks'
@@ -144,6 +145,7 @@ export interface RelayDispatchPromptSettings {
 }
 
 export const runtime = {
+  correctInput: (input: ModelCorrectionInput) => invoke<ModelReplacement[]>('input_correction', { input }),
   projectOnboardingRequests: () => invoke<StoredOnboardingRequest[]>('project_onboarding_requests'),
   projectDocPendingOnboardings: () => invoke<Array<OnboardingReceipt & {requestId: string; threadId: string; name: string}>>('project_doc_pending_onboardings'),
   projectDocCommitOnboarding: (input: OnboardingCommit) => invoke<OnboardingReceipt>('project_doc_commit_onboarding', { input }),

@@ -18,6 +18,7 @@
 | 普通会话按需获得派发能力（暂缓） | [../docs/ordinary-session-relay-discussion.md](../docs/ordinary-session-relay-discussion.md) | 重新讨论普通会话开启子会话协作时，先复核历史协议结论 |
 | 项目文档维护、会话中途新建/加入、工具读取与人工精简边界 | [architecture.md](architecture.md) 的“项目文档维护”；中途接入见 [project-doc-onboarding.md](../docs/project-doc-onboarding.md) | 修改项目文档插件或讨论 Agent 管理接口前 |
 | 公司 Collab / Superbot 云端会话 | [../docs/superbot.md](../docs/superbot.md) | 调整 Superbot 登录、会话、模型、云端运行状态与界面前 |
+| 输入纠正、本地词库与异步模型纠正 | [input-correction.md](input-correction.md)；选型见 [实验记录](../docs/experiments/input-correction-20261217.md) | 调整分句、模型、保护、手动恢复或发送失效前 |
 | 工作区自动选择、简介缓存、最终 Prompt、反馈与后端设置 | [workspace-router.md](workspace-router.md) | 修改 Router 或重新讨论其决策前 |
 | Router模型选型、89服务部署与后续复测 | [router-models.md](router-models.md) | 接入模型、排查服务或复测选型前 |
 | 执行测试、构建、人工检查和黑箱对照 | [test.md](test.md) | 修改代码或验证行为前 |

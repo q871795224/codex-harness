@@ -19,3 +19,10 @@ it('writes credentials without returning them and uses a dedicated connection te
     ['compass_probe', { api: 'chatCompletions' }],
   ])
 })
+
+it('uses the bounded input correction command with a typed edit response', async () => {
+  const edits = [{ before: '智能', after: '只能' }]
+  vi.mocked(invoke).mockResolvedValueOnce(edits)
+  expect(await runtime.correctInput({ text: '智能访问', context: '只读上下文' })).toEqual(edits)
+  expect(invoke).toHaveBeenLastCalledWith('input_correction', { input: { text: '智能访问', context: '只读上下文' } })
+})
