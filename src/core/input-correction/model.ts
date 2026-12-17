@@ -2,7 +2,7 @@ import { protectedRanges, type Correction, type Range } from './engine'
 
 export interface ModelReplacement { before: string; after: string }
 export interface ModelCorrectionInput { text: string; context: string }
-export const MODEL_IDLE_MS = 1200
+export const MODEL_IDLE_MS = 300
 export const MODEL_INTERVAL_MS = 1500
 export const CORRECTION_MODEL = 'gemini-3.8-flash'
 

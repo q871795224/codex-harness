@@ -151,7 +151,7 @@ fn safe(edit: &Replacement) -> bool {
     true
 }
 
-fn parse(text: &str, raw: &str) -> Result<Vec<Replacement>, String> {
+fn parse_output(text: &str, raw: &str) -> Result<(Vec<Replacement>, usize), String> {
     let raw = raw.trim();
     let raw = raw
         .strip_prefix("```json")
@@ -163,6 +163,7 @@ fn parse(text: &str, raw: &str) -> Result<Vec<Replacement>, String> {
     if output.edits.len() > 8 {
         return Err("模型纠正修改过多".into());
     }
+    let proposed_count = output.edits.len();
     let mut spans = Vec::new();
     let mut edits = Vec::new();
     for edit in output.edits {
@@ -183,21 +184,131 @@ fn parse(text: &str, raw: &str) -> Result<Vec<Replacement>, String> {
         spans.push((start, end));
         edits.push(edit);
     }
-    Ok(edits)
+    Ok((edits, proposed_count))
 }
 
-pub async fn correct(secrets: &Path, input: Input) -> Result<Vec<Replacement>, String> {
-    validate_input(&input)?;
-    let _permit = REQUESTS
-        .try_acquire()
-        .map_err(|_| "输入纠正正在处理其他片段")?;
-    let raw = crate::compass::chat(secrets, MODEL, payload(&input), Duration::from_secs(8)).await?;
-    parse(&input.text, &raw)
+#[cfg(test)]
+fn parse(text: &str, raw: &str) -> Result<Vec<Replacement>, String> {
+    parse_output(text, raw).map(|(edits, _)| edits)
+}
+
+pub async fn correct(
+    secrets: &Path,
+    input: Input,
+    diagnostics: &crate::diagnostics::DiagnosticLog,
+    attempt_id: Option<&str>,
+    thread_id: Option<&str>,
+) -> Result<Vec<Replacement>, String> {
+    let started = std::time::Instant::now();
+    let record = |event: &str, reason: Option<&str>, count: Option<usize>| {
+        diagnostics.record(
+            if reason.is_some() { "error" } else { "info" },
+            "input-correction",
+            event,
+            json!({
+                "attemptId": attempt_id, "threadId": thread_id, "model": MODEL,
+                "durationMs": started.elapsed().as_millis() as u64,
+                "reason": reason, "proposalCount": count,
+            }),
+        );
+    };
+    record("native.started", None, None);
+    let result: Result<Vec<Replacement>, String> = async {
+        validate_input(&input)?;
+        let _permit = REQUESTS
+            .try_acquire()
+            .map_err(|_| "输入纠正正在处理其他片段")?;
+        let raw =
+            crate::compass::chat(secrets, MODEL, payload(&input), Duration::from_secs(8)).await?;
+        let (edits, proposed_count) = parse_output(&input.text, &raw)?;
+        record("model.completed", None, Some(proposed_count));
+        Ok(edits)
+    }
+    .await;
+    match &result {
+        Ok(edits) => record("native.completed", None, Some(edits.len())),
+        Err(error) => record("native.failed", Some(failure_reason(error)), None),
+    }
+    result
+}
+
+fn failure_reason(error: &str) -> &'static str {
+    if error.contains("超出限制") {
+        "input_limit"
+    } else if error.contains("其他片段") {
+        "concurrency_limit"
+    } else if error.contains("API Key") {
+        "missing_key"
+    } else if error.contains("鉴权") {
+        "authentication"
+    } else if error.contains("限流") {
+        "rate_limited"
+    } else if error.contains("超时") {
+        "timeout"
+    } else if error.contains("连接") {
+        "connection_failed"
+    } else if error.contains("纠正输出") || error.contains("修改过多") {
+        "invalid_proposals"
+    } else {
+        "gateway_or_response_failed"
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn logs_rejected_requests_with_trace_without_reading_secrets_or_logging_body() {
+        let dir = tempfile::tempdir().unwrap();
+        let log_dir = dir.path().join("logs");
+        let diagnostics = crate::diagnostics::DiagnosticLog::open_at(log_dir.clone()).unwrap();
+        let result = correct(
+            &dir.path().join("missing-secrets"),
+            Input {
+                text: "私密草稿".repeat(600),
+                context: "私密上下文".into(),
+            },
+            &diagnostics,
+            Some("attempt-test"),
+            Some("thread-test"),
+        )
+        .await;
+        assert!(result.is_err());
+        let contents = std::fs::read_to_string(
+            std::fs::read_dir(log_dir)
+                .unwrap()
+                .next()
+                .unwrap()
+                .unwrap()
+                .path(),
+        )
+        .unwrap();
+        let entries: Vec<Value> = contents
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0]["event"], "native.started");
+        assert_eq!(entries[1]["event"], "native.failed");
+        assert_eq!(entries[1]["fields"]["reason"], "input_limit");
+        for entry in entries {
+            assert_eq!(entry["fields"]["attemptId"], "attempt-test");
+            assert_eq!(entry["fields"]["threadId"], "thread-test");
+        }
+        assert!(!contents.contains("私密"));
+    }
+
+    #[test]
+    fn distinguishes_model_proposals_from_native_filtered_edits() {
+        let (edits, count) = parse_output(
+            "版本3.97",
+            r#"{"edits":[{"before":"3.97","after":"3.97.0"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(count, 1);
+        assert!(edits.is_empty());
+    }
+
     #[test]
     fn uses_fixed_gemini_and_native_low_thinking_without_history_or_tools() {
         let input = Input {

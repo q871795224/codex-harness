@@ -936,8 +936,19 @@ fn compass_save_model(state: State<'_, AppState>, model: String) -> Result<Strin
 }
 
 #[tauri::command]
-async fn input_correction(input: input_correction::Input) -> Result<Vec<input_correction::Replacement>, String> {
-    input_correction::correct(&store::harness_data_dir()?.join("secrets"), input).await
+async fn input_correction(
+    state: State<'_, AppState>,
+    input: input_correction::Input,
+    attempt_id: Option<String>,
+    thread_id: Option<String>,
+) -> Result<Vec<input_correction::Replacement>, String> {
+    input_correction::correct(
+        &store::harness_data_dir()?.join("secrets"),
+        input,
+        &state.diagnostics,
+        attempt_id.as_deref(),
+        thread_id.as_deref(),
+    ).await
 }
 
 #[tauri::command]

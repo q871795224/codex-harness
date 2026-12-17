@@ -9,7 +9,7 @@ const { settings } = vi.hoisted(() => ({ settings: { enabled: false, quotes: fal
 vi.mock('../../core/input-correction/settings', () => ({ useCorrectionSettings: () => settings, loadCorrectionSettings: vi.fn().mockResolvedValue(undefined), addReplacement: vi.fn() }))
 vi.mock('../../core/runtime/bridge', async importOriginal => {
   const actual = await importOriginal<typeof import('../../core/runtime/bridge')>()
-  return { ...actual, runtime: { ...actual.runtime, correctInput: vi.fn() } }
+  return { ...actual, runtime: { ...actual.runtime, correctInput: vi.fn(), recordClientDiagnostic: vi.fn().mockResolvedValue(undefined) } }
 })
 const props = {
   threadId: 'one', disabled: false, working: false, foreignActive: false, busy: false, contextUsage: null,
@@ -55,6 +55,7 @@ it('does not wait for a model before sending and rejects late results even for i
   type('请检察。')
   await act(async () => response.resolve([{ before: '检察', after: '检查' }]))
   expect(input().value).toBe('请检察。')
+  expect(correctionLogs()).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'result.discarded', reason: 'stale_ticket' })]))
 })
 
 it('rejects results after a manual edit or a session change', async () => {
@@ -65,6 +66,7 @@ it('rejects results after a manual edit or a session change', async () => {
   rerender(<Composer {...props} threadId="two" />)
   await act(async () => response.resolve([{ before: '检察', after: '检查' }]))
   expect(input().value).toBe('请核对。')
+  expect(correctionLogs()).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'result.discarded', reason: 'scope_changed' })]))
 })
 
 it('waits for IME commits and defers an in-flight result until composition ends', async () => {
@@ -84,7 +86,7 @@ it('waits for IME commits and defers an in-flight result until composition ends'
 it('checks an unfinished voice/manual fragment at rest but does not retry a failed sentence', async () => {
   vi.mocked(runtime.correctInput).mockRejectedValueOnce(new Error('offline'))
   await act(async () => render(<Composer {...props} />))
-  type('智能访问'); await tick(1199)
+  type('智能访问'); await tick(299)
   expect(runtime.correctInput).not.toHaveBeenCalled()
   await tick(1)
   expect(runtime.correctInput).toHaveBeenCalledTimes(1)
@@ -114,4 +116,43 @@ it('does not contact the gateway for restored drafts or when the switch is off',
   await tick(3000)
   type('请检察。下一句。'); await tick(3000)
   expect(runtime.correctInput).not.toHaveBeenCalled()
+})
+
+const correctionLogs = () => vi.mocked(runtime.recordClientDiagnostic).mock.calls.map(([entry]) => entry).filter(entry => entry.area === 'input-correction')
+
+it('correlates calls and applied edits without logging draft or proposal text', async () => {
+  vi.mocked(runtime.correctInput).mockResolvedValueOnce([{ before: '检察', after: '检查' }])
+  await act(async () => render(<Composer {...props} />))
+  type('私密草稿请检察'); await tick(299)
+  expect(runtime.correctInput).not.toHaveBeenCalled()
+  await tick(1)
+  const logs = correctionLogs()
+  expect(logs.map(entry => entry.event)).toEqual(['request.started', 'request.completed', 'result.applied'])
+  const trace = { attemptId: expect.any(String), threadId: 'one' }
+  expect(runtime.correctInput).toHaveBeenCalledWith(expect.any(Object), trace)
+  expect(new Set(logs.map(entry => entry.attemptId)).size).toBe(1)
+  expect(logs[0]).toMatchObject({ ...trace, context: { idle: true, fragmentChars: 7 } })
+  expect(logs[2].context).toMatchObject({ proposalCount: 1, appliedCount: 1 })
+  expect(JSON.stringify(logs)).not.toMatch(/私密|检察|检查/)
+})
+
+it('records classified failures without raw error details and tolerates log failures', async () => {
+  vi.mocked(runtime.correctInput).mockRejectedValueOnce(new Error('Compass 请求超时 private-key'))
+  vi.mocked(runtime.recordClientDiagnostic).mockRejectedValue(new Error('disk full'))
+  await act(async () => render(<Composer {...props} />))
+  type('请检察。'); await tick()
+  expect(correctionLogs()).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'request.failed', errorCode: 'timeout', durationMs: expect.any(Number) })]))
+  expect(JSON.stringify(correctionLogs())).not.toContain('private-key')
+  expect(input().value).toBe('请检察。')
+  vi.mocked(runtime.recordClientDiagnostic).mockResolvedValue(undefined)
+})
+
+it.each([
+  { proposals: [], reason: 'no_edits' },
+  { proposals: [{ before: '不存在', after: '修改' }], reason: 'validation_rejected' },
+])('records the reason when no proposal is applied: $reason', async ({ proposals, reason }) => {
+  vi.mocked(runtime.correctInput).mockResolvedValueOnce(proposals)
+  await act(async () => render(<Composer {...props} />))
+  type('请检察。'); await tick()
+  expect(correctionLogs()).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'result.discarded', reason })]))
 })
