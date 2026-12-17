@@ -53,12 +53,19 @@ import type { ProjectDocSnapshot, ProjectDocWriteOutcome, ProjectMeta, ProjectVe
 import type { ProjectDocProposal } from '../project-docs/types'
 import type { SectionKey } from '../../features/project-doc/document'
 import { createThreadPermissionRequest } from './threadPermissions'
+import { createThreadModelSettingsRequest } from './threadModelSettings'
 import type { ManagementRequest } from '../management/types'
 import type { OnboardingCommit, OnboardingReceipt, StoredOnboardingRequest } from '../project-onboarding/types'
 import type { WorkspaceUsage } from '../domain/workspaceUsage'
 
-const requestWithThreadPermissions = createThreadPermissionRequest({
+const requestWithThreadModels = createThreadModelSettingsRequest({
   request: (method, params) => invoke('app_server_request', { method, params }),
+  read: (key) => invoke<string | null>('get_app_state', { key }),
+  write: (key, value) => invoke<void>('set_app_state', { key, value }),
+})
+
+const requestWithThreadPermissions = createThreadPermissionRequest({
+  request: requestWithThreadModels,
   read: (key) => invoke<string | null>('get_app_state', { key }),
   write: (key, value) => invoke<void>('set_app_state', { key, value }),
 })

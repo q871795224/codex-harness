@@ -318,3 +318,18 @@ it('opens archived and active Claude sessions across views without a turn', asyn
   })
   expect(result.current.currentThread?.id).toBe('claude:active')
 })
+
+it('does not expose the previous new draft flag while switching to another session', async () => {
+  const { result } = await ready()
+  vi.mocked(appServer.startThread).mockResolvedValueOnce(resumeResponse('draft'))
+  await act(async () => { await result.current.createThread('codex', '/repo') })
+  expect(result.current.isCurrentNewDraft).toBe(true)
+  let resume!: (value: ReturnType<typeof resumeResponse>) => void
+  vi.mocked(appServer.resumeThread).mockImplementationOnce(() => new Promise(resolve => { resume = resolve }))
+  let selection!: Promise<void>
+  act(() => { selection = result.current.selectThread('active') })
+  await waitFor(() => expect(result.current.selectedThreadId).toBe('active'))
+  expect(result.current.isCurrentNewDraft).toBe(false)
+  await act(async () => { resume(resumeResponse('active')); await selection })
+  expect(result.current.isCurrentNewDraft).toBe(false)
+})

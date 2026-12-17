@@ -2,6 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { appServer } from '../../core/runtime/appServerClient'
+import { ThreadModelSettingsSaveError } from '../../core/runtime/threadModelSettings'
 import { ThreadPermissionsSaveError } from '../../core/runtime/threadPermissions'
 import { useCodexCore } from './useCodexCore'
 import { yoloModeSettings } from './yoloMode'
@@ -21,6 +22,7 @@ afterEach(cleanup)
 
 it.each([
   { error: new Error('request rejected'), expectedSandbox: 'workspace-write' },
+  { error: new ThreadModelSettingsSaveError('disk full'), expectedSandbox: 'danger-full-access' },
   { error: new ThreadPermissionsSaveError('disk full'), expectedSandbox: 'danger-full-access' },
 ])('keeps the UI consistent with the server after $error.message', async ({ error, expectedSandbox }) => {
   const { result } = renderHook(() => useCodexCore())

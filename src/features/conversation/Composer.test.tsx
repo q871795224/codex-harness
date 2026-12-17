@@ -497,3 +497,17 @@ it('does not move the caret back when typing a Skill trigger before the file-sel
   expect(input.selectionStart).toBe(8)
   search.mockRestore(); load.mockRestore(); raf.mockRestore()
 })
+
+it('preserves a saved model that is missing from the refreshed catalog', () => {
+  const sol = {
+    id: 'sol', model: 'sol', displayName: 'Sol', description: '', hidden: false, isDefault: true,
+    defaultReasoningEffort: 'medium', inputModalities: ['text'],
+    supportedReasoningEfforts: [{ reasoningEffort: 'medium', description: '' }],
+  }
+  const changed = vi.fn()
+  render(<Composer {...props} models={[sol]} settings={{ ...props.settings, model: 'astra' }} onSettingsChange={changed} />)
+  const select = screen.getByRole<HTMLSelectElement>('combobox', { name: '模型' })
+  expect(select.value).toBe('astra')
+  expect(select.selectedOptions[0].textContent).toBe('astra（当前不可用）')
+  expect(changed).not.toHaveBeenCalled()
+})

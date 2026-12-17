@@ -3,6 +3,7 @@ import type { ApprovalPolicy, CodexConfig, CodexModel, McpRuntimeStatus, McpServ
 import { runtime } from '../../core/runtime/bridge'
 import { appServer } from '../../core/runtime/appServerClient'
 import { ThreadPermissionsSaveError } from '../../core/runtime/threadPermissions'
+import { ThreadModelSettingsSaveError } from '../../core/runtime/threadModelSettings'
 import { startupRuntimeStatus } from './mcpStatus'
 
 export type { ThreadCodexSettings } from '../../core/domain/codex'
@@ -104,7 +105,7 @@ export function useCodexCore(persistThreadSettings = appServer.updateThreadSetti
     setThreadSettings((current) => settingsEqual(current[threadId], next) ? current : { ...current, [threadId]: next })
   }, [defaults, models])
 
-  const updateThreadSettings = useCallback(async (threadId: string, patch: Partial<ThreadCodexSettings>, saveAsDefault = true) => {
+  const updateThreadSettings = useCallback(async (threadId: string, patch: Partial<ThreadCodexSettings>, saveAsDefault = false) => {
     setError(null)
     const previous = threadSettings[threadId] ?? defaults
     const next = normalizeThreadSettings({ ...previous, ...patch }, models)
@@ -121,7 +122,7 @@ export function useCodexCore(persistThreadSettings = appServer.updateThreadSetti
         ...(patch.sandboxMode !== undefined ? { sandboxPolicy: sandboxPolicy(next.sandboxMode) } : {}),
       })
     } catch (nextError) {
-      if (!(nextError instanceof ThreadPermissionsSaveError)) {
+      if (!(nextError instanceof ThreadPermissionsSaveError) && !(nextError instanceof ThreadModelSettingsSaveError)) {
         setThreadSettings((current) => ({ ...current, [threadId]: previous }))
       }
       setError(messageOf(nextError))
