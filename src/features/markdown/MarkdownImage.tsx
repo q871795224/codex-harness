@@ -23,7 +23,14 @@ export function imageSource(src: string): { kind: 'local' | 'remote'; value: str
   }
 }
 
-export function MarkdownImage({ src = '', alt = '', title, cwd, fallback }: { src?: string; alt?: string; title?: string; cwd?: string; fallback?: ReactNode }) {
+export function MarkdownImage({ src = '', localPath, alt = '', title, cwd, fallback }: {
+  src?: string
+  localPath?: string
+  alt?: string
+  title?: string
+  cwd?: string
+  fallback?: ReactNode
+}) {
   const [url, setUrl] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -39,7 +46,7 @@ export function MarkdownImage({ src = '', alt = '', title, cwd, fallback }: { sr
     setLoaded(false)
     setError(null)
     setExpanded(false)
-    const source = imageSource(src)
+    const source = localPath === undefined ? imageSource(src) : { kind: 'local', value: localPath }
     if (!source) {
       setError('不支持此图片地址')
       return
@@ -58,7 +65,7 @@ export function MarkdownImage({ src = '', alt = '', title, cwd, fallback }: { sr
       cancelled = true
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [src, cwd])
+  }, [src, localPath, cwd])
 
   useEffect(() => {
     if (!expanded) return

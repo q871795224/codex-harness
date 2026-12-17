@@ -91,6 +91,21 @@ describe('destination hint', () => {
     const { container } = render(<MarkdownLink href="https://x.com/docs" cwd="/repo">文档</MarkdownLink>)
     expect(container.querySelector('.link-destination')?.textContent).toBe(' (https://x.com/docs)')
   })
+
+  it.each(['git.garena.com', 'space.shopee.io', 'space.test.shopee.io'])('shows only the label for %s', (host) => {
+    const href = `https://${host}/docs`
+    runtime.openExternalUrl.mockResolvedValue(undefined)
+    render(<MarkdownLink href={href} cwd="/repo">文档</MarkdownLink>)
+    const link = screen.getByRole('link', { name: '文档' })
+    expect(link.getAttribute('title')).toBe(href)
+    fireEvent.click(link)
+    expect(runtime.openExternalUrl).toHaveBeenCalledWith(href)
+  })
+
+  it.each(['https://git.garena.com.example/docs', 'https://space.shopee.io@example.com/docs'])('shows the destination for lookalike URLs %s', (href) => {
+    const { container } = render(<MarkdownLink href={href} cwd="/repo">文档</MarkdownLink>)
+    expect(container.querySelector('.link-destination')?.textContent).toBe(` (${href})`)
+  })
 })
 
 describe('markdown links', () => {

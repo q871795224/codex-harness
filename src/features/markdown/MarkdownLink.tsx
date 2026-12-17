@@ -32,12 +32,16 @@ export function MarkdownLink({ href, children, cwd, ...props }: ComponentPropsWi
       {children}
     </button>
   )
-  if (!href || !isOpenableExternalUrl(href)) return <span className="local-link-label" title={href}>{children || href}</span>
-  const showDestination = cwd !== undefined && markdownLinkLabel(children) !== decodeHrefForCompare(href)
+  const external = href ? openableExternalUrl(href) : null
+  if (!href || !external) return <span className="local-link-label" title={href}>{children || href}</span>
+  const compact = (external.protocol === 'http:' || external.protocol === 'https:')
+    && COMPACT_LINK_HOSTS.has(external.hostname)
+  const showDestination = !compact && cwd !== undefined && markdownLinkLabel(children) !== decodeHrefForCompare(href)
   return (
     <a
       href={href}
       {...props}
+      title={compact ? [href, props.title].filter(Boolean).join('\n') : props.title}
       rel="noreferrer"
       onClick={(event) => {
         event.preventDefault()
@@ -105,11 +109,17 @@ function decodeHrefForCompare(href: string): string {
 }
 
 const OPENABLE_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'seatalk:'])
+const COMPACT_LINK_HOSTS = new Set(['git.garena.com', 'space.shopee.io', 'space.test.shopee.io'])
+
+function openableExternalUrl(value: string): URL | null {
+  try {
+    const url = new URL(value)
+    return OPENABLE_EXTERNAL_PROTOCOLS.has(url.protocol) ? url : null
+  } catch {
+    return null
+  }
+}
 
 export function isOpenableExternalUrl(value: string): boolean {
-  try {
-    return OPENABLE_EXTERNAL_PROTOCOLS.has(new URL(value).protocol)
-  } catch {
-    return false
-  }
+  return openableExternalUrl(value) !== null
 }
