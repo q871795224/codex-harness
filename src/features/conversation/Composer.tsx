@@ -207,7 +207,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
   const previousFocusRequestRef = useRef(focusRequest)
   const onDraftChangeRef = useRef(onDraftChange)
   const completionProvidersRef = useRef(completionProviders)
-  const selectedModel = models.find((model) => model.model === settings.model) ?? models[0] ?? null
+  const selectedModel = models.find((model) => model.model === settings.model) ?? null
   const selectedSuperbotModel = superbotModels.find(model => model.id === superbotSettings?.model)
   const selectedClaudeModel = findClaudeModel(claudeModels, claudeSettings?.model, claudeSettings?.modelOption)
   const fastTier = fastServiceTier(selectedModel)
@@ -946,6 +946,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
             {actions?.({ disabled: disabled || busy, insertSkillPrompt })}
             {provider === 'codex' && <div className="model-effort-control">
               <select value={settings.model} disabled={settingsLocked || models.length === 0} onChange={(event) => updateSettings({ model: event.target.value })} aria-label="模型" title={selectedModel?.description ?? '模型'}>
+                {!selectedModel && settings.model && <option value={settings.model}>{settings.model}（当前不可用）</option>}
                 {models.map((model) => <option key={model.id} value={model.model}>{model.displayName}</option>)}
               </select>
               <span className="composer-effort" data-effort={effortTone}>

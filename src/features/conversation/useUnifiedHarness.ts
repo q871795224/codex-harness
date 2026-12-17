@@ -518,6 +518,7 @@ export function useUnifiedHarness() {
     selectedThreadId,
     currentThread,
     currentDetail,
+    isCurrentNewDraft: selectedProvider === 'codex' && selectedThreadId === codex.selectedThreadId && codex.isCurrentNewDraft,
     automaticWorkspace: selectedProvider === 'claude' ? Boolean(claudeRouting.automatic[selectedThreadId ?? '']) : codex.automaticWorkspace,
     currentRoute: selectedProvider === 'claude' ? claudeRouting.records[selectedThreadId ?? ''] ?? null : codex.currentRoute,
     giveRouteFeedback: (id: string, accurate: boolean, actual: string | null = null) => id.startsWith('claude:') ? claudeRouting.feedback(id, accurate, actual) : codex.giveRouteFeedback(id, accurate, actual),
