@@ -653,3 +653,21 @@ it('starts the hidden assistant in YOLO and routes its follow-ups through the na
   await act(async () => { await result.current.assistantThread.send(id, input, 'interject') })
   expect(appServer.steerTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: id, expectedTurnId: 'assistant-turn', input }))
 })
+
+it('never treats a historical session with temporarily empty detail as a new Radar draft', async () => {
+  const { result } = await ready()
+  const onEvent = vi.mocked(runtime.listenEvents).mock.calls.at(-1)![0]
+  // Background settings notifications can create detail before history arrives.
+  act(() => onEvent({ method: 'thread/settings/updated', params: {
+    threadId: 'active', threadSettings: { cwd: '/repo', model: 'astra', effort: 'medium' },
+  } }))
+  const resumed = deferred<ReturnType<typeof resumeResponse>>()
+  vi.mocked(appServer.resumeThread).mockReturnValueOnce(resumed.promise)
+  let selection!: Promise<void>
+  act(() => { selection = result.current.selectThread('active') })
+  await waitFor(() => expect(result.current.selectedThreadId).toBe('active'))
+  expect(result.current.currentDetail?.items).toEqual([])
+  expect(result.current.isCurrentNewDraft).toBe(false)
+  await act(async () => { resumed.resolve(resumeResponse('active')); await selection })
+  expect(result.current.isCurrentNewDraft).toBe(false)
+})

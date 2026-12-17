@@ -142,3 +142,14 @@ it('sends the compatible effort when switching away from a model with Persistent
     threadId: 'switch-effort', model: 'gpt-6.2-sol', effort: 'high',
   })
 })
+
+it('keeps a manual unsent selection local to its session without changing global defaults', async () => {
+  const { result } = renderHook(() => useCodexCore())
+  await waitFor(() => expect(result.current.loading).toBe(false))
+  const defaults = result.current.defaults
+  await act(async () => { await result.current.updateThreadSettings('a', { model: 'gpt-6.2-sol' }) })
+  expect(result.current.settingsForThread('a').model).toBe('gpt-6.2-sol')
+  expect(result.current.settingsForThread('b')).toEqual(defaults)
+  expect(result.current.defaults).toEqual(defaults)
+  expect(appServer.writeConfigValue).not.toHaveBeenCalled()
+})
