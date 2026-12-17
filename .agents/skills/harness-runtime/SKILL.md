@@ -18,7 +18,8 @@ python3 /absolute/path/to/harness-runtime/harnessctl.py capabilities
 
 - 管理设置、Router、工作区/会话、插件、项目元数据、通知或排查SeaTalk连接：读[管理操作](references/management.md)。`settings list`给出当前可编辑的字段、范围和生效时间；`capabilities`确认实际支持的方法。
 - 查找或读取 Codex / Claude 历史会话、用户提供 `harness-message://` 引用：读[会话历史与消息定位](references/messages.md)。用 `sessions search` 查会话标题、`sessions history ID` 分页读正文，已有引用用 `messages get REF` 精确回查；给用户会话入口时用 `[标题](codex-harness://session?thread=URL编码后的会话ID)`，点击打开。跨 Provider 读取共用这套 CLI，不要求用户先复制旧消息引用。
-- 用户要的结果仍依赖外部回复、构建、审批或资源就绪时，结束当前轮前读[异步等待](references/async-waits.md)，登记等待并回读状态。若用户只要求发送、提交或启动，确认该操作结果即可。优先使用受控等待。单独跟踪流水线用 CI，已获得合并授权、需要等 GitLab CI 和审批齐备后续跑时用 gitlab-merge-ready。自定义任务由 Harness 向用户确认后才激活。
+- 用户只要求发送、提交或启动时，确认操作结果即可。需要继续跟进时，先判断还有哪些动作能推进目标，在授权范围内先做。缺少人工操作、权限或决策时，先查明解决路径，需要用户授权或选择时给出具体方案并询问。不得用登记等待代替解决阻塞。
+- 仅当外部流程已经启动且无需 Agent 再采取行动就能继续推进，或用户明确要求监控或定时唤醒时，才读[异步等待](references/async-waits.md)，选择能观察目标条件的工具登记并回读状态。优先使用受控等待。单独跟踪流水线用 CI，已获得合并授权且需等 GitLab MR 满足合并条件后续跑时用 gitlab-merge-ready。自定义任务由 Harness 向用户确认后才激活。
 - 读取或维护项目正文、决定、待办及历史：使用已提供的项目工具；Codex 与 Claude 由宿主解析当前项目，不通过 Skill 或 CLI 传递身份。这里的`projects`只管理元数据。
 
 ## 执行与回读
