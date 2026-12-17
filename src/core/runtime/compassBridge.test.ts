@@ -26,3 +26,11 @@ it('uses the bounded input correction command with a typed edit response', async
   expect(await runtime.correctInput({ text: '智能访问', context: '只读上下文' })).toEqual(edits)
   expect(invoke).toHaveBeenLastCalledWith('input_correction', { input: { text: '智能访问', context: '只读上下文' } })
 })
+
+it('passes correction trace metadata beside the bounded model input', async () => {
+  const input = { text: '智能访问', context: '前文' }
+  const trace = { attemptId: 'attempt-1', threadId: 'thread-1' }
+  vi.mocked(invoke).mockResolvedValueOnce([])
+  await runtime.correctInput(input, trace)
+  expect(invoke).toHaveBeenLastCalledWith('input_correction', { input, ...trace })
+})

@@ -152,7 +152,7 @@ export interface RelayDispatchPromptSettings {
 }
 
 export const runtime = {
-  correctInput: (input: ModelCorrectionInput) => invoke<ModelReplacement[]>('input_correction', { input }),
+  correctInput: (input: ModelCorrectionInput, diagnostic?: { attemptId: string; threadId: string }) => invoke<ModelReplacement[]>('input_correction', { input, ...diagnostic }),
   projectOnboardingRequests: () => invoke<StoredOnboardingRequest[]>('project_onboarding_requests'),
   projectDocPendingOnboardings: () => invoke<Array<OnboardingReceipt & {requestId: string; threadId: string; name: string}>>('project_doc_pending_onboardings'),
   projectDocCommitOnboarding: (input: OnboardingCommit) => invoke<OnboardingReceipt>('project_doc_commit_onboarding', { input }),
