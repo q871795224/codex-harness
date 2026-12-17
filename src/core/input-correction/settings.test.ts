@@ -17,7 +17,7 @@ it('restores disabled options and never writes when storage failed to load', asy
   expect(runtime.setAppState).not.toHaveBeenCalled()
   vi.mocked(runtime.getAppState).mockResolvedValue(JSON.stringify({ enabled: false, quotes: false, rules: [] }))
   await addReplacement('绘画 → 会话')
-  expect(JSON.parse(vi.mocked(runtime.setAppState).mock.calls[0][1])).toEqual({ enabled: false, quotes: false, rules: [{ from: '绘画', to: '会话' }] })
+  expect(JSON.parse(vi.mocked(runtime.setAppState).mock.calls[0][1])).toEqual({ enabled: false, quotes: false, modelEnabled: false, rules: [{ from: '绘画', to: '会话' }] })
 })
 it('rejects duplicate source mappings without writing', async () => {
   const { saveCorrectionSettings } = await import('./settings')

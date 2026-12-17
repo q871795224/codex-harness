@@ -47,6 +47,16 @@ pnpm build
 
 自动测试使用临时目录和模拟素材，不读取真实宠物目录、不下载原画包。素材、窗口与权限的实现入口见 [desktop-pet.md](desktop-pet.md)。
 
+## 输入纠正
+
+```bash
+pnpm exec vitest run src/core/input-correction src/features/conversation/InputCorrection.test.tsx src/features/conversation/ModelInputCorrection.test.tsx src/features/settings/InputCorrectionSettings.test.tsx src/core/runtime/compassBridge.test.ts
+(cd src-tauri && cargo test --lib input_correction)
+python3 tools/input-correction/scoring.py
+```
+
+模型测试使用延迟/失败的假 bridge，不调用真实 Compass 或读取真实凭据。覆盖分句与尾段停顿、句子版本/边界、后文继续输入、前文插入、旧文恢复、立即发送与会话切换、IME 延后应用、粘贴遮蔽、删除后手动恢复、选区及高亮。Rust 校验固定 Gemini low 参数，以及真实评测里出现过的版本、sync/async、仓库重命名和不可见字符误改。修改链路仍须执行 `pnpm build`；真实模型评测属于显式运行的离线工具，不进常规CI，见 [实验记录](../docs/experiments/input-correction-20261217.md)。
+
 ## 输入法诊断
 
 主会话与助理共用输入框通过现有 `recordClientDiagnostic` 写入轮转日志，`area` 为 `composer-ime`。记录组合输入生命周期、相关 `beforeinput` / `input`、焦点、Enter/Escape/Tab，以及未由原生 input 观察到的 React 文本更新（`value.updated`）。`context` 带输入框随机 ID、会话 ID 外层关联、事件顺序号和观察时间；只保留长度、光标位置、组合状态及三种单引号数量，不记录正文、组合输入内容或普通按键。普通非组合输入不逐键记录，含单引号的输入例外。每个输入框每 10 秒最多 200 条，下一条可写记录的 `suppressed` 表示省略条数；日志中断、事件缺口和单引号数量本身都不能直接归因于输入法。

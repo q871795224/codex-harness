@@ -17,6 +17,7 @@ mod codex_analytics;
 mod codex_radar;
 mod codex_update;
 mod compass;
+mod input_correction;
 mod secrets;
 mod diagnostics;
 mod desktop_pet;
@@ -932,6 +933,11 @@ fn compass_save_model(state: State<'_, AppState>, model: String) -> Result<Strin
     let model = compass::validate_model(&model)?;
     state.store.set_app_state(compass::MODEL_KEY, model)?;
     Ok(model.to_owned())
+}
+
+#[tauri::command]
+async fn input_correction(input: input_correction::Input) -> Result<Vec<input_correction::Replacement>, String> {
+    input_correction::correct(&store::harness_data_dir()?.join("secrets"), input).await
 }
 
 #[tauri::command]
@@ -1899,6 +1905,7 @@ pub fn run() {
             compass_save_key,
             compass_save_model,
             compass_probe,
+            input_correction,
             open_diagnostics_directory,
             runtime_versions,
             codex_update_status,

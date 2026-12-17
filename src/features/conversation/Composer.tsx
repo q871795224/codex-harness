@@ -188,7 +188,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
     setCollapsedPastes(pastes)
     setText(next)
     setCursor(nextCursor)
-  }, !standaloneAssistant)
+  }, !standaloneAssistant, threadId ?? '')
   useEffect(() => { if (correction.revision > 0) setCorrectionFeedbackVisible(true) }, [correction.revision])
   useEffect(() => onMessageAccepted?.((acceptedId) => {
     if (acceptedId !== threadId) return
@@ -366,6 +366,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
     if (sameComposerDraft(currentDraftRef.current, initialDraft)) return
     const empty = { text: '', attachments: [], collapsedPastes: [] }
     if (!sameComposerDraft(currentDraftRef.current, previous ?? empty)) return
+    correction.cancel()
     setText(initialDraft.text)
     setAttachments(initialDraft.attachments)
     setCollapsedPastes(initialDraft.collapsedPastes)
@@ -375,6 +376,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
     if (previousConsumedDraft.current === consumedDraft) return
     previousConsumedDraft.current = consumedDraft
     if (!sameComposerDraft(currentDraftRef.current, consumedDraft)) return
+    correction.cancel()
     setText('')
     setCollapsedPastes([])
     setAttachments([])
@@ -543,6 +545,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
       }
     }
     if (!sameComposerDraft(currentDraftRef.current, sentDraft)) return
+    correction.cancel()
     setText('')
     setCollapsedPastes([])
     setAttachments([])
@@ -555,6 +558,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
   // onSend 包括发送后的绑定落盘；在整个流程结束前不接受重复提交。
   const submit = async () => {
     if (submittingRef.current) return
+    correction.cancel()
     submittingRef.current = true
     setSubmitting(true)
     try {
@@ -576,6 +580,8 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
     if (!trigger) return
     if (suggestion.kind === 'plugin') {
       const body = suggestion.insertText ?? ''
+      if (suggestion.collapseAsPaste) correction.cancel()
+      else correction.notePaste(trigger.start, trigger.end, body)
       const next = suggestion.collapseAsPaste
         ? (() => {
           const stripped = replaceComposerTrigger(text, trigger, '')
@@ -673,6 +679,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
         setActionError(`Skill ${skillName} 未启用或不可用。`)
         return false
       }
+      correction.notePaste(0, 0, prompt.trim())
       const nextText = insertComposerPrompt(text, prompt)
       const offset = text.trim() ? prompt.trim().length + 2 : 0
       setCollapsedPastes((current) => current.map((paste) => ({
@@ -779,8 +786,8 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
             setSuggestionsDismissed(false)
             setAttachments((current) => current.filter((item) => item.kind !== 'skill' || nextPastes.some((paste) => paste.reference?.path === item.path) || hasSkillMarker(nextText, item.name)))
           }}
-          onCompositionStart={() => setComposing(true)}
-          onCompositionEnd={() => { setComposing(false); correction.noteInput() }}
+          onCompositionStart={() => { correction.compositionStart(); setComposing(true) }}
+          onCompositionEnd={() => { correction.compositionEnd(); setComposing(false); correction.noteInput() }}
           onPaste={(event) => {
             if (clipboardHasImage(event.clipboardData)) {
               event.preventDefault()
@@ -1013,6 +1020,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
                 onClose={() => { setDelayMenuOpen(false); sendButtonRef.current?.focus() }}
                 onSelect={(minutes) => {
                   setDelayMenuOpen(false)
+                  correction.cancel()
                   onScheduleSend?.(minutes, submission.input, followUpMode, submission.references, titleSourceText(text, collapsedPastes))
                 }}
               />}

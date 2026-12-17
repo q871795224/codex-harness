@@ -72,6 +72,10 @@
 - 调用方显式提供 state 和 questions；不自动携带会话、加载记忆或触发模型调用。结果保留答案、usage 和费用，缺失费用与零费用分开表示；不持久化或记录输入、回答、密钥。
 - 这是独立的决策服务，不接入聊天 Provider 或绕过 App Server 的 Skill/MCP 管理。后续插件使用需通过 extension service 契约接入。
 
+## 输入纠正
+
+共享 Composer 在原有本地词库之外提供可选的 Compass Gemini 分句纠正，经过 bridge 与固定原生客户端，不经聊天 Provider 或插件。草稿按句版本检查、前后文遮蔽、发送同步失效、回写与双重保护约定见 [input-correction.md](input-correction.md)，评测和未来更换模型入口见 [实验记录](../docs/experiments/input-correction-20261217.md)。
+
 ## 会话自动命名
 
 - Codex 和 Claude 会话共用核心的只读 Codex 临时会话生成标题。Composer 单独提供排除项目背景卡的命名输入，普通粘贴内容保留；项目正文由主会话按需通过工具读取。

@@ -135,14 +135,45 @@ async fn request(
     api: Api,
     prompt: &str,
 ) -> Result<String, String> {
-    let body = serde_json::to_vec(&api.payload(&config.model, prompt))
-        .map_err(|_| "无法编码 Compass 请求")?;
+    request_payload(
+        base_url,
+        config,
+        api,
+        api.payload(&config.model, prompt),
+        Duration::from_secs(30),
+    )
+    .await
+}
+
+pub(crate) async fn chat(
+    secrets: &Path,
+    model: &str,
+    mut payload: Value,
+    timeout: Duration,
+) -> Result<String, String> {
+    let path = secrets.to_owned();
+    let model = model.to_owned();
+    let config = tauri::async_runtime::spawn_blocking(move || load_config(&path, &model))
+        .await
+        .map_err(|_| "无法读取 Compass 设置")??;
+    payload["model"] = json!(config.model);
+    request_payload(BASE_URL, &config, Api::ChatCompletions, payload, timeout).await
+}
+
+async fn request_payload(
+    base_url: &str,
+    config: &Config,
+    api: Api,
+    payload: Value,
+    timeout: Duration,
+) -> Result<String, String> {
+    let body = serde_json::to_vec(&payload).map_err(|_| "无法编码 Compass 请求")?;
     if body.len() > MAX_BODY {
         return Err("Compass 请求超过 1 MiB 限制".into());
     }
     let client = Client::builder()
         .connect_timeout(Duration::from_secs(5))
-        .timeout(Duration::from_secs(30))
+        .timeout(timeout)
         .redirect(Policy::none())
         .build()
         .map_err(|_| "无法初始化 Compass HTTP 客户端")?;

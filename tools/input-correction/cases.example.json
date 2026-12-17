@@ -1,0 +1,5 @@
+[
+  {"id":"synthetic-1","text":"我以经收到消息。","context":"","expected":[{"before":"以经","alternatives":["已经"],"category":"错词"}]},
+  {"id":"synthetic-2","text":"请检察一下拼写。","context":"正在检查文字输入。","expected":[{"before":"检察","alternatives":["检查"],"category":"错词"}]},
+  {"id":"synthetic-control","text":"保持这段文字。","context":"","expected":[]}
+]

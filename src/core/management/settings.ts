@@ -23,7 +23,7 @@ export const settingsCatalog = {
   router: { fields: { backend: 'codex | decision2', model: 'Codex模型名', effort: 'Codex推理强度', tokenBudget: '2048–32768', feedbackCount: '0–10', feedbackRule: 'relevant | recent', descriptions: '工作区root到手填用途的对象，按键合并；null删除该项' }, effect: '下次路由/简介生成生效；不会自动重新生成缓存' },
   memory: { fields: { model: '模型名，空字符串跟随默认', effort: '推理强度', prompt: '非空提示词', maxTurns: '0–10000，0全部', budgetPercent: '1–100', contextWindowTokens: '0跟随配置或1024–10000000' }, effect: '下次记忆提炼生效' },
   history: { fields: { loading: 'on-demand | eager', maxResponseMiB: '16–1024' }, effect: '加载方式下次打开会话生效；响应上限重启Harness生效' },
-  inputCorrection: { fields: { enabled: 'boolean', quotes: 'boolean', rules: '{from,to}数组，整体替换词库' }, effect: '立即应用' },
+  inputCorrection: { fields: { enabled: 'boolean', quotes: 'boolean', modelEnabled: 'boolean，启用后将手输/语音草稿片段发送到Compass', rules: '{from,to}数组，整体替换词库' }, effect: '立即应用' },
 } as const
 export type SettingsGroup = keyof typeof settingsCatalog
 export function settingsGroup(value: unknown): SettingsGroup {
@@ -143,7 +143,7 @@ export async function updateSettings(group: SettingsGroup, patch: Record<string,
     case 'history': expected = await saveHistorySettings({ ...await loadHistorySettings(), ...patch }); stateKey = HISTORY_SETTINGS_KEY; break
     case 'inputCorrection': {
       await loadCorrectionSettings(); const next = { ...readCorrectionSettings(), ...patch }
-      boolean(next.enabled, 'enabled'); boolean(next.quotes, 'quotes')
+      boolean(next.enabled, 'enabled'); boolean(next.quotes, 'quotes'); boolean(next.modelEnabled, 'modelEnabled')
       if (!Array.isArray(next.rules)) throw new Error('rules 必须是数组')
       for (const rule of next.rules) { keys(object(rule), ['from', 'to']); string(rule.from, 'from', 4000); string(rule.to, 'to', 4000) }
       await saveCorrectionSettings(next); expected = readCorrectionSettings(); stateKey = CORRECTION_KEY; break
