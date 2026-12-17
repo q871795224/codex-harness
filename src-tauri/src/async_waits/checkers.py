@@ -101,7 +101,16 @@ def gitlab_merge_request_status(api, target):
         return 'waiting', f'CI #{pipeline_id} 仍有作业在执行或排队'
     if ci_state in GITLAB_CI_ACTIVE:
         return 'waiting', f'CI #{pipeline_id}：{ci_state}'
-    if ci_state != 'success':
+    ci_summary = f'CI #{pipeline_id} 通过'
+    if ci_state in {'canceled', 'skipped'}:
+        project = api('')
+        required = project.get('only_allow_merge_if_pipeline_succeeds')
+        skipped_allowed = (ci_state == 'skipped' and required is True
+                           and project.get('allow_merge_on_skipped_pipeline') is True)
+        if required is not False and not skipped_allowed:
+            return 'needsAttention', f'CI #{pipeline_id}：{ci_state}，未确认项目允许合并'
+        ci_summary = f'CI #{pipeline_id}：{ci_state}（项目允许）'
+    elif ci_state != 'success':
         return 'needsAttention', f'CI #{pipeline_id}：{ci_state}'
 
     rules = api(f'{path}/approval_state')['rules']
@@ -119,14 +128,15 @@ def gitlab_merge_request_status(api, target):
         return 'waiting', f'等待 GitLab 更新合并状态：{merge_state}'
     if merge_state not in {'mergeable', 'can_be_merged'}:
         return 'needsAttention', f'GitLab 合并状态：{merge_state or "unknown"}'
-    return 'ready', f'CI #{pipeline_id} 通过，审批和合并条件满足'
+    return 'ready', f'{ci_summary}，审批和合并条件满足'
 
 
 def gitlab_merge_ready(spec, query):
     project = urllib.parse.quote(spec['project'], safe='')
 
     def api(path):
-        return json.loads(query('gitlab-api', ['api', 'GET', f'projects/{project}/{path}']))
+        endpoint = f'projects/{project}' + (f'/{path}' if path else '')
+        return json.loads(query('gitlab-api', ['api', 'GET', endpoint]))
 
     targets = spec['mergeRequests']
     with concurrent.futures.ThreadPoolExecutor(max_workers=len(targets)) as pool:

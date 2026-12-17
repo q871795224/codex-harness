@@ -30,6 +30,8 @@ class GitlabMergeReadyTest(unittest.TestCase):
     def check(self):
         def query(cli, args):
             self.assertEqual((cli, args[:2]), ('gitlab-api', ['api', 'GET']))
+            if args[2] == 'projects/group%2Frepo':
+                return json.dumps(self.responses['project'])
             self.assertTrue(args[2].startswith('projects/group%2Frepo/'))
             return json.dumps(self.responses[args[2].removeprefix('projects/group%2Frepo/')])
         return checkers.main(self.spec, query)
@@ -56,6 +58,40 @@ class GitlabMergeReadyTest(unittest.TestCase):
         self.assertEqual(ready['status'], 'ready')
         self.assertIn('!1 CI #11', ready['summary'])
         self.assertIn('!2 CI #12', ready['summary'])
+
+    def test_optional_canceled_pipeline_still_requires_approval_and_mergeability(self):
+        self.responses['project'] = dict(only_allow_merge_if_pipeline_succeeds=False)
+        mr = self.responses['merge_requests/1']
+        mr['head_pipeline']['status'] = 'canceled'
+        rule = self.responses['merge_requests/1/approval_state']['rules'][0]
+        rule['approved'] = False
+        self.assertIn('等待 GitLab 审批', self.check()['summary'])
+        rule['approved'] = True
+        mr['detailed_merge_status'] = 'ci_must_pass'
+        self.assertEqual(self.check()['status'], 'waiting')
+        mr['detailed_merge_status'] = 'mergeable'
+        ready = self.check()
+        self.assertEqual(ready['status'], 'ready')
+        self.assertIn('CI #11：canceled', ready['summary'])
+        mr['head_pipeline']['sha'] = 'c'*40
+        self.assertEqual(self.check()['status'], 'needsAttention')
+
+    def test_skipped_exception_does_not_cover_canceled_or_unknown_policy(self):
+        pipeline = self.responses['merge_requests/1']['head_pipeline']
+        for state, required, allow_skipped, expected in [
+            ('canceled', True, True, 'needsAttention'),
+            ('canceled', None, False, 'needsAttention'),
+            ('skipped', None, True, 'needsAttention'),
+            ('skipped', True, False, 'needsAttention'),
+            ('skipped', True, True, 'ready'),
+            ('skipped', False, False, 'ready'),
+            ('manual', False, True, 'needsAttention'),
+        ]:
+            with self.subTest(state=state, required=required, allow_skipped=allow_skipped):
+                pipeline['status'] = state
+                self.responses['project'] = dict(only_allow_merge_if_pipeline_succeeds=required,
+                                                 allow_merge_on_skipped_pipeline=allow_skipped)
+                self.assertEqual(self.check()['status'], expected)
 
     def test_pauses_on_failed_pipeline_with_no_active_jobs(self):
         self.responses['merge_requests/1']['head_pipeline']['status'] = 'pending'
