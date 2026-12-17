@@ -383,6 +383,7 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .user-message { display: flex; flex-direction: column; align-items: flex-end; }
 .user-message .message-label { margin-right: 4px; }
 .user-bubble { max-width: 78%; overflow-wrap: anywhere; padding: 10px 13px; border-radius: 12px 12px 3px 12px; background: #eff2fa; color: #292d37; white-space: pre-wrap; word-break: break-word; font-size: 15px; line-height: 1.68; }
+.user-image-preview { margin-top: 8px; }
 .user-attachments { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }.user-attachments:first-child { margin-top: 0; }.user-attachments span { display: flex; align-items: center; gap: 5px; max-width: 260px; overflow: hidden; padding: 3px 7px; border: 1px solid #d7ddec; border-radius: 6px; background: rgba(255, 255, 255, .55); color: #596372; font-size: 11px; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 .markdown-body { min-width: 0; overflow-wrap: anywhere; color: #262932; word-break: break-word; font-size: 15px; line-height: 1.62; }
 .markdown-body > :first-child { margin-top: 0; }
