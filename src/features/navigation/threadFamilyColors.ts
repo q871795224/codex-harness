@@ -1,8 +1,8 @@
 import type { Thread } from '../../core/domain/codex'
 
 // Alternate distant hues so neighboring families remain distinct under a subtle tint.
-// Rose, violet, green, blue, yellow, cyan, orange.
-export const THREAD_FAMILY_HUES = [0, 280, 132, 224, 50, 184, 28] as const
+// Blue, green, violet, yellow, cyan. Avoid red, which suggests execution failure.
+export const THREAD_FAMILY_HUES = [224, 132, 280, 50, 184] as const
 
 /** Keep family colors through sorting, filtering and workspace/provider navigation. */
 export function threadFamilyColors(threads: Thread[], previous: ReadonlyMap<string, number> = new Map()) {
@@ -10,6 +10,7 @@ export function threadFamilyColors(threads: Thread[], previous: ReadonlyMap<stri
   const familyByThread = new Map<string, string>()
   const providers = new Map<string, string>()
   for (const thread of threads) {
+    if (!thread.harnessRelay && !thread.harnessRelayParent) continue
     let root = thread
     const visited = new Set([thread.id])
     while (root.harnessRelayParent && !visited.has(root.harnessRelayParent)) {

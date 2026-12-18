@@ -847,13 +847,14 @@ function ThreadList({
         const badge = resolveThreadBadge(thread, states[thread.id]?.badge ?? null, workingThreadIds[thread.id] === true, waitingThreadIds[thread.id] === true)
         const pinned = pinnedThreadIds.includes(thread.id)
         const numberHint = threadNumberById.get(thread.id)
+        const familyColor = familyColors.get(thread.id)
         return (
           <div className="thread-row-shell" key={thread.id}>
             <button
               type="button"
               data-thread-sort-id={thread.id}
-              className={`thread-row thread-family ${nested ? 'relay-child ' : ''}${selectedThreadId === thread.id ? 'selected' : ''} ${manualSort && !nested ? 'manual-sort' : ''}${pinned ? ' pinned' : ''}${draggedThreadId === thread.id ? ' dragging' : ''}${threadDrop?.id === thread.id && draggedThreadId !== thread.id ? ` drop-${threadDrop.edge}` : ''}`}
-              style={{ '--thread-family-hue': THREAD_FAMILY_HUES[familyColors.get(thread.id) ?? 0] } as CSSProperties}
+              className={`thread-row ${familyColor !== undefined ? 'thread-family ' : ''}${nested ? 'relay-child ' : ''}${selectedThreadId === thread.id ? 'selected' : ''} ${manualSort && !nested ? 'manual-sort' : ''}${pinned ? ' pinned' : ''}${draggedThreadId === thread.id ? ' dragging' : ''}${threadDrop?.id === thread.id && draggedThreadId !== thread.id ? ` drop-${threadDrop.edge}` : ''}`}
+              style={familyColor === undefined ? undefined : { '--thread-family-hue': THREAD_FAMILY_HUES[familyColor] } as CSSProperties}
               onClick={(event) => {
                 if (suppressClick()) event.preventDefault()
                 else onSelect(thread.id)
