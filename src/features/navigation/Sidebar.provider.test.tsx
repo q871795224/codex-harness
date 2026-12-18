@@ -131,17 +131,24 @@ describe('sidebar conversation controls', () => {
   it.each(['list', 'workspace'] as const)('shares parent tints across providers and workspaces in %s layout', navigationLayout => {
     const make = (id: string, extra: Partial<Thread> = {}): Thread => ({ id, name: id, preview: '', cwd: '/repo', createdAt: 1, updatedAt: 1, recencyAt: 1,
       status: { type: 'idle' }, ephemeral: false, canAcceptDirectInput: false, ...extra })
-    const threads = [make('parent'), make('other'), make('claude:parent', { provider: 'claude' }), make('child', { harnessRelayParent: 'claude:parent', cwd: '/elsewhere' })]
+    const threads = [make('plain'), make('parent', { harnessRelay: true }), make('other', { harnessRelay: true }), make('claude:parent', { provider: 'claude', harnessRelay: true }), make('child', { harnessRelayParent: 'claude:parent', cwd: '/elsewhere' })]
     const base = { ...props(), threads, navigationLayout, sidebarUnpinnedCount: 10 }
     const { container, rerender } = render(<Sidebar {...base} selectedThreadId="child" />)
     const hue = (id: string) => (container.querySelector(`[data-thread-sort-id="${id}"]`) as HTMLElement).style.getPropertyValue('--thread-family-hue')
     const original = threads.map(t => hue(t.id))
+    expect(hue('plain')).toBe('')
+    expect(container.querySelector('[data-thread-sort-id="plain"]')?.classList.contains('thread-family')).toBe(false)
     expect(hue('parent')).not.toBe(hue('other'))
     expect(hue('claude:parent')).toBe(hue('child'))
     expect(hue('parent')).toBe(hue('claude:parent'))
     rerender(<Sidebar {...base} threads={[...threads].reverse()} selectedThreadId="parent" pinnedThreadIds={['other']} />)
     expect(threads.map(t => hue(t.id))).toEqual(original)
     expect(container.querySelector('[data-thread-sort-id="parent"]')?.classList.contains('selected')).toBe(true)
+    rerender(<Sidebar {...base} selectedThreadId="plain" />)
+    const plain = container.querySelector('[data-thread-sort-id="plain"]')!
+    expect(plain.classList.contains('selected')).toBe(true)
+    expect(plain.classList.contains('thread-family')).toBe(false)
+    expect(hue('plain')).toBe('')
   })
 
   it('keeps the short Superbot group label and identifies SeaTalk sessions', () => {

@@ -50,8 +50,8 @@ pnpm exec vite --host 127.0.0.1 --port 1468 --strictPort
 
 ## 侧栏会话家族配色
 
-在端口 1472 启动 Vite，打开 `/tests/visual/sidebar-family-colors.html`；`?theme=dark` 切深色，`?layout=workspace` 切工作区布局。
+在端口 1473 启动 Vite，打开 `/tests/visual/sidebar-family-colors.html`；`?theme=dark` 切深色，`?layout=workspace` 切工作区布局。
 页面使用生产 `Sidebar`、`ConversationHeader`、`ConversationView` 和 `Composer`，只有会话与对话使用示例数据，不连接原生运行时或模型。
 
 创建 `output/playwright/sidebar-family-colors/` 后，通过独立 Playwright session 执行 `run-code --filename tests/visual/verify-sidebar-family-colors.js`。
-检查每个 Provider 的七色分配、父子继承、跨 Provider 色板复用、hover、选中态、键盘焦点、工作区布局，以及 1280px / 980px 的深浅主题边界。截图输出到该目录，已验收的 1280px 深浅主题截图保存在 `docs/review/sidebar-session-family-colors/`。
+检查每个 Provider 的路由组配色、普通会话默认背景和选中态、父子继承、跨 Provider 色板复用、hover、选中态、键盘焦点、工作区布局，以及 1280px / 980px 的深浅主题边界。截图输出到该目录，1280px 深浅主题截图保存在 `docs/review/sidebar-session-family-colors/`。
