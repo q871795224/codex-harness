@@ -451,6 +451,7 @@ fn message_turns(messages: &[Value], pending: Option<&str>, intro: Option<&Intro
                 match intro {
                     Some(marker) => marker.strip(text),
                     None => text.strip_prefix(SUPERBOT_PREFIX)
+                        .or_else(|| text.strip_prefix("【Harness 子会话】直接完成下面的任务；需要信息或授权时说明，不扩大授权。"))
                         .and_then(|body| body.strip_prefix("\n\n")).unwrap_or(text),
                 }
             } else {

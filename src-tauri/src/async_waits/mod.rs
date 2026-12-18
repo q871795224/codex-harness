@@ -281,11 +281,21 @@ impl WaitTransport for ProviderWaitTransport {
         thread: &'a str,
         turn: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Result<Option<crate::relay_sessions::TurnReport>, String>> {
-        if thread.starts_with(crate::relay_superbot::PREFIX) {
-            Box::pin(self.cloud.report(&self.codex, thread, turn))
-        } else {
-            Box::pin(crate::relay_sessions::finished_turn(&self.codex, thread, turn))
-        }
+        Box::pin(async move {
+            let report = if thread.starts_with(crate::relay_superbot::PREFIX) {
+                self.cloud.report(&self.codex, thread, turn).await?
+            } else {
+                crate::relay_sessions::finished_turn(&self.codex, thread, turn).await?
+            };
+            if let Some(result) = &report {
+                let chars = result.reply.trim().chars().count();
+                self.codex.diagnostics.record("info", "relay", "report.ready", serde_json::json!({
+                    "child": thread, "childTurn": turn, "replyChars": chars,
+                    "clipped": chars > crate::relay_sessions::CALLBACK_REPLY_CHARS,
+                }));
+            }
+            Ok(report)
+        })
     }
 }
 
