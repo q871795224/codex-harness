@@ -53,6 +53,7 @@ import { relativeTime, truncate } from '../../core/domain/format'
 import { resolveThreadBadge } from './threadBadge'
 import { visibleThreadOrder, visibleThreads } from './visibleThreads'
 import { relayTree, withRelayChildren } from './relayTree'
+import { threadFamilyColors, THREAD_FAMILY_HUES } from './threadFamilyColors'
 import type { ClaudeRuntimeStatus } from '../../core/claude/types'
 import { NumberBadge } from '../../components/NumberBadge'
 import { useModifierKey } from '../../hooks/useModifierKey'
@@ -290,6 +291,9 @@ export function Sidebar({
   // Relay children are nested under their parent row instead of their own workspace group.
   const tree = useMemo(() => relayTree(orderedThreads), [orderedThreads])
   const rootThreads = tree.roots
+  const familyAssignments = useRef(new Map<string, number>())
+  const familyColors = useMemo(() => threadFamilyColors(orderedThreads, familyAssignments.current), [orderedThreads])
+  useEffect(() => { familyAssignments.current = familyColors.assignments }, [familyColors])
 
   const orderedWorkspaces = useMemo(
     () => sortWorkspaces(workspaces, workspaceSort, threads, threadRoots, pinnedWorkspaceRoots),
@@ -450,6 +454,7 @@ export function Sidebar({
     <ThreadList
       threads={items}
       relayChildren={tree.childrenOf}
+      familyColors={familyColors.colors}
       states={threadStates}
       workingThreadIds={workingThreadIds}
       waitingThreadIds={waitingThreadIds}
@@ -805,9 +810,11 @@ function ThreadList({
   showNumberHint,
   threadNumberById,
   relayChildren,
+  familyColors,
 }: {
   threads: Thread[]
   relayChildren?: Map<string, Thread[]>
+  familyColors: Map<string, number>
   states: Record<string, ThreadUiState>
   workingThreadIds: Record<string, boolean>
   waitingThreadIds: Record<string, boolean>
@@ -845,7 +852,8 @@ function ThreadList({
             <button
               type="button"
               data-thread-sort-id={thread.id}
-              className={`thread-row ${nested ? 'relay-child ' : ''}${selectedThreadId === thread.id ? 'selected' : ''} ${manualSort && !nested ? 'manual-sort' : ''}${pinned ? ' pinned' : ''}${draggedThreadId === thread.id ? ' dragging' : ''}${threadDrop?.id === thread.id && draggedThreadId !== thread.id ? ` drop-${threadDrop.edge}` : ''}`}
+              className={`thread-row thread-family ${nested ? 'relay-child ' : ''}${selectedThreadId === thread.id ? 'selected' : ''} ${manualSort && !nested ? 'manual-sort' : ''}${pinned ? ' pinned' : ''}${draggedThreadId === thread.id ? ' dragging' : ''}${threadDrop?.id === thread.id && draggedThreadId !== thread.id ? ` drop-${threadDrop.edge}` : ''}`}
+              style={{ '--thread-family-hue': THREAD_FAMILY_HUES[familyColors.get(thread.id) ?? 0] } as CSSProperties}
               onClick={(event) => {
                 if (suppressClick()) event.preventDefault()
                 else onSelect(thread.id)

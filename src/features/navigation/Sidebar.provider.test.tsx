@@ -128,6 +128,22 @@ describe('sidebar conversation controls', () => {
     expect(rows[2].classList.contains('relay-child')).toBe(true)
     expect(base.onVisibleThreadOrder).toHaveBeenLastCalledWith(['plain', 'claude:relay', 'child'])
   })
+  it.each(['list', 'workspace'] as const)('shares parent tints across providers and workspaces in %s layout', navigationLayout => {
+    const make = (id: string, extra: Partial<Thread> = {}): Thread => ({ id, name: id, preview: '', cwd: '/repo', createdAt: 1, updatedAt: 1, recencyAt: 1,
+      status: { type: 'idle' }, ephemeral: false, canAcceptDirectInput: false, ...extra })
+    const threads = [make('parent'), make('other'), make('claude:parent', { provider: 'claude' }), make('child', { harnessRelayParent: 'claude:parent', cwd: '/elsewhere' })]
+    const base = { ...props(), threads, navigationLayout, sidebarUnpinnedCount: 10 }
+    const { container, rerender } = render(<Sidebar {...base} selectedThreadId="child" />)
+    const hue = (id: string) => (container.querySelector(`[data-thread-sort-id="${id}"]`) as HTMLElement).style.getPropertyValue('--thread-family-hue')
+    const original = threads.map(t => hue(t.id))
+    expect(hue('parent')).not.toBe(hue('other'))
+    expect(hue('claude:parent')).toBe(hue('child'))
+    expect(hue('parent')).toBe(hue('claude:parent'))
+    rerender(<Sidebar {...base} threads={[...threads].reverse()} selectedThreadId="parent" pinnedThreadIds={['other']} />)
+    expect(threads.map(t => hue(t.id))).toEqual(original)
+    expect(container.querySelector('[data-thread-sort-id="parent"]')?.classList.contains('selected')).toBe(true)
+  })
+
   it('keeps the short Superbot group label and identifies SeaTalk sessions', () => {
     const base = props()
     const normal = { id:'normal', title:'Normal chat', status:'active',read_only:false, created_at:'2026-11-17T08:00:00Z',updated_at:'2026-11-17T08:00:00Z' } as SuperbotSession
