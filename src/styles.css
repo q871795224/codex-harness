@@ -1274,6 +1274,14 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .relay-dock-parent-title { display: flex; align-items: center; gap: 6px; min-width: 0; line-height: 1.5; }
 .relay-dock-parent-title > .status-dot.empty { display: none; }
 .app-shell[data-theme='dark'] .relay-dock { --relay-text: #a8b0bd; --relay-muted: #89929f; --relay-border: #393e47; --relay-hover: #262b34; --relay-surface: #1f2228; }
+/* Family tint keeps hover/selection in the same hue in either theme. */
+.app-shell { --thread-family-saturation: 62%; --thread-family-lightness: 60%; --thread-family-alpha: .10; --thread-family-hover-alpha: .14; --thread-family-selected-alpha: .18; --thread-family-border-alpha: .25; --thread-family-text: #282c34; --thread-family-selected-text: #17191f; }
+.app-shell[data-theme='dark'] { --thread-family-saturation: 68%; --thread-family-lightness: 68%; --thread-family-alpha: .10; --thread-family-hover-alpha: .14; --thread-family-selected-alpha: .18; --thread-family-border-alpha: .22; --thread-family-text: #d7dae1; --thread-family-selected-text: #f3f4f7; }
+.app-shell[data-theme] .thread-row.thread-family { background: hsl(var(--thread-family-hue) var(--thread-family-saturation) var(--thread-family-lightness) / var(--thread-family-alpha)); color: var(--thread-family-text); }
+.app-shell[data-theme] .thread-row-shell:hover .thread-row.thread-family:not(.selected) { background: hsl(var(--thread-family-hue) var(--thread-family-saturation) var(--thread-family-lightness) / var(--thread-family-hover-alpha)); color: var(--thread-family-text); }
+.app-shell[data-theme] .thread-row.thread-family.selected { background: hsl(var(--thread-family-hue) var(--thread-family-saturation) var(--thread-family-lightness) / var(--thread-family-selected-alpha)); color: var(--thread-family-selected-text); box-shadow: inset 0 0 0 1px hsl(var(--thread-family-hue) 32% 56% / var(--thread-family-border-alpha)); }
+.app-shell[data-theme] .thread-row.thread-family:focus-visible { outline: 2px solid #7087e8; outline-offset: -2px; }
+.app-shell[data-theme] .thread-row.thread-family.relay-child::before { border-color: hsl(var(--thread-family-hue) 28% 56% / var(--thread-family-border-alpha)); }
 .thread-row.relay-child { padding-left: 22px; }
 .thread-row.relay-child::before { position: absolute; top: 4px; bottom: 4px; left: 12px; border-left: 1px solid #dfe3e8; content: ''; }
 .quick-action-trigger svg:last-child { color: #8e97a3; }

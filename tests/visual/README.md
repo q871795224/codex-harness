@@ -47,3 +47,11 @@ pnpm exec vite --host 127.0.0.1 --port 1468 --strictPort
 在端口 1469 启动 Vite，打开 `tests/visual/claude-p1.html`。默认是自动选择工作区；`?scene=routed` 显示反馈和 fork，`?scene=wait` 显示 Claude 异步任务与自定义确认；`&theme=dark` 切深色。
 
 页面使用生产组件和内存 bridge fixture，不连接模型或原生调度。创建 `output/claude-p1/` 后运行 `run-code --filename tests/visual/verify-claude-p1.js`，检查现有入口在 Claude 下的显示、跳转、反馈与深浅主题窄窗口边界。真实 fork 和任务派发由独立的 SDK / 原生测试验证。
+
+## 侧栏会话家族配色
+
+在端口 1472 启动 Vite，打开 `/tests/visual/sidebar-family-colors.html`；`?theme=dark` 切深色，`?layout=workspace` 切工作区布局。
+页面使用生产 `Sidebar`、`ConversationHeader`、`ConversationView` 和 `Composer`，只有会话与对话使用示例数据，不连接原生运行时或模型。
+
+创建 `output/playwright/sidebar-family-colors/` 后，通过独立 Playwright session 执行 `run-code --filename tests/visual/verify-sidebar-family-colors.js`。
+检查每个 Provider 的七色分配、父子继承、跨 Provider 色板复用、hover、选中态、键盘焦点、工作区布局，以及 1280px / 980px 的深浅主题边界。截图输出到该目录，已验收的 1280px 深浅主题截图保存在 `docs/review/sidebar-session-family-colors/`。
