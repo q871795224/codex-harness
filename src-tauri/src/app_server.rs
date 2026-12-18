@@ -113,7 +113,7 @@ struct PendingRequest {
 
 pub struct AppServerManager {
     app: AppHandle,
-    diagnostics: Arc<DiagnosticLog>,
+    pub(crate) diagnostics: Arc<DiagnosticLog>,
     analytics: CodexAnalytics,
     ownership: Arc<TurnOwnership>,
     runtime_skill: crate::runtime_skill::RuntimeSkill,
@@ -130,7 +130,7 @@ pub(crate) enum WaitThreadState {
     Unavailable,
     Ready(Value),
 }
-fn wait_thread_unavailable(value: &Value) -> bool {
+pub(crate) fn wait_thread_unavailable(value: &Value) -> bool {
     value.pointer("/thread/ephemeral") == Some(&Value::Bool(true))
         || value
             .pointer("/thread/path")
@@ -458,7 +458,6 @@ impl AppServerManager {
             self.restore_relay_instructions(&mut params).await?;
         }
         let register_tools = method == "thread/start" && params["ephemeral"] != true
-            && !relay_start
             && !is_assistant_cwd(&params, assistant_workspace.as_deref());
         if register_tools {
             let tools = params.as_object_mut().ok_or("thread/start 参数无效")?
@@ -503,7 +502,18 @@ impl AppServerManager {
                 .transpose()?.unwrap_or(false);
         if relay_input {
             crate::relay_sessions::skills::route_selections(&mut params);
+            if method == "turn/start" {
+                if let Ok(hint) = crate::relay_sessions::unread_hint(&self.state, params["threadId"].as_str().unwrap_or_default()) {
+                    if let Some(input) = params["input"].as_array_mut().filter(|_| !hint.is_empty()) {
+                        input.push(json!({"type":"text","text":hint,"text_elements":[]}));
+                    }
+                }
+            }
         }
+        let direct = if !relay_input && (matches!(method.as_str(), "turn/steer" | "thread/queue/start") ||
+            (method == "turn/start" && matches!(params["turnTrigger"].as_str(), None | Some("seatalk")))) {
+            params["threadId"].as_str().map(|id| (id.to_owned(), params["expectedTurnId"].as_str().map(str::to_owned)))
+        } else { None };
         let runtime_load = if !relay_input && crate::runtime_skill::should_load(&method, params["turnTrigger"].as_str()) {
             let thread = params["threadId"].as_str().ok_or("turn/start 缺少 threadId")?;
             let load = self.runtime_skill.prepare(&resolved_codex_home()?, thread)?;
@@ -546,6 +556,13 @@ impl AppServerManager {
             }
         }
         if let Ok(response) = &mut result {
+            if let Some((thread, expected)) = direct {
+                if let Some(turn) = response.pointer("/turn/id").and_then(Value::as_str).or(expected.as_deref()) {
+                    if crate::relay_sessions::direct_input(&self.state, &thread, turn).is_err() {
+                        self.diagnostics.record("warning","relay","direct_input.unavailable",json!({"threadId":thread,"turnId":turn}));
+                    }
+                }
+            }
             if archived_listing {
                 if self.annotate_archive_times(response).await.is_err() {
                     // Keep history accessible if a future Codex schema changes;
@@ -636,6 +653,12 @@ impl AppServerManager {
             .await.map_err(|error| error.to_string())??;
         archive_metadata::annotate(response, &times);
         Ok(())
+    }
+
+    pub(crate) async fn has_pending_request(&self, thread: &str) -> Result<bool, String> {
+        let connection = self.connection().await?;
+        let requests = connection.server_requests.lock().await;
+        Ok(requests.values().any(|request| request["params"]["threadId"] == thread))
     }
 
     pub async fn pending_user_input(&self, thread: &str, turn: &str, request_id: &str) -> Result<Option<Value>, String> {

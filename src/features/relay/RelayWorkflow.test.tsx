@@ -25,7 +25,7 @@ const dispatch = {
   callbackPreview: {
     single: 'Harness 路由回调：以下子会话完成了你派出的任务。\n\n## 子会话「{{子会话标题}}」\nthreadId: {{子会话 ID}}\n状态：已完成\n{{子会话最终回复}}',
     batch: 'Harness 路由回调：以下子会话完成了你派出的任务。\n\n## 子会话「{{子会话标题}}」\nthreadId: {{子会话 ID}}\n状态：已完成\n{{子会话最终回复}}\n\n## 子会话「{{另一个子会话标题}}」\nthreadId: {{另一个子会话 ID}}\n状态：已完成\n{{另一个子会话最终回复}}',
-    replyLimitChars: 1500,
+    replyLimitChars: 4000,
   },
 }
 
@@ -170,7 +170,7 @@ it('shows the callback assembly without editing or re-running it', async () => {
   const message = await screen.findByRole('region', { name: '回调消息预览' })
   expect(message.querySelector('pre')?.textContent).toBe(dispatch.callbackPreview.single)
   expect(screen.getByText(/Decision 2B/)).toBeTruthy()
-  expect(screen.getByText(/1,500 个字符/)).toBeTruthy()
+  expect(screen.getByText(/4,000 个字符.*harness_session_read/)).toBeTruthy()
   expect(within(message).getByText('turn/start.input')).toBeTruthy()
   expect(screen.getByText('同一轮派出多个子会话').nextElementSibling?.textContent).toBe(dispatch.callbackPreview.batch)
   expect(screen.queryByRole('textbox')).toBeNull()

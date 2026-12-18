@@ -97,7 +97,22 @@ struct AppState {
 #[tauri::command]
 async fn superbot_request(state: State<'_, AppState>, request: superbot::Request) -> Result<Value, String> {
     let home = std::env::var_os("HOME").ok_or("无法定位用户目录")?;
+    let change = match &request {
+        superbot::Request::Send { id, .. } => Some((format!("{}{id}", relay_superbot::PREFIX), None)),
+        superbot::Request::Archive { id, archived } => Some((format!("{}{id}", relay_superbot::PREFIX), Some(*archived))),
+        _ => None,
+    };
     let mut result = state.superbot.request(&std::path::PathBuf::from(home).join(".multica/config.json"), request).await?;
+    // A failed local marker must not turn an accepted remote send into a retry.
+    if let Some((thread, archive)) = change {
+        if let Some(archived) = archive {
+            if relay_sessions::parent_of(&state.store, &thread).ok().flatten().is_some() {
+                let _ = state.store.set_app_state(&format!("relayArchived:{thread}"), if archived { "1" } else { "0" });
+            }
+        } else if let Some(turn) = result["task_id"].as_str() {
+            let _ = relay_sessions::direct_input(&state.store, &thread, turn);
+        }
+    }
     state.cloud_relay.annotate(&mut result)?;
     Ok(result)
 }

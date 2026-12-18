@@ -145,13 +145,17 @@ impl ClaudeRuntime {
                 let session = self.state.claude_session(session_id)?
                     .filter(|session| !session.archived)
                     .ok_or("Claude 路由会话已归档或不存在")?;
+                let hint = crate::relay_sessions::unread_hint(&self.state, session_id).unwrap_or_default();
                 params["cwd"] = json!(session.cwd);
                 params["providerSessionId"] = json!(session.provider_session_id);
-                params["projectTools"] = crate::relay_sessions::definitions();
+                params["projectTools"] = crate::relay_sessions::parent_tools();
                 let skills = self.app_server.relay_skills(&session.cwd).await;
                 let base = crate::relay_sessions::parent_instructions(&self.state)?;
                 params["relayInstructions"] = json!(skills.instructions(&base));
                 crate::relay_sessions::skills::route_selections(&mut params);
+                if let Some(input) = params["input"].as_array_mut().filter(|_| !hint.is_empty()) {
+                    input.push(json!({"type":"text","text":hint}));
+                }
             } else {
                 let session = self.state.claude_session(session_id)?
                     .filter(|session| !session.archived)
@@ -443,7 +447,10 @@ impl ClaudeRuntime {
                     );
                     continue;
                 };
-                if message["method"] == "relay/toolCall" {
+                // Existing daemons route every tool on a relay query to relay/toolCall.
+                let relay_project = message["method"] == "relay/toolCall"
+                    && message["params"]["tool"].as_str().is_some_and(|name| name.starts_with("harness_project_"));
+                if message["method"] == "relay/toolCall" && !relay_project {
                     let lifetime = wait_lifetime.subscribe();
                     let relay = app.try_state::<Arc<crate::relay_sessions::RelaySessions>>()
                         .map(|state| state.inner().clone());
@@ -460,7 +467,7 @@ impl ClaudeRuntime {
                     });
                     continue;
                 }
-                if message["method"] == "project/toolCall" {
+                if message["method"] == "project/toolCall" || relay_project {
                     let tools = project_tools.clone();
                     let connection = tool_connection.clone();
                     tauri::async_runtime::spawn(async move {
