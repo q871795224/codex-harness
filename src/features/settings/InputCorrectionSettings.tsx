@@ -38,7 +38,7 @@ export function InputCorrectionSettings() {
     <div className="settings-row-list">
       <label className="settings-row"><span>自动替换关键词</span><input type="checkbox" checked={settings.enabled} disabled={busy || loading} onChange={(event) => void toggle({ enabled: event.target.checked })} /></label>
       <label className="settings-row"><span>中文正文引号配对<small>修正双引号的方向与中文样式，代码和路径保持原样。</small></span><input type="checkbox" checked={settings.quotes} disabled={busy || loading} onChange={(event) => void toggle({ quotes: event.target.checked })} /></label>
-      <label className="settings-row"><span>模型纠正<small>开启后，手输和语音草稿按句发送到公司 Compass（{CORRECTION_MODEL}）。粘贴内容、代码和路径会遮蔽；发送消息无需等待纠正。</small></span><input aria-label="模型纠正" type="checkbox" checked={settings.modelEnabled === true} disabled={busy || loading} onChange={(event) => void toggle({ modelEnabled: event.target.checked })} /></label>
+      <label className="settings-row"><span>模型纠正<small>开启后，手输和语音草稿遇到标点或换行时按句发送到公司 Compass（{CORRECTION_MODEL}）。汉字按字、英文按词计数，至少 4 个才检查。粘贴内容、代码和路径会遮蔽。发送消息无需等待纠正。</small></span><input aria-label="模型纠正" type="checkbox" checked={settings.modelEnabled === true} disabled={busy || loading} onChange={(event) => void toggle({ modelEnabled: event.target.checked })} /></label>
     </div>
     <p>{hasKey ? '复用已保存的 Compass API Key。' : '尚未配置密钥，请到 Compass 设置中保存。'}模型纠正默认关闭，不更改 Compass 通用模型。</p>
     <button type="button" disabled={busy || loading || !hasKey} onClick={() => {

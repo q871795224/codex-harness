@@ -160,6 +160,19 @@ pub(crate) async fn chat(
     request_payload(BASE_URL, &config, Api::ChatCompletions, payload, timeout).await
 }
 
+fn http_client() -> Result<&'static Client, String> {
+    static CLIENT: std::sync::LazyLock<Result<Client, reqwest::Error>> =
+        std::sync::LazyLock::new(|| {
+            Client::builder()
+                .connect_timeout(Duration::from_secs(5))
+                .redirect(Policy::none())
+                .build()
+        });
+    CLIENT
+        .as_ref()
+        .map_err(|_| "无法初始化 Compass HTTP 客户端".to_owned())
+}
+
 async fn request_payload(
     base_url: &str,
     config: &Config,
@@ -171,14 +184,9 @@ async fn request_payload(
     if body.len() > MAX_BODY {
         return Err("Compass 请求超过 1 MiB 限制".into());
     }
-    let client = Client::builder()
-        .connect_timeout(Duration::from_secs(5))
-        .timeout(timeout)
-        .redirect(Policy::none())
-        .build()
-        .map_err(|_| "无法初始化 Compass HTTP 客户端")?;
-    let mut response = client
+    let mut response = http_client()?
         .post(format!("{}/{}", base_url, api.path()))
+        .timeout(timeout)
         .bearer_auth(&config.api_key)
         .header("Content-Type", "application/json")
         .body(body)
@@ -213,6 +221,11 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn reuses_compass_client() {
+        assert!(std::ptr::eq(http_client().unwrap(), http_client().unwrap()));
+    }
 
     fn config() -> Config {
         Config {
