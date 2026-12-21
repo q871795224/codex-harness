@@ -1,6 +1,6 @@
 import type { ProjectDocService } from '../project-docs/types'
 import type { ProjectOnboardingService, OnboardingPorts, OnboardingState, StoredOnboardingRequest } from './types'
-import { chunkHistory, historySummaryPrompt, onboardingPrompt, parsePlan } from './prompt'
+import { chunkHistory, historySummaryPrompt, onboardingPrompt, parsePlan, ONBOARDING_OUTPUT_SCHEMA } from './prompt'
 import { watchProjectVersion, withAbort } from './versionWatch'
 
 export function createProjectOnboarding(ports: OnboardingPorts, docs: ProjectDocService): ProjectOnboardingService {
@@ -87,11 +87,12 @@ export function createProjectOnboarding(ports: OnboardingPorts, docs: ProjectDoc
       const target = selection.mode === 'join' ? await ports.project(card.projectId) : null
       if (target && (!target.consistent || target.content.length > 180_000)) throw new Error('目标文档过长或存在协议外修改，请先检查或人工精简后重试')
       if (target) version = watchProjectVersion(docs, target.projectId, target.currentSeq)
-      const run = async (prompt: string) => {
+      const run = async (prompt: string, outputSchema?: object) => {
         await writes.get(card.id)
         await version?.check()
         return withAbort(docs.generateArchive({ workspaceRoot: source.cwd, prompt,
-          model: settings.model, effort: settings.effort, signal: version?.signal }), version?.signal)
+          model: settings.model, effort: settings.effort, signal: version?.signal,
+          ...(outputSchema ? { outputSchema } : {}) }), version?.signal)
       }
       let chunks = chunkHistory(history)
       update({ phase: 'running', messages: history.length, chunks: chunks.length, completedChunks: 0, detail: '正在整理会话结论' })
@@ -107,7 +108,7 @@ export function createProjectOnboarding(ports: OnboardingPorts, docs: ProjectDoc
         if (chunks.length > 1 && chunks.join('').length >= previousLength) throw new Error('分段历史未能缩短，请重试；未丢弃历史内容')
       }
       update({ detail: '正在生成项目记忆' })
-      const plan = parsePlan(await run(onboardingPrompt(chunks[0], target, card.name)))
+      const plan = parsePlan(await run(onboardingPrompt(chunks[0], target, card.name), ONBOARDING_OUTPUT_SCHEMA))
       if (!target && !plan.status) throw new Error('新项目整理结果缺少概况')
       await version?.check()
       version?.stop()
