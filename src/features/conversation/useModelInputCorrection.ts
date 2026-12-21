@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { diagnosticErrorCode, runtime } from '../../core/runtime/bridge'
-import { MODEL_IDLE_MS, MODEL_INTERVAL_MS, CORRECTION_MODEL, ModelCorrectionDraft, type CorrectionTicket, type ModelReplacement } from '../../core/input-correction/model'
+import { MODEL_INTERVAL_MS, CORRECTION_MODEL, ModelCorrectionDraft, type CorrectionTicket, type ModelReplacement } from '../../core/input-correction/model'
 import type { Correction, Range } from '../../core/input-correction/engine'
 
 interface Trace { attemptId: string; threadId: string }
@@ -31,7 +31,6 @@ export function useModelInputCorrection(options: Options) {
   const typing = useRef(false)
   const ime = useRef(false)
   const alive = useRef(true)
-  const lastInput = useRef(0)
   const nextRequest = useRef(0)
   const deferred = useRef<{ ticket: CorrectionTicket; proposals: ModelReplacement[]; trace: Trace } | null>(null)
   const [wake, setWake] = useState(0)
@@ -80,13 +79,12 @@ export function useModelInputCorrection(options: Options) {
       timer = setTimeout(() => setWake(value => value + 1), nextRequest.current - now)
     } else {
       draft.current.update(options.text, options.blocked())
-      const idle = now - lastInput.current >= MODEL_IDLE_MS
-      const ticket = draft.current.next(idle)
+      const ticket = draft.current.next()
       if (ticket) {
         active.current = true
         nextRequest.current = now + MODEL_INTERVAL_MS
         const trace = { attemptId: crypto.randomUUID(), threadId: options.scope }
-        record(trace, 'request.started', undefined, { fragmentChars: ticket.input.text.length, nearbyChars: ticket.input.context.length, idle })
+        record(trace, 'request.started', undefined, { fragmentChars: ticket.input.text.length, nearbyChars: ticket.input.context.length })
         void runtime.correctInput(ticket.input, trace).then(proposals => {
           record(trace, 'request.completed', undefined, { proposalCount: proposals.length }, Date.now() - now)
           apply(ticket, proposals, trace)
@@ -97,8 +95,6 @@ export function useModelInputCorrection(options: Options) {
           active.current = false
           if (alive.current) setWake(value => value + 1)
         })
-      } else if (!idle) {
-        timer = setTimeout(() => setWake(value => value + 1), MODEL_IDLE_MS - (now - lastInput.current))
       }
     }
     return () => { if (timer) clearTimeout(timer) }
@@ -106,8 +102,8 @@ export function useModelInputCorrection(options: Options) {
 
   return {
     cancel,
-    noteInput: () => { typing.current = true; lastInput.current = Date.now() },
+    noteInput: () => { typing.current = true },
     compositionStart: () => { ime.current = true },
-    compositionEnd: () => { ime.current = false; typing.current = true; lastInput.current = Date.now() },
+    compositionEnd: () => { ime.current = false; typing.current = true },
   }
 }
