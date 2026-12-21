@@ -67,10 +67,6 @@ export function useInputCorrection(text: string, composing: boolean, disabled: b
     }, edit)
     textarea.current.focus()
   }
-  const model = useModelInputCorrection({
-    text, scope, composing, disabled, enabled: loaded && settings.modelEnabled === true,
-    blocked: () => [...latest.current.ranges, ...latest.current.edits, ...pasted.current], textarea, apply: commit,
-  })
   useLayoutEffect(() => {
     setEdits([]); pasted.current = []; pending.current = false; nextPaste.current = null
     previous.current = text; pendingSelection.current = null
@@ -110,6 +106,12 @@ export function useInputCorrection(text: string, composing: boolean, disabled: b
     }, 600)
     return () => clearTimeout(timer)
   }, [text, composing, disabled, settings, textarea, loaded, scope])
+  // Reconcile the user's edit first. On compositionend the model effect may
+  // commit a deferred correction before React renders its new textarea value.
+  const model = useModelInputCorrection({
+    text, scope, composing, disabled, enabled: loaded && settings.modelEnabled === true,
+    blocked: () => [...latest.current.ranges, ...latest.current.edits, ...pasted.current], textarea, apply: commit,
+  })
   // Derive ranges for this render too, so highlights never lag a user edit by one frame.
   const visibleEdits = previous.current === text ? edits : moveCorrections(previous.current, text, edits)
   return { edits: visibleEdits, undo, revision, error, cancel: () => { pending.current = false; model.cancel() }, compositionStart: model.compositionStart, compositionEnd: model.compositionEnd, noteInput: () => { pending.current = !nextPaste.current; if (pending.current) model.noteInput() }, notePaste: (start: number, _end: number, content: string) => { pending.current = false; model.cancel(); nextPaste.current = { start, end: start + content.length } } }
