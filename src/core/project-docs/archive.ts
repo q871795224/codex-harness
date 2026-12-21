@@ -51,6 +51,7 @@ export async function generateProjectArchive(input: ProjectArchiveInput): Promis
       threadId, clientUserMessageId: crypto.randomUUID(), input: [textInput(prompt)],
       cwd, runtimeWorkspaceRoots: [cwd], effort,
       approvalPolicy: 'never', sandboxPolicy: { type: 'readOnly', networkAccess: false },
+      ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
       turnTrigger: 'quick-agent',
     })
     turnId = started.turn.id

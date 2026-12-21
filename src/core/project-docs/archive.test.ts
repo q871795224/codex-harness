@@ -37,6 +37,7 @@ it('uses an ephemeral thread and returns only its final draft from live events',
     config: expect.objectContaining({ 'features.memories': false, project_doc_max_bytes: 0 }),
   }))
   expect(appServer.startTurn).toHaveBeenCalledWith(expect.objectContaining({ effort: 'low', input: [expect.objectContaining({ text: input.prompt })] }))
+  expect(vi.mocked(appServer.startTurn).mock.calls[0][0]).not.toHaveProperty('outputSchema')
   expect(appServer.unsubscribeThread).toHaveBeenCalledWith('temporary')
   expect(unlisten).toHaveBeenCalledOnce()
   expect(appServer.interruptTurn).not.toHaveBeenCalled()
@@ -106,4 +107,11 @@ it('interrupts a late-started turn and releases its thread after cancellation', 
   expect(appServer.unsubscribeThread).toHaveBeenCalledWith('temporary')
   expect(unlisten).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('forwards the requested output schema to turn/start', async () => {
+  const outputSchema = { type: 'object', additionalProperties: false, required: ['status'], properties: { status: { type: 'string' } } }
+  vi.mocked(appServer.startTurn).mockResolvedValue({ turn: turn('completed', [{ type: 'agentMessage', text: '{"status":"ok"}' }]) })
+  expect(await createProjectDocService().generateArchive({ ...input, outputSchema })).toBe('{"status":"ok"}')
+  expect(appServer.startTurn).toHaveBeenCalledWith(expect.objectContaining({ outputSchema }))
 })
