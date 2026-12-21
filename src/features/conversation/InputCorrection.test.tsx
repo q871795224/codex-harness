@@ -39,7 +39,7 @@ it('preserves a backwards selection while corrections before it change length', 
   expect(editor.selectionDirection).toBe('backward')
 })
 
-it('keeps only a feedback box above the editor and retains later typing', async () => {
+it('shows corrections and feedback above the editor and retains later typing', async () => {
   await act(async () => { render(<Composer {...props} />) })
   expect(screen.queryByRole('textbox', { name: '纠正反馈' })).toBeNull()
   fireEvent.change(input(), { target: { value: '哈尼斯绘画绘画' } })
@@ -151,6 +151,7 @@ it('dismisses feedback on the same accepted-message event as Router and project 
   await settle()
   await act(async () => { fireEvent.keyDown(input(), { key: 'Enter' }) })
   expect(input().value).toBe('')
+  expect(screen.queryByRole('list', { name: '纠正记录' })).toBeNull()
   // Successful queue insertion and draft consumption are not server acceptance.
   expect(screen.getByRole('textbox', { name: '纠正反馈' })).toBeTruthy()
   act(() => { listeners.forEach((listener) => listener('another-thread')) })
@@ -168,6 +169,7 @@ it('keeps feedback visible when sending fails', async () => {
   await act(async () => { fireEvent.keyDown(input(), { key: 'Enter' }) })
   expect(screen.getByRole('textbox', { name: '纠正反馈' })).toBeTruthy()
   expect(input().value).toBe('会话')
+  expect(screen.getByRole('list', { name: '纠正记录' })).toBeTruthy()
 })
 
 it('corrects Superbot input and hides feedback only after its message is accepted', async () => {
@@ -182,4 +184,33 @@ it('corrects Superbot input and hides feedback only after its message is accepte
   expect(screen.getByRole('textbox', { name: '纠正反馈' })).toBeTruthy()
   act(() => accepted('superbot:one'))
   expect(screen.queryByRole('textbox', { name: '纠正反馈' })).toBeNull()
+})
+
+it('undoes a specific occurrence, remaps the others and protects the restored text', async () => {
+  await act(async () => render(<Composer {...props} />))
+  const editor = input()
+  fireEvent.change(editor, { target: { value: '哈尼斯绘画绘画' } })
+  await settle()
+  expect(screen.getAllByRole('listitem')).toHaveLength(3)
+  editor.setSelectionRange(9, 11, 'backward')
+  fireEvent.click(screen.getByRole('button', { name: '撤销第 1 处纠正' }))
+  expect(editor.value).toBe('哈尼斯会话会话')
+  expect([editor.selectionStart, editor.selectionEnd, editor.selectionDirection]).toEqual([5, 7, 'backward'])
+  fireEvent.click(screen.getByRole('button', { name: '撤销第 2 处纠正' }))
+  expect(editor.value).toBe('哈尼斯会话绘画')
+  fireEvent.change(editor, { target: { value: editor.value + '，绘画' } })
+  await settle()
+  expect(editor.value).toBe('哈尼斯会话绘画，会话')
+  expect(screen.getAllByRole('listitem')).toHaveLength(2)
+})
+
+it('drops correction records on session change without persisting them in drafts', async () => {
+  const onDraftChange = vi.fn()
+  const { rerender } = await act(async () => render(<Composer {...props} threadId="one" onDraftChange={onDraftChange} />))
+  fireEvent.change(input(), { target: { value: '绘画' } })
+  await settle()
+  expect(screen.getByRole('list', { name: '纠正记录' })).toBeTruthy()
+  expect(onDraftChange.mock.calls.at(-1)?.[0]).toEqual({ text: '会话', collapsedPastes: [], attachments: [] })
+  rerender(<Composer {...props} threadId="two" onDraftChange={onDraftChange} />)
+  expect(screen.queryByRole('list', { name: '纠正记录' })).toBeNull()
 })

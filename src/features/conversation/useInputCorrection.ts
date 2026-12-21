@@ -16,7 +16,7 @@ export function useInputCorrection(text: string, composing: boolean, disabled: b
   const pendingSelection = useRef<{ text: string; start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null>(null)
   const latest = useRef({ apply, ranges, edits })
   latest.current = { apply, ranges, edits }
-  const commit = (result: { text: string; edits: Correction[] }) => {
+  const commit = (result: { text: string; edits: Correction[] }, undone?: Correction) => {
     const element = textarea.current
     const selectionStart = element?.selectionStart ?? text.length
     const selectionEnd = element?.selectionEnd ?? selectionStart
@@ -42,14 +42,30 @@ export function useInputCorrection(text: string, composing: boolean, disabled: b
       const offset = changes.filter((change) => change.end <= entry.start).reduce((sum, change) => sum + change.offset, 0)
       return { ...entry, start: entry.start + offset, end: entry.end + offset }
     })
-    const existing = move(latest.current.edits)
+    const existing = move(latest.current.edits.filter(edit => edit !== undone))
     pasted.current = move(pasted.current)
     previous.current = result.text
-    setEdits([...existing, ...result.edits])
-    setRevision((value) => value + 1)
+    if (undone) {
+      // Protect the restored span like a manual edit, including an undone insertion.
+      pasted.current.push({ ...result.edits[0], before: '', after: '' })
+      setEdits(existing)
+    } else {
+      setEdits([...existing, ...result.edits])
+      setRevision((value) => value + 1)
+    }
     const start = shift(selectionStart)
     pendingSelection.current = { text: result.text, start, end: shift(selectionEnd), direction: element?.selectionDirection ?? 'none' }
     latest.current.apply(result.text, result.edits, start)
+  }
+  const undo = (edit: Correction) => {
+    const { start, end, before, after } = edit
+    if (disabled || composing || previous.current !== text || textarea.current?.value !== text
+      || !latest.current.edits.includes(edit) || text.slice(start, end) !== after) return
+    commit({
+      text: text.slice(0, start) + before + text.slice(end),
+      edits: [{ start, end: start + before.length, before: after, after: before }],
+    }, edit)
+    textarea.current.focus()
   }
   const model = useModelInputCorrection({
     text, scope, composing, disabled, enabled: loaded && settings.modelEnabled === true,
@@ -96,5 +112,5 @@ export function useInputCorrection(text: string, composing: boolean, disabled: b
   }, [text, composing, disabled, settings, textarea, loaded, scope])
   // Derive ranges for this render too, so highlights never lag a user edit by one frame.
   const visibleEdits = previous.current === text ? edits : moveCorrections(previous.current, text, edits)
-  return { edits: visibleEdits, revision, error, cancel: () => { pending.current = false; model.cancel() }, compositionStart: model.compositionStart, compositionEnd: model.compositionEnd, noteInput: () => { pending.current = !nextPaste.current; if (pending.current) model.noteInput() }, notePaste: (start: number, _end: number, content: string) => { pending.current = false; model.cancel(); nextPaste.current = { start, end: start + content.length } } }
+  return { edits: visibleEdits, undo, revision, error, cancel: () => { pending.current = false; model.cancel() }, compositionStart: model.compositionStart, compositionEnd: model.compositionEnd, noteInput: () => { pending.current = !nextPaste.current; if (pending.current) model.noteInput() }, notePaste: (start: number, _end: number, content: string) => { pending.current = false; model.cancel(); nextPaste.current = { start, end: start + content.length } } }
 }
