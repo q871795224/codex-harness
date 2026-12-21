@@ -100,6 +100,7 @@ fn render(
     dispatched: &HashSet<String>,
     seen: &HashSet<String>,
     delivered: &HashSet<String>,
+    direct_unread: &HashSet<String>,
 ) -> Result<Page, String> {
     let start = match &cursor.anchor {
         Some(id) => turns
@@ -127,7 +128,10 @@ fn render(
         let mixed = turn["items"]
             .as_array()
             .is_some_and(|items| items.iter().filter(|v| v["type"] == "userMessage").count() > 1);
+        // A callback does not acknowledge tracked direct input. Use the same
+        // unread set as list/hints so a prompted read cannot skip that input.
         let complete_callback = delivered.contains(id)
+            && !direct_unread.contains(id)
             && !mixed
             && report.reply.trim().chars().count() <= CALLBACK_REPLY_CHARS;
         if args.turn_id.is_none() && !args.all && (seen.contains(id) || complete_callback) {
@@ -205,6 +209,7 @@ impl RelaySessions {
             .into_iter()
             .collect();
         let delivered = self.delivered_turns(parent, thread)?;
+        let direct_unread = unread(&self.store, parent, thread)?.into_iter().collect();
         let mut result = None;
         // Bound exact lookups too. Return a cursor if the target is even older.
         for _ in 0..10 {
@@ -231,6 +236,7 @@ impl RelaySessions {
                 &dispatched,
                 &seen,
                 &delivered,
+                &direct_unread,
             )?;
             let again =
                 current.entries.is_empty() && current.next.is_some() && args.turn_id.is_some();
@@ -282,6 +288,7 @@ mod tests {
             &HashSet::new(),
             seen,
             &HashSet::new(),
+            &HashSet::new(),
         )
         .unwrap()
     }
@@ -324,6 +331,7 @@ mod tests {
             &sent,
             &HashSet::new(),
             &sent,
+            &HashSet::new(),
         )
         .unwrap();
         assert_eq!(page.finished, ["mixed", "long"]);
@@ -344,6 +352,7 @@ mod tests {
             &sent,
             &sent,
             &sent,
+            &HashSet::new(),
         )
         .unwrap();
         assert_eq!(page.entries[0]["reply"], "done");
@@ -361,7 +370,8 @@ mod tests {
                 &all,
                 &sent,
                 &sent,
-                &sent
+                &sent,
+                &HashSet::new(),
             )
             .unwrap()
             .entries
@@ -392,6 +402,124 @@ mod tests {
         }
         assert_eq!((left, right), (req, reply));
     }
+    #[test]
+    fn tracked_direct_input_is_returned_even_after_callback_then_hint_clears() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("state");
+        let store = HarnessStore::open_at(path.clone()).unwrap();
+        record_child(
+            &store,
+            "parent",
+            Child {
+                thread_id: "child".into(),
+                title: "child".into(),
+                cwd: "".into(),
+                created_at: 1,
+            },
+        )
+        .unwrap();
+        direct_input(&store, "child", "direct").unwrap();
+        let turns = [
+            turn("direct", "用户直接对话的回复"),
+            turn("dispatch", "派发结果"),
+        ];
+        let delivered = HashSet::from(["direct".into(), "dispatch".into()]);
+        let direct_unread = unread(&store, "parent", "child")
+            .unwrap()
+            .into_iter()
+            .collect();
+        assert!(unread_hint(&store, "parent").unwrap().contains("1 轮"));
+        let result = render(
+            "child",
+            &turns,
+            &Cursor::default(),
+            None,
+            &ReadArgs::default(),
+            &delivered,
+            &HashSet::new(),
+            &delivered,
+            &direct_unread,
+        )
+        .unwrap();
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0]["turnId"], "direct");
+        assert_eq!(result.entries[0]["reply"], "用户直接对话的回复");
+        assert_eq!(result.finished, ["direct"]);
+        push_capped(&store, &seen_key("parent", "child"), &result.finished, 500).unwrap();
+        drop(store);
+        let store = HarnessStore::open_at(path).unwrap();
+        assert!(unread_hint(&store, "parent").unwrap().is_empty());
+        let seen = read_json::<Vec<_>>(&store, &seen_key("parent", "child"))
+            .unwrap()
+            .into_iter()
+            .collect();
+        let direct_unread = unread(&store, "parent", "child")
+            .unwrap()
+            .into_iter()
+            .collect();
+        let result = render(
+            "child",
+            &turns,
+            &Cursor::default(),
+            None,
+            &ReadArgs::default(),
+            &delivered,
+            &seen,
+            &delivered,
+            &direct_unread,
+        )
+        .unwrap();
+        assert!(result.entries.is_empty());
+    }
+
+    #[test]
+    fn tracked_direct_input_stays_unread_until_finished_and_fully_returned() {
+        let delivered = HashSet::from(["direct".into()]);
+        let mut busy = turn("direct", "执行中");
+        busy["status"] = json!("inProgress");
+        let result = render(
+            "child",
+            &[busy],
+            &Cursor::default(),
+            None,
+            &ReadArgs::default(),
+            &delivered,
+            &HashSet::new(),
+            &delivered,
+            &delivered,
+        )
+        .unwrap();
+        assert_eq!(result.entries.len(), 1);
+        assert!(result.finished.is_empty());
+
+        let long = turn("direct", &"内容".repeat(40000));
+        let mut cursor = Cursor::default();
+        let mut reply = String::new();
+        loop {
+            let result = render(
+                "child",
+                std::slice::from_ref(&long),
+                &cursor,
+                None,
+                &ReadArgs::default(),
+                &delivered,
+                &HashSet::new(),
+                &delivered,
+                &delivered,
+            )
+            .unwrap();
+            reply.push_str(result.entries[0]["reply"].as_str().unwrap());
+            if let Some(next) = result.next {
+                assert!(result.finished.is_empty());
+                cursor = next;
+            } else {
+                assert_eq!(result.finished, ["direct"]);
+                break;
+            }
+        }
+        assert_eq!(reply, "内容".repeat(40000));
+    }
+
     #[test]
     fn hints_track_direct_turns_only_and_survive_reopen() {
         let dir = tempfile::tempdir().unwrap();
