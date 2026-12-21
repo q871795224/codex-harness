@@ -1,6 +1,7 @@
 import type { SuperbotModel, SuperbotRunConfig } from '../../core/superbot/types'
 import './inputCorrection.css'
 import { ComposerSendButton, ComposerTextarea } from './ComposerControls'
+import { CorrectionReview } from './CorrectionReview'
 import { useInputCorrection } from './useInputCorrection'
 import { addReplacement } from '../../core/input-correction/settings'
 import type { Correction } from '../../core/input-correction/engine'
@@ -723,12 +724,15 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
           {takingOver ? '接管中…' : '接管会话'}
         </button>}
       </div>}
-      {correctionFeedbackVisible && <div className="composer-correction" aria-label="输入纠正">
-        <label>反馈 <input aria-label="纠正反馈" placeholder="原词 → 替换词" value={correctionFeedback} disabled={disabled || savingCorrection} onChange={(event) => { setCorrectionFeedback(event.target.value); setCorrectionFeedbackStatus('') }} onKeyDown={(event) => {
-          if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void saveCorrectionFeedback() }
-        }} /></label>
-        <button type="button" disabled={disabled || savingCorrection || !correctionFeedback.trim()} onClick={() => void saveCorrectionFeedback()}>保存</button>
-        {(correctionFeedbackStatus || correction.error) && <span role="status">{correctionFeedbackStatus || correction.error}</span>}
+      {(correctionFeedbackVisible || correction.edits.length > 0) && <div className="composer-correction" aria-label="输入纠正">
+        {correction.edits.length > 0 && <CorrectionReview text={text} edits={correction.edits} disabled={!!disabled || !!busy || composing} undo={correction.undo} />}
+        {correctionFeedbackVisible && <>
+          <label>反馈 <input aria-label="纠正反馈" placeholder="原词 → 替换词" value={correctionFeedback} disabled={disabled || savingCorrection} onChange={(event) => { setCorrectionFeedback(event.target.value); setCorrectionFeedbackStatus('') }} onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); void saveCorrectionFeedback() }
+          }} /></label>
+          <button type="button" disabled={disabled || savingCorrection || !correctionFeedback.trim()} onClick={() => void saveCorrectionFeedback()}>保存</button>
+          {(correctionFeedbackStatus || correction.error) && <span role="status">{correctionFeedbackStatus || correction.error}</span>}
+        </>}
       </div>}
       <div className={`composer-card ${disabled ? 'disabled' : ''}`} data-composer-card>
         {visibleAttachments.length > 0 && (
@@ -749,8 +753,9 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
             if (composing || disabled || busy || event.buttons) { setCorrectionHover(null); return }
             const bounds = event.currentTarget.getBoundingClientRect()
             for (const span of highlightRef.current?.querySelectorAll<HTMLElement>('[data-correction-original]') ?? []) {
+              const margin = span.textContent ? 0 : 4
               for (const rect of span.getClientRects()) {
-                if (event.clientX >= rect.left && event.clientX < rect.right && event.clientY >= rect.top && event.clientY < rect.bottom) {
+                if (event.clientX >= rect.left - margin && event.clientX < rect.right + margin && event.clientY >= rect.top && event.clientY < rect.bottom) {
                   setCorrectionHover({ original: span.dataset.correctionOriginal!, left: Math.min(Math.max(0, rect.left - bounds.left), Math.max(0, bounds.width - 320)), top: rect.top - bounds.top })
                   return
                 }
@@ -1047,11 +1052,11 @@ export function ProjectCardHighlight({ text, pastes, corrections = [] }: { text:
   const ranges = [
     ...pastes.map((paste) => ({ start: paste.start, end: paste.end, label: paste.label, original: undefined as string | undefined, className: paste.origin?.kind === 'project-doc' ? 'composer-project-label' : 'composer-reference-label' })),
     ...corrections.map((edit) => ({ start: edit.start, end: edit.end, label: edit.after, original: edit.before, className: 'composer-corrected-text' })),
-  ].sort((a, b) => a.start - b.start)
+  ].sort((a, b) => a.start - b.start || a.end - b.end)
   for (const range of ranges) {
     if (range.start < cursor || text.slice(range.start, range.end) !== range.label) continue
     parts.push(text.slice(cursor, range.start))
-    parts.push(<span key={range.start} className={range.className} data-correction-original={range.original}>{range.label}</span>)
+    parts.push(<span key={range.start + '-' + range.end} className={range.className} data-correction-original={range.original}>{range.label}</span>)
     cursor = range.end
   }
   return <>{parts}{text.slice(cursor)}{'\n'}</>

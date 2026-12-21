@@ -55,7 +55,14 @@ export function moveCorrections(before: string, after: string, edits: Correction
   while (start < end && start < nextEnd && before[start] === after[start]) start++
   while (end > start && nextEnd > start && before[end - 1] === after[nextEnd - 1]) { end--; nextEnd-- }
   const delta = nextEnd - end
-  return edits.flatMap((edit) => edit.end <= start ? [edit] : edit.start >= end ? [{ ...edit, start: edit.start + delta, end: edit.end + delta }] : [])
+  if (!after) return []
+  return edits.flatMap((edit) => {
+    // A deletion leaves an empty anchor. Manual changes there supersede its undo.
+    if (edit.start === edit.end && start <= edit.start && edit.start <= end) return []
+    if (edit.end <= start) return [edit]
+    if (edit.start >= end) return [{ ...edit, start: edit.start + delta, end: edit.end + delta }]
+    return []
+  })
 }
 
 // A user edit inside a corrected span becomes literal text for the rest of this draft.

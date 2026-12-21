@@ -156,3 +156,42 @@ it.each([
   type('请先检察。'); await tick()
   expect(correctionLogs()).toEqual(expect.arrayContaining([expect.objectContaining({ event: 'result.discarded', reason })]))
 })
+
+it('shows a deleted duplicate and an insertion, and undoes each without touching later text', async () => {
+  vi.mocked(runtime.correctInput).mockResolvedValueOnce([
+    { before: '再再用', after: '再用' }, { before: '试几', after: '试试几' },
+  ])
+  await act(async () => render(<Composer {...props} />))
+  type('再再用试几天。'); await tick()
+  expect(input().value).toBe('再用试试几天。')
+  const review = screen.getByRole('list', { name: '纠正记录' })
+  expect(review.querySelector('del')?.textContent).toBe('再')
+  expect(review.textContent).toContain('删除再再用试试→再用试试')
+  expect(review.textContent).toContain('补入')
+  const marker = document.querySelector<HTMLElement>('.composer-corrected-text:empty')!
+  vi.spyOn(marker, 'getClientRects').mockReturnValue([{ left: 42, right: 42, top: 10, bottom: 30 }] as unknown as DOMRectList)
+  fireEvent.mouseMove(input(), { clientX: 40, clientY: 22 })
+  expect(screen.getByRole('tooltip', { name: '纠正前的原文' }).textContent).toBe('原文：再')
+  type('前缀再用试试几天。')
+  type('前缀再用试试几天。继续写')
+  fireEvent.click(screen.getByRole('button', { name: '撤销第 1 处纠正' }))
+  expect(input().value).toBe('前缀再再用试试几天。继续写')
+  expect(review.querySelector('ins')?.textContent).toBe('试')
+  fireEvent.click(screen.getByRole('button', { name: '撤销第 1 处纠正' }))
+  expect(input().value).toBe('前缀再再用试几天。继续写')
+  expect(screen.queryByRole('list', { name: '纠正记录' })).toBeNull()
+  expect(props.onSend).not.toHaveBeenCalled()
+})
+
+it('retires deletion records after manual restoration and draft clearing', async () => {
+  vi.mocked(runtime.correctInput).mockResolvedValue([{ before: '再再用', after: '再用' }])
+  await act(async () => render(<Composer {...props} />))
+  type('再再用几天。'); await tick()
+  expect(input().value).toBe('再用几天。')
+  type('再再用几天。')
+  expect(screen.queryByRole('list', { name: '纠正记录' })).toBeNull()
+  await tick(2000)
+  expect(input().value).toBe('再再用几天。')
+  type(''); await tick()
+  expect(screen.queryByRole('list', { name: '纠正记录' })).toBeNull()
+})
