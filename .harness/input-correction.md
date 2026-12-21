@@ -15,7 +15,13 @@
 
 ## 诊断日志
 
-模型纠正写入现有轮转日志，`area=input-correction`，通过 `attemptId` 和 `threadId` 关联前后端。`request.started/completed/failed` 记录前端调用、耗时和建议数；`native.started/completed/failed` 记录原生执行与分类错误。`result.applied/deferred/discarded` 区分实际回写、等待输入法结束，以及过期、取消、保护校验或无修改。只记录长度、数量、模型和固定原因，不记录草稿、上下文、建议正文、原始错误或凭据。`model.completed` 的建议数为模型返回数，`native.completed` 的建议数已经过原生校验，可对照判断原生过滤。
+模型纠正写入现有轮转日志，`area=input-correction`，通过 `attemptId` 和 `threadId` 关联前后端。`request.started/completed/failed` 记录前端调用、耗时和建议数；`native.started/completed/failed` 记录原生执行与分类错误。`result.applied/deferred/discarded` 区分实际回写、等待输入法结束，以及过期、取消、保护校验或无修改。日志不记录草稿、上下文、建议正文、原始错误或凭据。`model.completed` 的建议数为模型返回数，`native.completed` 的建议数已经过原生校验，可对照判断原生过滤。
+
+每次收到 Compass 成功响应并解析出 JSON 后，在校验回复正文前写一条 `model.usage`。按 `attemptId` 关联 `result.applied`，可以区分产生费用的请求与实际回写。即使模型没有修改建议、建议校验失败或草稿过期，也保留这次用量。
+
+- `fields.usage` 只保留网关返回的数值。输入、输出、思考和总 Token 分别为 `inputTokens`、`outputTokens`、`reasoningOutputTokens`、`totalTokens`。思考明细不再加到总量上。
+- `costUsd` 取自 Compass 的 `usage.price_cost`，单位为美元，最终结算以账单为准。按请求汇总这个字段，每次只计一次。
+- 网关未提供用量时 `usage` 为 null，个别指标缺失或无效时省略该字段。超时或未取得可解析的成功响应时没有此事件。统计费用时单列缺失条数，只有明确返回的 0 才计为零。
 
 ## 实现入口
 

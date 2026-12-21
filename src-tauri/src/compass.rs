@@ -1,5 +1,5 @@
 use reqwest::{redirect::Policy, Client};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{path::Path, time::Duration};
 
@@ -135,14 +135,52 @@ async fn request(
     api: Api,
     prompt: &str,
 ) -> Result<String, String> {
-    request_payload(
+    let data = request_payload(
         base_url,
         config,
         api,
         api.payload(&config.model, prompt),
         Duration::from_secs(30),
     )
-    .await
+    .await?;
+    api.output(&data)
+}
+
+// Only numeric, allowlisted gateway metadata may reach the diagnostic log.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct Usage {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reasoning_output_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    total_tokens: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cost_usd: Option<f64>,
+}
+
+impl Usage {
+    fn from_chat(data: &Value) -> Option<Self> {
+        let usage = data.get("usage")?.as_object()?;
+        let count = |key: &str| usage.get(key).and_then(Value::as_u64);
+        Some(Self {
+            input_tokens: count("prompt_tokens").or_else(|| count("input_tokens")),
+            output_tokens: count("completion_tokens").or_else(|| count("output_tokens")),
+            reasoning_output_tokens: usage
+                .get("completion_tokens_details")
+                .and_then(|details| details.get("reasoning_tokens"))
+                .and_then(Value::as_u64)
+                .or_else(|| count("reasoning_tokens")),
+            total_tokens: count("total_tokens"),
+            cost_usd: usage
+                .get("price_cost")
+                .and_then(Value::as_f64)
+                .filter(|cost| *cost >= 0.0),
+        })
+    }
 }
 
 pub(crate) async fn chat(
@@ -150,6 +188,7 @@ pub(crate) async fn chat(
     model: &str,
     mut payload: Value,
     timeout: Duration,
+    report_usage: impl FnOnce(Option<Usage>),
 ) -> Result<String, String> {
     let path = secrets.to_owned();
     let model = model.to_owned();
@@ -157,7 +196,18 @@ pub(crate) async fn chat(
         .await
         .map_err(|_| "无法读取 Compass 设置")??;
     payload["model"] = json!(config.model);
-    request_payload(BASE_URL, &config, Api::ChatCompletions, payload, timeout).await
+    let api = Api::ChatCompletions;
+    let data = request_payload(BASE_URL, &config, api, payload, timeout).await?;
+    finish_chat(&data, report_usage)
+}
+
+pub(crate) fn finish_chat(
+    data: &Value,
+    report_usage: impl FnOnce(Option<Usage>),
+) -> Result<String, String> {
+    // The gateway can bill a response even when its text cannot be used.
+    report_usage(Usage::from_chat(data));
+    Api::ChatCompletions.output(data)
 }
 
 fn http_client() -> Result<&'static Client, String> {
@@ -179,7 +229,7 @@ async fn request_payload(
     api: Api,
     payload: Value,
     timeout: Duration,
-) -> Result<String, String> {
+) -> Result<Value, String> {
     let body = serde_json::to_vec(&payload).map_err(|_| "无法编码 Compass 请求")?;
     if body.len() > MAX_BODY {
         return Err("Compass 请求超过 1 MiB 限制".into());
@@ -211,8 +261,7 @@ async fn request_payload(
         bytes.extend_from_slice(&chunk);
     }
 
-    let data: Value = serde_json::from_slice(&bytes).map_err(|_| "Compass 返回了无效 JSON")?;
-    api.output(&data)
+    serde_json::from_slice(&bytes).map_err(|_| "Compass 返回了无效 JSON".to_owned())
 }
 
 #[cfg(test)]
@@ -221,6 +270,37 @@ mod tests {
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::thread;
+
+    #[test]
+    fn distinguishes_missing_usage_from_zero_and_drops_invalid_fields() {
+        assert!(Usage::from_chat(&json!({})).is_none());
+        assert!(Usage::from_chat(&json!({"usage": null})).is_none());
+        let partial = json!({"usage": {
+            "prompt_tokens": -1, "completion_tokens": "private", "price_cost": -1,
+            "total_tokens": 12, "completion_tokens_details": {"reasoning_tokens": "private"}
+        }});
+        assert_eq!(
+            json!(Usage::from_chat(&partial)),
+            json!({"totalTokens": 12})
+        );
+        let zero = json!({"usage": {
+            "input_tokens": 3, "output_tokens": 0, "reasoning_tokens": 0, "price_cost": 0
+        }});
+        assert_eq!(
+            json!(Usage::from_chat(&zero)),
+            json!({
+                "inputTokens": 3, "outputTokens": 0, "reasoningOutputTokens": 0, "costUsd": 0.0
+            })
+        );
+    }
+
+    #[test]
+    fn reports_usage_before_rejecting_a_missing_reply() {
+        let data = json!({"choices": [], "usage": {"price_cost": 0.0002}});
+        let mut reported = None;
+        assert!(finish_chat(&data, |usage| reported = usage).is_err());
+        assert_eq!(reported.unwrap().cost_usd, Some(0.0002));
+    }
 
     #[test]
     fn reuses_compass_client() {
