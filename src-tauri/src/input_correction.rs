@@ -192,6 +192,23 @@ fn parse(text: &str, raw: &str) -> Result<Vec<Replacement>, String> {
     parse_output(text, raw).map(|(edits, _)| edits)
 }
 
+fn record_usage(
+    diagnostics: &crate::diagnostics::DiagnosticLog,
+    attempt_id: Option<&str>,
+    thread_id: Option<&str>,
+    usage: Option<crate::compass::Usage>,
+) {
+    diagnostics.record(
+        "info",
+        "input-correction",
+        "model.usage",
+        json!({
+            "attemptId": attempt_id, "threadId": thread_id, "model": MODEL,
+            "usage": usage,
+        }),
+    );
+}
+
 pub async fn correct(
     secrets: &Path,
     input: Input,
@@ -218,8 +235,14 @@ pub async fn correct(
         let _permit = REQUESTS
             .try_acquire()
             .map_err(|_| "输入纠正正在处理其他片段")?;
-        let raw =
-            crate::compass::chat(secrets, MODEL, payload(&input), Duration::from_secs(8)).await?;
+        let raw = crate::compass::chat(
+            secrets,
+            MODEL,
+            payload(&input),
+            Duration::from_secs(8),
+            |usage| record_usage(diagnostics, attempt_id, thread_id, usage),
+        )
+        .await?;
         let (edits, proposed_count) = parse_output(&input.text, &raw)?;
         record("model.completed", None, Some(proposed_count));
         Ok(edits)
@@ -257,6 +280,44 @@ fn failure_reason(error: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn logs_only_numeric_usage_once_per_response_even_without_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let diagnostics =
+            crate::diagnostics::DiagnosticLog::open_at(dir.path().to_owned()).unwrap();
+        let data = json!({
+            "choices": [{"message": {"content": r#"{"edits":[]}"#}}],
+            "usage": {
+                "prompt_tokens": 143, "completion_tokens": 17, "total_tokens": 160,
+                "completion_tokens_details": {"reasoning_tokens": 9, "extra": "private"},
+                "price_cost": 0.000171, "debug": "private",
+            }
+        });
+        let raw = crate::compass::finish_chat(&data, |usage| {
+            record_usage(&diagnostics, Some("attempt"), Some("thread"), usage)
+        })
+        .unwrap();
+        assert_eq!(parse_output("无需修改。", &raw).unwrap().1, 0);
+        let file = std::fs::read_dir(dir.path())
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let entry: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        assert_eq!(entry["event"], "model.usage");
+        assert_eq!(entry["area"], "input-correction");
+        assert_eq!(
+            entry["fields"],
+            json!({
+                "attemptId": "attempt", "threadId": "thread", "model": MODEL,
+                "usage": {"inputTokens": 143, "outputTokens": 17, "totalTokens": 160,
+                          "reasoningOutputTokens": 9, "costUsd": 0.000171}
+            })
+        );
+    }
+
     #[tokio::test]
     async fn logs_rejected_requests_with_trace_without_reading_secrets_or_logging_body() {
         let dir = tempfile::tempdir().unwrap();
