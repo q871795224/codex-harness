@@ -44,6 +44,7 @@ export interface ProjectArchiveInput {
   model: string
   effort: ThreadCodexSettings['effort']
   signal?: AbortSignal
+  outputSchema?: object
 }
 
 export interface ProjectDocService {

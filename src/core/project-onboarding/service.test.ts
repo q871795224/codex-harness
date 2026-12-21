@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createProjectOnboarding } from './service'
-import { chunkHistory, parsePlan } from './prompt'
+import { chunkHistory, parsePlan, ONBOARDING_OUTPUT_SCHEMA } from './prompt'
 import type { ProjectDocService } from '../project-docs/types'
 import type { OnboardingPorts, StoredOnboardingRequest } from './types'
 
@@ -26,7 +26,7 @@ describe('session project onboarding', () => {
     expect(f.docs.generateArchive).not.toHaveBeenCalled(); expect(f.ports.commit).not.toHaveBeenCalled()
     await f.service.confirm('t',{mode:'create', name:'新项目',projectId:''},f.settings)
     expect(f.service.snapshot().get('t')?.phase).toBe('done')
-    expect(f.docs.generateArchive).toHaveBeenCalledWith(expect.objectContaining({workspaceRoot:'/original',model:'fixture-model',effort:'low'}))
+    expect(f.docs.generateArchive).toHaveBeenCalledWith(expect.objectContaining({workspaceRoot:'/original',model:'fixture-model',effort:'low',outputSchema:ONBOARDING_OUTPUT_SCHEMA}))
     expect(f.ports.commit).toHaveBeenCalledWith(expect.objectContaining({name:'新项目',baseSeq:null,threadId:'t',decisions:['只补缺失项']}))
     const prompt = vi.mocked(f.docs.generateArchive).mock.calls[0][0].prompt
     expect(prompt).toContain('早期背景'); expect(prompt).toContain('最新结论')
@@ -281,4 +281,53 @@ it('does not launch the next history chunk after a version change', async () => 
   expect(f.docs.generateArchive).toHaveBeenCalledTimes(1)
   expect(f.ports.commit).not.toHaveBeenCalled()
   expect(f.service.snapshot().get('t')?.phase).toBe('error')
+})
+
+it('keeps history summaries textual and constrains the final create and join plans', async () => {
+  for (const mode of ['create', 'join'] as const) {
+    const f = fixture()
+    f.ports.history.mockResolvedValueOnce(['历史材料'.repeat(20_000)])
+    vi.mocked(f.docs.generateArchive)
+      .mockResolvedValueOnce('第一段摘要').mockResolvedValueOnce('第二段摘要')
+    await f.service.request('t')
+    await f.service.confirm('t', { mode, name: '项目', projectId: mode === 'join' ? 'p' : '' }, f.settings)
+    const calls = vi.mocked(f.docs.generateArchive).mock.calls.map(([input]) => input)
+    expect(calls).toHaveLength(3)
+    expect(calls[0]).not.toHaveProperty('outputSchema')
+    expect(calls[1]).not.toHaveProperty('outputSchema')
+    expect(calls[2].outputSchema).toBe(ONBOARDING_OUTPUT_SCHEMA)
+    expect(f.ports.commit).toHaveBeenCalledOnce()
+  }
+})
+
+it('rejects malformed plans before saving or binding and allows a user retry', async () => {
+  const f = fixture()
+  vi.mocked(f.docs.generateArchive).mockResolvedValueOnce('无法生成 JSON')
+  await f.service.request('t')
+  const selection = { mode: 'create' as const, name: '项目', projectId: '' }
+  await f.service.confirm('t', selection, f.settings)
+  expect(f.service.snapshot().get('t')?.error).toContain('未保存项目文档，请重试')
+  expect(f.ports.commit).not.toHaveBeenCalled()
+  expect(f.ports.finish).not.toHaveBeenCalled()
+  await f.service.confirm('t', selection, f.settings)
+  expect(f.ports.commit).toHaveBeenCalledOnce()
+  expect(f.ports.finish).toHaveBeenCalledOnce()
+})
+
+it('uses strict objects and action-specific required fields in the output schema', () => {
+  const schema = ONBOARDING_OUTPUT_SCHEMA
+  expect(schema.additionalProperties).toBe(false)
+  expect(schema.required).toEqual(Object.keys(schema.properties))
+  expect(schema.properties.status).toEqual({ type: ['string', 'null'] })
+  const actions = schema.properties.mutations.items.anyOf
+  for (const variant of actions) {
+    expect(variant.additionalProperties).toBe(false)
+    expect([...variant.required].sort()).toEqual(Object.keys(variant.properties).sort())
+  }
+  expect(actions.flatMap(variant => variant.properties.action.enum)).toEqual([
+    'adopt', 'update', 'supersede', 'revoke', 'close', 'reopen',
+  ])
+  expect(actions[0].required).toEqual(expect.arrayContaining(['id', 'section', 'baseSeq', 'content']))
+  expect(actions[1].required).toEqual(expect.arrayContaining(['id', 'revision', 'content']))
+  expect(actions[2].required).not.toContain('content')
 })
