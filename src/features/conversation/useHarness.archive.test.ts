@@ -396,6 +396,46 @@ describe('draft lifecycle and first-turn catalog refresh', () => {
     expect(appServer.startTurn).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { approvalPolicy: 'never', approvalsReviewer: 'user', sandboxMode: 'danger-full-access', sandboxPolicy: { type: 'dangerFullAccess' } },
+    { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandboxMode: 'workspace-write', sandboxPolicy: { type: 'workspaceWrite', writableRoots: [], networkAccess: false, excludeTmpdirEnvVar: false, excludeSlashTmp: false } },
+    { approvalPolicy: 'on-request', approvalsReviewer: 'auto_review', sandboxMode: 'read-only', sandboxPolicy: { type: 'readOnly', networkAccess: false } },
+  ])('preserves $sandboxMode permissions through a missing-rollout selection and draft replacement', async (permissions) => {
+    const { result } = await draft()
+    const listener = vi.mocked(runtime.listenEvents).mock.calls.at(-1)![0]
+    act(() => {
+      listener({ method: 'thread/settings/updated', params: {
+        threadId: 'draft', threadSettings: { cwd: '/repo',
+          model: 'chosen-model', effort: 'high', serviceTier: 'fast',
+          approvalPolicy: permissions.approvalPolicy, approvalsReviewer: permissions.approvalsReviewer,
+          sandboxPolicy: permissions.sandboxPolicy,
+        },
+      } })
+      result.current.setThreadDraftContent('draft', true)
+    })
+    const settings = result.current.details.draft.threadSettings
+    vi.mocked(appServer.resumeThread).mockResolvedValueOnce(resumeResponse('active'))
+    await act(async () => { await result.current.selectThread('active') })
+    vi.mocked(appServer.resumeThread).mockRejectedValueOnce(new Error('no rollout found for thread id draft'))
+    await act(async () => { await result.current.selectThread('draft') })
+    expect(result.current.currentDetail?.threadSettings).toEqual(settings)
+    expect(result.current.currentDetail?.sandbox).toEqual(permissions.sandboxPolicy)
+
+    vi.mocked(runtime.mapThreadWorkspaces).mockResolvedValueOnce({
+      '/other': { root: '/other', checkoutRoot: '/other', name: 'other', branch: null, sha: null, createdAt: 1, lastOpenedAt: 1 },
+    })
+    await act(async () => { await result.current.changeThreadWorkspace('draft', '/other') })
+    vi.mocked(appServer.startTurn).mockResolvedValueOnce(accepted)
+    await act(async () => { await result.current.sendMessage(input, 'queue') })
+    expect(appServer.startThread).toHaveBeenLastCalledWith(expect.objectContaining({
+      cwd: '/other', model: 'chosen-model', serviceTier: 'fast',
+      approvalPolicy: permissions.approvalPolicy, approvalsReviewer: permissions.approvalsReviewer,
+      sandbox: permissions.sandboxMode,
+    }))
+    expect(appServer.updateThreadSettings).toHaveBeenCalledWith({ threadId: 'replacement', effort: 'high' })
+    expect(appServer.startTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'replacement', input }))
+  })
+
   it('keeps the selected workspace after switching away and back before the first submission', async () => {
     const { result } = await draft()
     act(() => { result.current.setThreadDraftContent('draft', true) })

@@ -1022,8 +1022,11 @@ export function useHarness() {
       const thread = threadsRef.current.find((item) => item.id === threadId)
       if (thread?.canAcceptDirectInput && isMissingRollout(error)) {
         // `thread/start` creates a live, empty thread before its first turn is
-        // materialized as a rollout. It is still safe to compose into it.
-        setDetails((current) => ({ ...current, [threadId]: emptyThreadDetail(thread) }))
+        // materialized as a rollout. Keep its local settings: first submission
+        // may recreate the thread in another cwd and must inherit permissions.
+        setDetails((current) => current[threadId]
+          ? current
+          : { ...current, [threadId]: emptyThreadDetail(thread) })
         return
       }
       notify('无法恢复会话', 'error', error, { threadId })
