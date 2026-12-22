@@ -145,7 +145,7 @@ impl ClaudeRuntime {
                 let session = self.state.claude_session(session_id)?
                     .filter(|session| !session.archived)
                     .ok_or("Claude 路由会话已归档或不存在")?;
-                let hint = crate::relay_sessions::unread_hint(&self.state, session_id).unwrap_or_default();
+                let parent = session_id.to_owned();
                 params["cwd"] = json!(session.cwd);
                 params["providerSessionId"] = json!(session.provider_session_id);
                 params["projectTools"] = crate::relay_sessions::parent_tools();
@@ -153,9 +153,7 @@ impl ClaudeRuntime {
                 let base = crate::relay_sessions::parent_instructions(&self.state)?;
                 params["relayInstructions"] = json!(skills.instructions(&base));
                 crate::relay_sessions::skills::route_selections(&mut params);
-                if let Some(input) = params["input"].as_array_mut().filter(|_| !hint.is_empty()) {
-                    input.push(json!({"type":"text","text":hint}));
-                }
+                crate::relay_sessions::append_turn_hints(&self.state, &parent, &mut params);
             } else {
                 let session = self.state.claude_session(session_id)?
                     .filter(|session| !session.archived)

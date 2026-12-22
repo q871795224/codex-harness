@@ -220,6 +220,9 @@ describe('display and keyboard preferences', () => {
 
 describe('thread content helpers', () => {
   it('extracts user text in message order', () => {
+    const hint = '<harness-relay-provider>当前新建子会话类型为Auto，按常规规则选择执行方。</harness-relay-provider>'
+    expect(itemText({ type: 'userMessage', content: [textInput('任务'), textInput(hint)] })).toBe('任务')
+    expect(itemText({ type: 'userMessage', content: [textInput(hint)] })).toBe(hint)
     expect(itemText({ type: 'userMessage', content: [textInput('第一段'), textInput('第二段')] })).toBe('第一段\n第二段')
   })
 

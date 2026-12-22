@@ -503,11 +503,8 @@ impl AppServerManager {
         if relay_input {
             crate::relay_sessions::skills::route_selections(&mut params);
             if method == "turn/start" {
-                if let Ok(hint) = crate::relay_sessions::unread_hint(&self.state, params["threadId"].as_str().unwrap_or_default()) {
-                    if let Some(input) = params["input"].as_array_mut().filter(|_| !hint.is_empty()) {
-                        input.push(json!({"type":"text","text":hint,"text_elements":[]}));
-                    }
-                }
+                let parent = params["threadId"].as_str().unwrap_or_default().to_owned();
+                crate::relay_sessions::append_turn_hints(&self.state, &parent, &mut params);
             }
         }
         let direct = if !relay_input && (matches!(method.as_str(), "turn/steer" | "thread/queue/start") ||

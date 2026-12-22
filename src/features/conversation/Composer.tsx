@@ -86,6 +86,7 @@ interface ComposerProps {
   onSettingsChange: (patch: Partial<ThreadCodexSettings>) => Promise<void> | void
   onClaudeSettingsChange?: (patch: Partial<ClaudeSessionSettings>) => Promise<void> | void
   onFollowUpModeChange: (mode: FollowUpMode) => void
+  relay?: boolean
   threadId?: string
   onMessageAccepted?: (listener: (threadId: string) => void) => () => void
   onSend: (input: UserInput[], mode: 'interject' | 'queue', references?: MessageReference[], titleSource?: string, attachments?: ComposerAttachment[]) => Promise<void> | void
@@ -139,7 +140,49 @@ interface ComposerSuggestion {
   collapseAsPaste?: boolean
 }
 
-export function Composer({ threadId, onMessageAccepted, variant, standaloneAssistant, provider = 'codex', initialDraft, consumedDraft, projectCard = null, onProjectCardDismissed, disabled: externallyDisabled, delayedSend, onCancelDelayedSend, onScheduleSend, working, foreignActive, onTakeOver, takingOver = false, busy: externallyBusy, contextUsage, workspaceRoot, sendShortcut, focusRequest, autoFocus = true, models, settings, claudeModels = [], claudeSettings, superbotAttachments = false, superbotQueue = false, superbotSteer = false, superbotModels = [], superbotSettings, onSuperbotSettingsChange, rawMode, followUpMode, settingsDisabled, onSettingsChange, onClaudeSettingsChange, onFollowUpModeChange, onSend, onCommand, onStop, onDraftChange, onCollapse, actions, completionProviders = [] }: ComposerProps) {
+function RelayChildProvider({ parent, onError }: { parent: string; onError: (message: string | null) => void }) {
+  const key = `relayChildProvider:${parent}`
+  const [value, setValue] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+  useEffect(() => {
+    let active = true
+    runtime.getAppState(key).then(raw => {
+      if (!active) return
+      const saved = raw === null ? 'auto' : JSON.parse(raw)
+      if (!['auto', 'codex', 'superbot'].includes(saved)) throw new Error('未知类型')
+      setValue(saved)
+    }).catch(error => {
+      if (active) onError(`读取子会话类型失败，${error}`)
+    })
+    return () => { active = false }
+  }, [key, onError])
+
+  async function save(next: string) {
+    setSaving(true)
+    onError(null)
+    try {
+      await runtime.setAppState(key, JSON.stringify(next))
+      setValue(next)
+    } catch (error) {
+      onError(`保存子会话类型失败，${error}`)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <label className="relay-child-provider" title="只影响之后新建的子会话，Auto 由路由会话选择">
+    子会话
+    <select className="approval-select" aria-label="新建子会话类型" value={value ?? ''} disabled={saving || value === null}
+      onChange={event => void save(event.target.value)}>
+      {value === null && <option value="">…</option>}
+      <option value="auto">Auto</option>
+      <option value="superbot">SuperBot</option>
+      <option value="codex">Codex</option>
+    </select>
+  </label>
+}
+
+export function Composer({ threadId, relay, onMessageAccepted, variant, standaloneAssistant, provider = 'codex', initialDraft, consumedDraft, projectCard = null, onProjectCardDismissed, disabled: externallyDisabled, delayedSend, onCancelDelayedSend, onScheduleSend, working, foreignActive, onTakeOver, takingOver = false, busy: externallyBusy, contextUsage, workspaceRoot, sendShortcut, focusRequest, autoFocus = true, models, settings, claudeModels = [], claudeSettings, superbotAttachments = false, superbotQueue = false, superbotSteer = false, superbotModels = [], superbotSettings, onSuperbotSettingsChange, rawMode, followUpMode, settingsDisabled, onSettingsChange, onClaudeSettingsChange, onFollowUpModeChange, onSend, onCommand, onStop, onDraftChange, onCollapse, actions, completionProviders = [] }: ComposerProps) {
   const assistant = variant === 'assistant'
   const canAttach = provider !== 'superbot' || superbotAttachments
   const supportsFollowUp = provider !== 'superbot' || superbotQueue
@@ -897,6 +940,7 @@ export function Composer({ threadId, onMessageAccepted, variant, standaloneAssis
         {actionError && <div className="composer-inline-error">{actionError}</div>}
         <div className="composer-footer">
           <div className="composer-left-actions">
+            {relay && threadId && <RelayChildProvider key={threadId} parent={threadId} onError={setActionError} />}
             {canAttach && <button type="button" className="composer-icon-button" disabled={disabled || busy || attachmentBusy} onClick={() => void addFiles()} title="添加图片或文件" aria-label="添加图片或文件"><Plus size={17} /></button>}
             {!assistant && provider === 'codex' && <select className="approval-select" value={settings.approvalPolicy} disabled={settingsLocked} onChange={(event) => updateSettings({ approvalPolicy: event.target.value as ApprovalPolicy })} aria-label="审批模式" title="审批模式">
               <option value="on-request">On request</option>

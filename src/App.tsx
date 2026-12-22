@@ -1250,6 +1250,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                 {composerDraftsLoaded && <Composer
                   key={harness.draftOrigins?.[harness.currentThread.id] ?? harness.currentThread.id}
                   provider={localProvider}
+                  relay={harness.currentThread.harnessRelay === true}
                   threadId={harness.currentThread.id}
                   onMessageAccepted={harness.onMessageAccepted}
                   initialDraft={composerDrafts[harness.currentThread.id]}

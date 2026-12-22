@@ -574,7 +574,11 @@ export const textInput = (text: string): UserInput => ({
 
 export function itemText(item: ThreadItem): string {
   if (item.type === 'userMessage') {
-    return (item.content ?? [])
+    const content = item.content ?? []
+    const last = content.at(-1)
+    const hasProviderHint = content.length > 1 && last?.type === 'text'
+      && /^<harness-relay-provider>当前新建子会话类型为(?:Auto|Codex|SuperBot)，[^<>]*<\/harness-relay-provider>$/.test(last.text)
+    return (hasProviderHint ? content.slice(0, -1) : content)
       .filter((content): content is Extract<UserInput, { type: 'text' }> => content.type === 'text')
       .map((content) => content.text)
       .join('\n')

@@ -896,6 +896,7 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .yolo-mode-button.active { border-color: #dc8d78; background: #ffe8e1; color: #a83e2d; box-shadow: inset 0 0 0 1px rgba(167, 62, 43, .06); }
 .yolo-mode-button:disabled { cursor: default; opacity: .42; }
 .yolo-mode-button:focus-visible { outline: 2px solid rgba(190, 76, 54, .28); outline-offset: 2px; }
+.relay-child-provider { display: inline-flex; align-items: center; white-space: nowrap; font-size: 11px; }
 .composer-footer { position: relative; flex-wrap: wrap; }
 .composer-left-actions { flex: 1 0 auto; flex-wrap: wrap; max-width: 100%; }
 .composer-actions { flex-wrap: wrap; max-width: 100%; margin-left: auto; }
