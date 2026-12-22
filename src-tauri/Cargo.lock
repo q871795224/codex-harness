@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "codex-harness"
-version = "0.17.3"
+version = "0.17.4"
 dependencies = [
  "arboard",
  "block2",
