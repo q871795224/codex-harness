@@ -53,6 +53,14 @@
 - 本仓库所有改动都通过 GitHub Pull Request 进入 `main`，不得直接在 `main` 上修改、commit 或 push；详见 [.harness/github.md](.harness/github.md)。
 - branch、commit、PR 和 release 不要求 Jira key，不得因缺少 Jira key 阻塞交付或自行编造 key。
 
+### 开发完成后提醒「收尾」
+
+功能或修复开发完成、验证通过且用户尚未指定交付方式时，在回复末尾提示一次，填入实际仓库和任务分支：
+
+> 回复「收尾」，我会为 `<仓库>` 的 `<任务分支>` 提 PR，检查通过后合入 `main`，再请你选版本发布到本机。
+
+用户针对本次改动单独回复「收尾」即授权上述操作。按 [.harness/github.md](.harness/github.md#收尾指令) 执行。讨论或引用这个词不触发。用户已明确只合并、暂不发布等范围时，按其要求执行，不再提示。
+
 ## 常用命令
 
 ```bash

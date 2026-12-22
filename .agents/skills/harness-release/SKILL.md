@@ -11,7 +11,9 @@ description: Use when preparing, packaging, installing, or publishing a Codex Ha
 
 发布菜单打开后立即显示缓存版本，同时后台执行一次 `git fetch origin --prune --tags`。刷新结果会固定 `origin/main` 的 commit SHA；选择版本时等待这次刷新完成，并把同一个 SHA 传给 runner。runner 直接从该 SHA 创建 worktree，`release.py prepare` 复用该 SHA，不再重复 fetch。合并后的 `publish` 阶段仍需单独 fetch `origin/main`，用于确认构建基线。
 
-Agent 只在排查发布失败、执行人工恢复或维护发布实现时使用本 Skill。不要让 Agent 在正常成功路径中逐阶段调用、轮询或复述发布命令。
+用户通过「收尾」授权本机正式发布时，按 [.harness/github.md 的收尾指令](../../../.harness/github.md#收尾指令) 确认版本，使用本 Skill 的 `prepare`、`check`、`submit` 和 `publish <version> --local`。沿用上面的本机稳定版取值规则，不启动 GitHub 发布快捷命令。
+
+GitHub 正式发布由快捷命令执行。Agent 仅在排查失败、人工恢复或维护发布实现时介入该流程，不在正常成功路径中逐阶段调用、轮询或复述发布命令。
 
 开始发布前必须读取 `.harness/github.md`。发布改动通过 release 分支和 Pull Request 进入 `main`，不得直接在 `main` 上修改、commit 或 push；branch、commit、PR 和 release 都不要求 Jira key。
 
