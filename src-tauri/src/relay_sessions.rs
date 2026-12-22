@@ -8,7 +8,7 @@ mod audit;
 mod history;
 mod inspect;
 use history::ReadArgs;
-pub(crate) use history::{direct_input, unread_hint};
+pub(crate) use history::direct_input;
 use crate::{
     app_server::{AppServerManager, WaitThreadState},
     async_waits::{AsyncWaits, CreateWait, Target},
@@ -575,7 +575,38 @@ enum SpawnProvider {
     Superbot,
 }
 
+fn child_provider(store: &HarnessStore, parent: &str) -> Result<Option<SpawnProvider>, String> {
+    read_json(store, &format!("relayChildProvider:{parent}"))
+}
+
+pub(crate) fn append_turn_hints(store: &HarnessStore, parent: &str, params: &mut Value) {
+    let Some(input) = params["input"].as_array_mut() else { return };
+    if let Ok(unread) = history::unread_hint(store, parent) {
+        if !unread.is_empty() {
+            input.push(json!({"type":"text","text":unread,"text_elements":[]}));
+        }
+    }
+    // Leave untouched sessions alone. An explicit reset cancels earlier locks in the model context.
+    let Ok(Some(provider)) = child_provider(store, parent) else { return };
+    let hint = match provider {
+        SpawnProvider::Auto => "Auto，按常规规则选择执行方。",
+        SpawnProvider::Codex => "Codex，Harness 会覆盖 provider。按本机环境安排任务。",
+        SpawnProvider::Superbot => "SuperBot，Harness 会覆盖 provider 并忽略 cwd。按云端环境安排任务，不假设能访问本机文件、工具或凭据。",
+    };
+    let text = format!("<harness-relay-provider>当前新建子会话类型为{hint}</harness-relay-provider>");
+    input.push(json!({"type":"text","text":text,"text_elements":[]}));
+}
+
 impl SpawnArgs {
+    fn apply_provider(&mut self, choice: SpawnProvider) {
+        match choice {
+            SpawnProvider::Auto => return,
+            SpawnProvider::Superbot => self.cwd = None,
+            SpawnProvider::Codex => {}
+        }
+        self.provider = choice;
+    }
+
     fn local(&self) -> bool {
         match self.provider {
             SpawnProvider::Codex => true,
@@ -906,6 +937,8 @@ impl RelaySessions {
         {
             return Err("需要1–80字标题及32KiB以内任务".into());
         }
+        let mut args = args;
+        args.apply_provider(child_provider(&self.store, parent)?.unwrap_or_default());
         let local = args.local();
         let cwd = if local {
             child_cwd(&self.management, args.cwd, &args.task, self.relay_dir.as_deref()).await?
@@ -1364,6 +1397,7 @@ impl RelaySessions {
             }));
         }
         let mut result = json!({
+            "newChildProvider": child_provider(&self.store, parent)?.unwrap_or_default(),
             "children": items, "running": running.len(), "maxRunning": MAX_RUNNING,
         });
         match relay_management_call(&self.management, RELAY_LIST_WORKSPACES, json!({})).await {
@@ -1430,6 +1464,39 @@ mod tests {
         let request = codex_child_start("/fixture", "", None, Some(" gpt-6.3-astra "));
         assert_eq!(request["model"], "gpt-6.3-astra");
         assert!(request.get("config").is_none());
+    }
+
+    #[test]
+    fn child_provider_is_scoped_and_overrides_only_new_spawns() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HarnessStore::open_at(dir.path().join("state")).unwrap();
+        let key = "relayChildProvider:root";
+        let hint = |parent: &str| {
+            let mut params = json!({"input":[{"type":"text","text":"user"}]});
+            append_turn_hints(&store, parent, &mut params);
+            assert_eq!(params["input"][0]["text"], "user");
+            params["input"][1]["text"].as_str().unwrap_or_default().to_owned()
+        };
+        assert!(hint("root").is_empty());
+        let spawn = |parent: &str, provider: &str| {
+            let mut args: SpawnArgs = serde_json::from_value(json!({
+                "provider": provider, "title":"A", "task":"seatalk://link", "cwd":"/local"
+            })).unwrap();
+            args.apply_provider(child_provider(&store, parent).unwrap().unwrap_or_default());
+            args
+        };
+        write_json(&store, key, &SpawnProvider::Superbot).unwrap();
+        let cloud = spawn("root", "codex");
+        assert!(!cloud.local() && cloud.cwd.is_none());
+        assert!(hint("root").contains("SuperBot"));
+        assert!(spawn("other", "auto").local());
+        write_json(&store, key, &SpawnProvider::Codex).unwrap();
+        assert!(spawn("root", "superbot").local());
+        assert!(hint("root").contains("Codex"));
+        write_json(&store, key, &SpawnProvider::Auto).unwrap();
+        assert!(!spawn("root", "superbot").local());
+        assert!(spawn("root", "auto").local());
+        assert!(hint("root").contains("Auto"));
     }
 
     #[test]

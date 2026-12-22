@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
+import { runtime } from '../../core/runtime/bridge'
 import { Composer, type ComposerDraft } from './Composer'
 import { expandCollapsedPastes, insertCollapsedPaste } from './composerInput'
 
@@ -510,4 +511,31 @@ it('preserves a saved model that is missing from the refreshed catalog', () => {
   expect(select.value).toBe('astra')
   expect(select.selectedOptions[0].textContent).toBe('astra（当前不可用）')
   expect(changed).not.toHaveBeenCalled()
+})
+
+it('keeps the child provider on each relay parent across switches and rolls back failed saves', async () => {
+  const saved = new Map<string, string>()
+  const read = vi.spyOn(runtime, 'getAppState').mockImplementation(async key => saved.get(key) ?? null)
+  const write = vi.spyOn(runtime, 'setAppState').mockImplementation(async (key, value) => { saved.set(key, value) })
+  try {
+    const view = render(<Composer {...props} threadId="ordinary" />)
+    expect(screen.queryByLabelText('新建子会话类型')).toBeNull()
+    const select = () => screen.getByLabelText<HTMLSelectElement>('新建子会话类型')
+    view.rerender(<Composer {...props} relay threadId="one" working />)
+    await waitFor(() => expect(select().value).toBe('auto'))
+    fireEvent.change(select(), { target: { value: 'superbot' } })
+    await waitFor(() => expect(select().value).toBe('superbot'))
+    expect(saved.get('relayChildProvider:one')).toBe('"superbot"')
+    view.rerender(<Composer {...props} relay provider="claude" threadId="two" />)
+    await waitFor(() => expect(select().value).toBe('auto'))
+    write.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.change(select(), { target: { value: 'codex' } })
+    await screen.findByText(/保存子会话类型失败/)
+    expect(select().value).toBe('auto')
+    view.rerender(<Composer {...props} relay threadId="one" />)
+    await waitFor(() => expect(select().value).toBe('superbot'))
+  } finally {
+    read.mockRestore()
+    write.mockRestore()
+  }
 })
