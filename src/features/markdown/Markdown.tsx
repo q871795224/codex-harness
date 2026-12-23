@@ -3,6 +3,7 @@ import { createContext, useContext, isValidElement, useMemo, type ComponentProps
 import { toText } from 'hast-util-to-text'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
 import { MarkdownCodeBlock } from './MarkdownCodeBlock'
 import { MarkdownBlockquote } from './MarkdownBlockquote'
 import { JsonBlock } from './JsonBlock'
@@ -31,7 +32,7 @@ export function Markdown({ text, cwd, collapsibleJson = false }: { text: string;
       return <MarkdownImage src={src} alt={node && toText(node)} title={props.title} cwd={cwd} fallback={link} />
     },
   }), [cwd, collapsibleJson, localFiles])
-  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkRepairCjkAutolink]} components={components} urlTransform={(url, key, node) => {
+  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkRepairCjkAutolink]} components={components} urlTransform={(url, key, node) => {
     if (key === 'src' && node.tagName === 'img' && imageSource(url)) return url
     if (localFiles && cwd && key === 'href' && node.tagName === 'a' && isLocalImageLink(url)) return url
     return markdownUrlTransform(url, key, node)

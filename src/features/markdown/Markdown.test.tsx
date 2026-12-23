@@ -32,6 +32,64 @@ it('renders markdown content', () => {
   expect(screen.getByText('加粗').tagName).toBe('STRONG')
 })
 
+describe('CJK emphasis boundaries', () => {
+  it('renders the reported list labels without adding spaces to the message', () => {
+    const { container } = render(<Markdown text={[
+      '- **左下角：**只留了日期 `2026.12.23`。',
+      '- **翻页区分：**第 2 页左右对调。',
+      '- **数字位置：**每一行改成标签在左、数字靠右。',
+      '- **序号：**标题上方加了 01、02、03。',
+    ].join('\n')} />)
+    expect(Array.from(container.querySelectorAll('li strong'), node => node.textContent))
+      .toEqual(['左下角：', '翻页区分：', '数字位置：', '序号：'])
+    expect(screen.getAllByRole('listitem')[0].textContent).toBe('左下角：只留了日期 2026.12.23。')
+    expect(screen.getByText('2026.12.23').tagName).toBe('CODE')
+  })
+
+  it.each([
+    ['中文**（重点）**继续', '（重点）', 'STRONG'],
+    ['**注意。**下一句', '注意。', 'STRONG'],
+    ['中文*（重点）*继续', '（重点）', 'EM'],
+  ])('renders emphasis beside CJK punctuation: %s', (text, label, tag) => {
+    render(<Markdown text={text} />)
+    expect(screen.getByText(label).tagName).toBe(tag)
+  })
+
+  it('preserves links and inline code nested inside CJK bold text', () => {
+    const { container } = render(<Markdown text={'**参见 [文档](https://example.com/docs) 与 `code`：**继续'} />)
+    const bold = container.querySelector('strong')
+    expect(bold?.textContent).toBe('参见 文档 与 code：')
+    expect(bold?.querySelector('a')?.getAttribute('href')).toBe('https://example.com/docs')
+    expect(bold?.querySelector('code')?.textContent).toBe('code')
+  })
+
+  it('keeps escaped markers and code literal', () => {
+    const literal = '**左下角：**只留了日期'
+    const { container } = render(<Markdown text={[
+      '\\*\\*左下角：\\*\\*只留了日期',
+      '',
+      '`' + literal + '`',
+      '',
+      '```text',
+      literal,
+      '```',
+    ].join('\n')} />)
+    expect(container.querySelector('strong')).toBeNull()
+    expect(container.querySelector('p')?.textContent).toBe(literal)
+    expect(Array.from(container.querySelectorAll('code'), node => node.textContent?.trim()))
+      .toEqual([literal, literal])
+  })
+
+  it('keeps incomplete markers literal until the streamed closing pair arrives', () => {
+    const { container, rerender } = render(<Markdown text="- **左下角：" />)
+    expect(container.querySelector('strong')).toBeNull()
+    expect(screen.getByRole('listitem').textContent).toBe('**左下角：')
+    rerender(<Markdown text="- **左下角：**只留了日期" />)
+    expect(container.querySelector('strong')?.textContent).toBe('左下角：')
+    expect(screen.getByRole('listitem').textContent).toBe('左下角：只留了日期')
+  })
+})
+
 describe('table column resizing', () => {
   const text = '| 日期 / 编号 | 新增内容 | 意义 |\n| --- | --- | --- |\n| 10/7 · Day 2 | 内容 | [公告](https://example.com) |'
 
