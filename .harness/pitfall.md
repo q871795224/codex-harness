@@ -20,6 +20,12 @@
 - **正确做法**：提交前同时检查 composition 生命周期、原生 `isComposing` 和 WebKit 的 `keyCode === 229`；异步创建还需防止重复提交。回归测试覆盖候选词确认和正常 Enter 提交。
 - **适用范围**：创建、重命名和其他 Enter 提交输入框。
 
+## 中文标点旁的强调标记会失效
+
+- **问题**：CommonMark 不把 `**左下角：**只留了日期`、`中文**（重点）**继续` 解析为加粗，闭合或起始标记旁的标点导致定界符失效。
+- **正确做法**：共享 `Markdown` 组件在 `remark-gfm` 后接入 `remark-cjk-friendly/parseOnly`，由解析器识别中文强调边界；不通过替换正文或插入空格修复，保留代码、转义标记及原始复制内容。
+- **验证**：`Markdown.test.tsx` 覆盖列表、括号、嵌套链接和代码、转义与流式补全；现有 autolink 修复仍在该扩展之后运行。
+
 ## 全角标点会被 GFM autolink 吞进 URL
 
 - **问题**：LLM 输出 `**https://…**（说明` 或 `https://…（说明）` 时，闭合 `**` 因后接全角括号不满足 CommonMark 定界符规则而失效，remark-gfm 的 autolink-literal 会把 `**（…` 一并吞进链接 URL。已与 GitHub 官方渲染（api.github.com/markdown）对照确认行为一致，不是 Harness 的实现错误。
