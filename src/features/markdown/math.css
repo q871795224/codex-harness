@@ -1,0 +1,11 @@
+.katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-block: 0.2em;
+}
+
+.katex {
+  overflow-wrap: normal;
+  word-break: normal;
+}
