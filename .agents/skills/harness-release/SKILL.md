@@ -11,7 +11,7 @@ description: Use when preparing, packaging, installing, or publishing a Codex Ha
 
 发布菜单打开后立即显示缓存版本，同时后台执行一次 `git fetch origin --prune --tags`。刷新结果会固定 `origin/main` 的 commit SHA；选择版本时等待这次刷新完成，并把同一个 SHA 传给 runner。runner 直接从该 SHA 创建 worktree，`release.py prepare` 复用该 SHA，不再重复 fetch。合并后的 `publish` 阶段仍需单独 fetch `origin/main`，用于确认构建基线。
 
-用户通过「收尾」授权本机正式发布时，按 [.harness/github.md 的收尾指令](../../../.harness/github.md#收尾指令) 确认版本，使用本 Skill 的 `prepare`、`check`、`submit` 和 `publish <version> --local`。沿用上面的本机稳定版取值规则，不启动 GitHub 发布快捷命令。
+用户通过「收尾」授权本机正式发布时，按 [.harness/github.md 的收尾指令](../../../.harness/github.md#收尾指令) 默认采用本机已安装稳定版的下一个 patch，不再询问版本；用户明确指定其他版本时以其要求为准。使用本 Skill 的 `prepare`、`check`、`submit` 和 `publish <version> --local`。沿用上面的本机稳定版取值规则，不启动 GitHub 发布快捷命令。
 
 GitHub 正式发布由快捷命令执行。Agent 仅在排查失败、人工恢复或维护发布实现时介入该流程，不在正常成功路径中逐阶段调用、轮询或复述发布命令。
 
@@ -23,8 +23,8 @@ GitHub 正式发布由快捷命令执行。Agent 仅在排查失败、人工恢�
 
 - 新版本重试遇到同名本地 release 分支时，`prepare` 保存旧提交引用，并将占用该分支的 worktree 切到原提交的 detached HEAD，保留目录及未提交改动，再删除旧分支并从本次基线重建。远端同名分支或已有 tag 仍拒绝，不自动删除远端发布状态。
 - 先检查工作树和 diff，确认没有夹带无关改动。
-- 普通开发不修改应用版本号。仅在明确发布时由用户选择目标版本，再由发布流程统一更新版本文件；不根据功能大小自行升版本。`origin/main` 的版本号不限制用户选择，目标版本可以低于它；已发布 tag 和制品不可覆盖，major 需要用户明确确认。
-- 在 `isolated-delivery` worktree 中选择版本后执行 `scripts/release.py prepare <version>`，由脚本从最新 `origin/main` 创建 release 分支并同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json`。快捷发布 runner 会额外传入已 fetch 的 `--base-sha`，此时 prepare 从该精确 commit 创建 release 分支。变更过的内置插件应在对应开发 PR 中同步更新 manifest 版本，不留到发布阶段判断。
+- 普通开发不修改应用版本号。仅在明确发布时确定目标版本，Agent 默认将本机已安装稳定版的 patch 加一（如 `0.17.4 → 0.17.5`），用户明确指定其他版本时以其要求为准，再由发布流程统一更新版本文件；不根据功能大小自行升 minor 或 major。GitHub 发布快捷命令仍使用用户在菜单中选定的版本。`origin/main` 的版本号不限制目标版本，目标版本可以低于它；已发布 tag 和制品不可覆盖，major 需要用户明确确认。
+- 在 `isolated-delivery` worktree 中确定版本后执行 `scripts/release.py prepare <version>`，由脚本从最新 `origin/main` 创建 release 分支并同步 `package.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock` 和 `src-tauri/tauri.conf.json`。快捷发布 runner 会额外传入已 fetch 的 `--base-sha`，此时 prepare 从该精确 commit 创建 release 分支。变更过的内置插件应在对应开发 PR 中同步更新 manifest 版本，不留到发布阶段判断。
 
 ## 发布前验证
 
