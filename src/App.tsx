@@ -916,14 +916,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
           onSwitchView={leaveWorkbench}
           workspaces={harness.workspaces}
           initialWorkspace={workspace?.root ?? harness.selectedWorkspaceRoot}
-          onOpenConversation={(threadId) => {
-            void harness.selectThread(threadId, 'agent-run').then(() => {
-              setTab('chat'); setFocusedTab(null); setNotificationsOpen(false); selectMode('conversation')
-            }).catch((error) => harness.notify('无法打开成员会话', 'error', error))
-          }}
           onSettings={() => { setPluginsOpen(false); setSettingsOpen('appearance') }}
-          onNotifications={() => openNotifications()}
-          unreadNotifications={0}
         /></Suspense>
       </div>}
       <Sidebar

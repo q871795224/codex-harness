@@ -1,17 +1,21 @@
 import { useEffect, useState, useSyncExternalStore, type ComponentProps, type CSSProperties } from 'react'
-import { BookOpen, Bot, CalendarDays, ListChecks, Plus, Settings2, Users } from 'lucide-react'
+import { BookOpen, Bot, CalendarDays, ListChecks, Plus, Settings2 } from 'lucide-react'
 import { BrandRow } from '../navigation/BrandRow'
 import { MemberEditor } from '../teams/TeamWorkspace'
-import { TeamMode } from '../teams/TeamMode'
+import type { TeamMode } from '../teams/TeamMode'
+import '../teams/TeamMode.css'
 import type { AgentMember } from '../../core/teams/types'
 import { localDay, matchingEntry, policies, type Routine } from './model'
 import type { Workbench as Controller } from './useWorkbench'
 import { Study } from './Study'
 import './workbench.css'
 
-const pages = { today: '今天', tasks: '我的任务', agents: '我的 Agent', study: '学习', team: '团队协作' }
+const pages = { today: '今天', tasks: '我的任务', agents: '我的 Agent', study: '学习' }
 type Page = keyof typeof pages
-type Props = ComponentProps<typeof TeamMode> & { bench: Controller }
+type Props = Pick<
+  ComponentProps<typeof TeamMode>,
+  'service' | 'workspaces' | 'initialWorkspace' | 'onSwitchView' | 'sidebarWidth' | 'onSettings'
+> & { bench: Controller }
 export function Workbench(props: Props) {
   const { bench, service, workspaces, initialWorkspace } = props
   const { state, error } = useSyncExternalStore(service.subscribe, service.snapshot)
@@ -27,8 +31,14 @@ export function Workbench(props: Props) {
     }
   }, [])
   const [page, setPage] = useState<Page>('today')
-  const [selected, setSelected] = useState(initialWorkspace)
-  const workspace = workspaces.find((w) => w.root === selected) ?? workspaces[0]
+  const study = workspaces.find((w) => w.root === bench.studyRoot)
+  const [chatRoot, setChatRoot] = useState('')
+  const workspace =
+    workspaces.find((w) => w.root === chatRoot) ??
+    study ??
+    workspaces.find((w) => w.root === initialWorkspace) ??
+    workspaces[0]
+  const labels = new Map(workspaces.map((w) => [w.root, w.name]))
   const root = workspace?.root ?? ''
   const cwd = workspace?.checkoutRoot || root
   const [member, setMember] = useState('')
@@ -38,14 +48,14 @@ export function Workbench(props: Props) {
   const [message, setMessage] = useState('')
   const agents = state.members.filter((m) => !m.archived)
   const active = state.members.find((m) => m.id === member)
-  const tasks = library.tasks.filter((t) => t.root === root)
+  const tasks = library.tasks.filter((t) => labels.has(t.root))
   const current = tasks.find((t) => t.id === taskId)
   const history = library.entries.filter(
-    (e) => e.root === root && (!member || e.member === member) && (!current || e.routine === current.id),
+    (e) => labels.has(e.root) && (!member || e.member === member) && (!current || e.routine === current.id),
   )
-  const learning = library.learning.includes(root)
   function navigate(next: Page) {
     setPage(next)
+    setChatRoot('')
     setMember('')
     setEditor(undefined)
     setDraft(undefined)
@@ -73,7 +83,7 @@ export function Workbench(props: Props) {
   }
   function launch(task: Routine) {
     const agent = agents.find((a) => a.id === task.member)
-    if (agent) void bench.start(root, agent, task.prompt, task.name, task)
+    if (agent) void bench.start(task.root, agent, task.prompt, task.name, task)
   }
   const nav = (id: Page, Icon: typeof Bot) => (
     <button className={'thread-row ' + (page === id ? 'selected' : '')} onClick={() => navigate(id)}>
@@ -81,7 +91,6 @@ export function Workbench(props: Props) {
       {pages[id]}
     </button>
   )
-  if (page === 'team') return <TeamMode {...props} initialWorkspace={root} onReturn={() => navigate('today')} />
   return (
     <div className="team-mode" style={{ '--sidebar-width': props.sidebarWidth + 'px' } as CSSProperties}>
       <aside className="sidebar team-mode-sidebar">
@@ -92,49 +101,32 @@ export function Workbench(props: Props) {
             {agents.length ? '新建任务' : '新建 Agent'}
           </button>
         </div>
-        <div className="team-mode-sidebar-header">
-          <label className="team-mode-workspace">
-            <select
-              aria-label="工作台工作区"
-              value={root}
-              onChange={(e) => {
-                setSelected(e.target.value)
-                navigate('today')
-              }}
-            >
-              {workspaces.map((w) => (
-                <option key={w.root} value={w.root}>
-                  {w.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
         <div className="team-mode-sidebar-content">
           <nav className="team-mode-nav">
             <section>
               {nav('today', CalendarDays)}
               {nav('tasks', ListChecks)}
               {nav('agents', Bot)}
-              {learning && nav('study', BookOpen)}
+              {study && nav('study', BookOpen)}
             </section>
-            <section>
-              <h3 className="sidebar-section-heading">Agent</h3>
-              {agents.map((a) => (
-                <button
-                  key={a.id}
-                  className={'thread-row ' + (member === a.id ? 'selected' : '')}
-                  onClick={() => {
-                    navigate('agents')
-                    setMember(a.id)
-                  }}
-                >
-                  <Bot size={15} />
-                  {a.name}
-                </button>
-              ))}
-            </section>
-            <section>{nav('team', Users)}</section>
+            {!!agents.length && (
+              <section>
+                <h3 className="sidebar-section-heading">Agent</h3>
+                {agents.map((a) => (
+                  <button
+                    key={a.id}
+                    className={'thread-row ' + (member === a.id ? 'selected' : '')}
+                    onClick={() => {
+                      navigate('agents')
+                      setMember(a.id)
+                    }}
+                  >
+                    <Bot size={15} />
+                    {a.name}
+                  </button>
+                ))}
+              </section>
+            )}
           </nav>
         </div>
         <footer className="sidebar-footer">
@@ -152,23 +144,8 @@ export function Workbench(props: Props) {
             {(active || editor || current || draft) && <button onClick={() => navigate(page)}>← 返回</button>}
             <strong>{editor ? 'Agent 配置' : draft ? '任务配置' : current?.name || active?.name || pages[page]}</strong>
             {page === 'today' && <span>{today}</span>}
+            {page === 'study' && <span>{study?.name}</span>}
           </div>
-          {page === 'today' && root && (
-            <label className="team-check">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={learning}
-                onChange={() =>
-                  change({
-                    ...library,
-                    learning: learning ? library.learning.filter((r) => r !== root) : [...library.learning, root],
-                  })
-                }
-              />
-              启用学习
-            </label>
-          )}
           {page === 'agents' && !editor && (
             <button onClick={() => (active ? setEditor(active) : newAgent())}>{active ? '配置与记忆' : '新建 Agent'}</button>
           )}
@@ -178,11 +155,15 @@ export function Workbench(props: Props) {
             {bench.error || error}
           </p>
         )}
-        <div className="team-mode-body wb" key={cwd}>
+        <div className="team-mode-body wb" key={page === 'study' ? study?.root : undefined}>
           {!root ? (
             <p>请先在会话视图添加工作区。</p>
           ) : page === 'study' ? (
-            <Study bench={bench} agents={agents} root={root} cwd={cwd} />
+            study ? (
+              <Study bench={bench} agents={agents} root={study.root} cwd={study.checkoutRoot || study.root} />
+            ) : (
+              <p>学习工作区已隐藏或移除。</p>
+            )
           ) : editor ? (
             <MemberEditor
               service={service}
@@ -203,6 +184,20 @@ export function Workbench(props: Props) {
                 )
               }}
             >
+              <label>
+                工作区
+                <select
+                  value={draft.root}
+                  disabled={library.tasks.some((t) => t.id === draft.id)}
+                  onChange={(e) => setDraft({ ...draft, root: e.target.value })}
+                >
+                  {workspaces.map((w) => (
+                    <option key={w.root} value={w.root}>
+                      {w.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <label>
                 任务名称
                 <input
@@ -268,6 +263,16 @@ export function Workbench(props: Props) {
               {active && (
                 <div className="wb-form">
                   <p>{active.description || active.instructions}</p>
+                  <label>
+                    聊天工作区
+                    <select value={root} onChange={(e) => setChatRoot(e.target.value)}>
+                      {workspaces.map((w) => (
+                        <option key={w.root} value={w.root}>
+                          {w.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                   <textarea
                     rows={3}
                     aria-label="发给 Agent"
@@ -316,7 +321,7 @@ export function Workbench(props: Props) {
                       <article className="wb-tile" key={t.id}>
                         <strong>{t.name}</strong>
                         <small>
-                          {agent?.name || 'Agent 不可用'} · {policies[t.policy]}
+                          {labels.get(t.root)} · {agent?.name || 'Agent 不可用'} · {policies[t.policy]}
                         </small>
                         <div>
                           <button className="primary" disabled={!agent || busy} onClick={() => launch(t)}>
@@ -356,7 +361,7 @@ export function Workbench(props: Props) {
                     {e.failed && ' · 发送失败'}
                   </span>
                   <small>
-                    {state.members.find((a) => a.id === e.member)?.name} · {e.day}
+                    {labels.get(e.root)} · {state.members.find((a) => a.id === e.member)?.name} · {e.day}
                   </small>
                 </button>
               ))}

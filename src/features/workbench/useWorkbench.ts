@@ -1,3 +1,5 @@
+import { loadStudySettings } from '../../core/runtime/studySettings'
+import { onSettingsSaved } from '../../core/runtime/settingsEvents'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { runtime } from '../../core/runtime/bridge'
 import type { AgentMember, TeamsService } from '../../core/teams/types'
@@ -8,6 +10,7 @@ import { emptyLibrary, localDay, matchingEntry, type Library, type Routine } fro
 const key = 'agentWorkbench.v1'
 type Harness = ReturnType<typeof useUnifiedHarness>
 export function useWorkbench(h: Harness, service: TeamsService, showChat: () => void) {
+  const [studyRoot, setStudyRoot] = useState<string>()
   const [library, setLibrary] = useState(emptyLibrary)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -32,6 +35,25 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
       })
     return () => {
       disposed = true
+    }
+  }, [])
+  useEffect(() => {
+    let revision = 0
+    function reload() {
+      const token = ++revision
+      loadStudySettings()
+        .then((settings) => {
+          if (token === revision) setStudyRoot(settings?.root)
+        })
+        .catch((e) => {
+          if (token === revision) setError(String(e))
+        })
+    }
+    const stop = onSettingsSaved('study', reload)
+    reload()
+    return () => {
+      revision++
+      stop()
     }
   }, [])
   async function perform(action: () => Promise<void>) {
@@ -99,6 +121,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
   )
   return {
     library,
+    studyRoot: studyRoot ?? library.learning[0],
     names,
     busy: busy || !ready,
     error,
