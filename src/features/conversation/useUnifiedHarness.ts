@@ -1,3 +1,4 @@
+import type { AgentMember } from '../../core/teams/types'
 import type { QuestionEvent } from '../../core/questions/types'
 import { useClaudeRouting } from '../claude/useClaudeRouting'
 import { nextConversationProvider, type ConversationProvider } from '../../core/domain/conversationProvider'
@@ -305,7 +306,7 @@ export function useUnifiedHarness() {
 
   const openThread = useCallback((threadId: string) => selectThread(threadId, 'open-thread'), [selectThread])
 
-  const createThread = useCallback(async (provider: ConversationProvider = 'codex', explicitCwd?: string, relay = false) => {
+  const createThread = useCallback(async (provider: ConversationProvider = 'codex', explicitCwd?: string, relay = false, agent?: AgentMember) => {
     if (relay && provider === 'superbot') {
       codex.notify('Superbot 暂不支持路由会话', 'info')
       return undefined
@@ -313,7 +314,7 @@ export function useUnifiedHarness() {
     restoredSelection.current = true
     const requestId = ++selectionRequestRef.current
     if (provider === 'codex') {
-      return relay ? codex.createRelayThread() : codex.createThread(explicitCwd)
+      return relay ? codex.createRelayThread() : codex.createThread(explicitCwd, agent)
     }
     if (provider === 'superbot') {
       codex.setViewMode('active')
@@ -329,7 +330,10 @@ export function useUnifiedHarness() {
     try {
       const automatic = !relay && !explicitCwd
       const cwd = relay ? await runtime.relayWorkspaceDirectory() : explicitCwd ?? await runtime.routerWorkspaceDirectory()
-      const id = await claude.createSession(cwd, relay)
+      const id = await claude.createSession(cwd, relay, agent ? {
+        ...(agent.model ? { model: agent.model, effort: agent.effort || null } : {}),
+        permissionMode: agent.chatWrite === true ? 'default' : 'plan',
+      } : undefined)
       await claudeRouting.setPending(id, automatic)
       if (selectionRequestRef.current !== requestId) {
         await claude.discardEmptyDraft(id)

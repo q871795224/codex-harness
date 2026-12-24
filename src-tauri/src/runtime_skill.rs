@@ -9,6 +9,10 @@ const SKILL: &str = include_str!("../../.agents/skills/harness-runtime/SKILL.md"
 const CLI: &str = include_str!("../../.agents/skills/harness-runtime/harnessctl.py");
 const FILES: &[(&str, &str)] = &[
     ("SKILL.md", SKILL),
+    (
+        "references/cards.md",
+        include_str!("../../.agents/skills/harness-runtime/references/cards.md"),
+    ),
     ("harnessctl.py", CLI),
     (
         "references/management.md",
@@ -209,6 +213,7 @@ mod claude_tests {
         let root = tempfile::tempdir().unwrap();
         let plugin = claude_plugin_at(root.path()).unwrap();
         assert_eq!(std::fs::read_to_string(plugin.join("skills/harness-runtime/SKILL.md")).unwrap(), SKILL);
+        assert!(plugin.join("skills/harness-runtime/references/cards.md").is_file());
         assert!(plugin.join("skills/harness-runtime/references/async-waits.md").is_file());
         let manifest: Value = serde_json::from_str(&std::fs::read_to_string(plugin.join(".claude-plugin/plugin.json")).unwrap()).unwrap();
         assert_eq!(manifest["name"], "harness");

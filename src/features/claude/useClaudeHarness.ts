@@ -736,13 +736,13 @@ export function useClaudeHarness() {
     }
   }, [isDiscardingDraft, isEmptyDraftCandidate, keepDraftSession, notify, refresh])
 
-  const createSession = useCallback(async (cwd: string, relay = false) => {
+  const createSession = useCallback(async (cwd: string, relay = false, overrides?: Partial<ClaudeSessionSettings>) => {
     setBusy((current) => ({ ...current, createThread: true }))
     try {
       const runtimeStatus = await runtime.claudeRuntimeStatus()
       setStatus(runtimeStatus)
       if (!runtimeStatus.available) throw new Error(runtimeStatus.error ?? 'Claude runtime 不可用')
-      const initial = await initialClaudeSessionSettings()
+      const initial = { ...await initialClaudeSessionSettings(), ...overrides }
       // Snapshot the SDK's default/alias into a concrete request ID once, before
       // creating the session. Global defaults and catalog order cannot alter it later.
       const catalog = await runtime.listClaudeModels(cwd)

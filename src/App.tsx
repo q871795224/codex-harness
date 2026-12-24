@@ -1,3 +1,4 @@
+import { useWorkbench } from './features/workbench/useWorkbench'
 import { useNativeAgents } from './features/claude/useNativeAgents'
 import { NativeAgentContext } from './features/claude/nativeAgentContext'
 import { NativeAgentView } from './features/claude/NativeAgentView'
@@ -87,7 +88,7 @@ import { useProjectBinding } from './features/project-doc/useProjectBinding'
 import { PROJECT_DOC_TAB_KEY } from './plugins/project-doc'
 import { archiveStore } from './plugins/project-doc/archiveStore'
 
-const TeamMode = lazy(() => import('./features/teams/TeamMode').then((module) => ({ default: module.TeamMode })))
+const Workbench = lazy(() => import('./features/workbench/Workbench').then((module) => ({ default: module.Workbench })))
 
 const ASYNC_WAIT_TAB_KEY = 'async-waits'
 const ROUTER_TAB_KEY = 'router'
@@ -471,6 +472,26 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     () => harness.workspaces.find((item) => item.root === harness.threadRoots[harness.selectedThreadId ?? '']) ?? null,
     [harness.selectedThreadId, harness.threadRoots, harness.workspaces],
   )
+  const bench = useWorkbench(harness, teams, () => {
+    nativeAgents.close()
+    setTab('chat')
+    setFocusedTab(null)
+    setNotificationsOpen(false)
+    selectMode('team')
+  })
+  const previousRegular = useRef<string | null>(null)
+  const personal = bench.owned.has(harness.selectedThreadId ?? '')
+  const ordinaryThreads = useMemo(() => harness.threads.filter(t => !bench.owned.has(t.id)), [harness.threads, bench.owned])
+  const workChat = mode === 'team' && !!bench.chat && bench.chat === harness.selectedThreadId
+  function leaveWorkbench() {
+    if (bench.busy && !bench.error) return
+    bench.setChat('')
+    if (personal) {
+      const target = ordinaryThreads.find(t => t.id === previousRegular.current) ?? ordinaryThreads[0]
+      if (target) void harness.selectThread(target.id, 'sidebar')
+    }
+    selectMode('conversation')
+  }
   const workspaceRelease = useWorkspaceRelease(workspace?.root ?? null)
   useReleaseNotifications(workspaceRelease.status)
   const threadCwd = harness.currentThread?.cwd ?? null
@@ -876,7 +897,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     <div
       className="app-shell"
       data-flavor={flavor}
-      data-interface-mode={mode}
+      data-interface-mode={mode} data-work-chat={workChat || undefined}
       data-theme={harness.appearance.theme}
       data-tab-focused={(mode === 'conversation' && tabFocused) || undefined}
       style={{
@@ -888,11 +909,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       } as CSSProperties}
     >
       <div className="native-titlebar-drag-region" data-tauri-drag-region />
-      {teamVisited && <div className="native-team-surface" hidden={mode !== 'team'}>
-        <Suspense fallback={<div className="team-mode-loading">正在加载团队…</div>}><TeamMode
+      {teamVisited && <div className="native-team-surface" hidden={mode !== 'team' || workChat}>
+        <Suspense fallback={<div className="team-mode-loading">正在加载工作台…</div>}><Workbench bench={bench}
           service={teams}
           sidebarWidth={harness.navigation.sidebarWidth}
-          onSwitchView={() => selectMode('conversation')}
+          onSwitchView={leaveWorkbench}
           workspaces={harness.workspaces}
           initialWorkspace={workspace?.root ?? harness.selectedWorkspaceRoot}
           onOpenConversation={(threadId) => {
@@ -906,9 +927,9 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         /></Suspense>
       </div>}
       <Sidebar
-        onSwitchView={() => selectMode('team')}
+        onSwitchView={() => { previousRegular.current = harness.selectedThreadId; bench.setChat(''); selectMode('team') }}
         workspaces={harness.workspaces}
-        threads={harness.threads}
+        threads={ordinaryThreads}
         threadRoots={harness.threadRoots}
         threadStates={harness.threadStates}
         workingThreadIds={harness.workingThreadIds}
@@ -960,11 +981,13 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       />
       <NativeAgentContext.Provider value={{ agents: nativeAgents.agents, open: nativeAgents.open }}>
       <main className="main-pane">
+        {workChat && <button className="wb-back" onClick={() => bench.setChat('')}>← 返回 Agent 工作台</button>}
         {notificationsOpen && <NotificationCenter store={notifications} currentThreadId={harness.selectedThreadId} selectedId={selectedNotificationId}
           reminderThread={petVisible && harness.currentThread && harness.viewMode === 'active' ? {
             id: harness.currentThread.id, title: threadTitle(harness.currentThread), cwd: harness.currentThread.cwd,
           } : undefined} onBack={() => setNotificationsOpen(false)} onAction={handleNotificationAction} />}
-        <div className="notification-conversation" hidden={notificationsOpen || Boolean(nativeAgents.selected)}>
+        {personal && mode === 'conversation' && !notificationsOpen && <button className="wb-back" onClick={() => { bench.setChat(harness.selectedThreadId!); selectMode('team') }}>在 Agent 工作台打开会话 →</button>}
+        <div className="notification-conversation" hidden={notificationsOpen || Boolean(nativeAgents.selected) || (personal && mode === 'conversation')}>
         {nativeAgents.error && localProvider === 'claude' && <div role="alert" className="native-agent-feedback">无法读取子 Agent：{nativeAgents.error}<button type="button" onClick={nativeAgents.refresh}>重试</button></div>}
         <OperationFeedback store={notifications} threadId={harness.selectedThreadId} />
         {superbotConversation && harness.selectedThreadId ? <SuperbotView

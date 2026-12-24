@@ -16,6 +16,7 @@ const pages = { tasks: '任务', members: '成员', teams: '团队' }
 const freshMember = (): AgentMember => ({ id: crypto.randomUUID(), name: '', description: '', instructions: '', provider: 'codex', model: '', effort: '', skills: [], access: 'isolated-delivery', archived: false })
 
 interface Props {
+  onReturn?: () => void
   onSwitchView?: () => void
   sidebarWidth?: number
   service: TeamsService
@@ -28,7 +29,7 @@ interface Props {
 }
 
 /** A core application surface. The plugin tab is only an alternative view of the same service. */
-export function TeamMode({ onSwitchView, sidebarWidth = 284, service, workspaces, initialWorkspace, onOpenConversation, onSettings, onNotifications, unreadNotifications }: Props) {
+export function TeamMode({ onReturn, onSwitchView, sidebarWidth = 284, service, workspaces, initialWorkspace, onOpenConversation, onSettings, onNotifications, unreadNotifications }: Props) {
   const { state, loading, error } = useSyncExternalStore(service.subscribe, service.snapshot)
   const runs = useSyncExternalStore(service.runs.subscribe, service.runs.snapshot)
   const [page, setPage] = useState<Page>('tasks')
@@ -61,6 +62,7 @@ export function TeamMode({ onSwitchView, sidebarWidth = 284, service, workspaces
   return <div className="team-mode" style={{ '--sidebar-width': `${sidebarWidth}px` } as CSSProperties}>
     <aside className="sidebar team-mode-sidebar" aria-label="团队导航侧栏">
       <BrandRow view="team" onSwitchView={onSwitchView} />
+      {onReturn && <button className="thread-row" onClick={onReturn}><ArrowLeft size={16} />返回工作台</button>}
       <div className="new-chat-split"><button className="new-chat-button solo" disabled={!state.members.some((m) => !m.archived)} onClick={() => createTask()}><Plus size={17} />新任务</button></div>
       <div className="team-mode-sidebar-header">
         <label className="team-mode-workspace"><span className="team-mode-workspace-icon"><Bot size={17} /></span><select aria-label="团队模式工作区" value={workspaceRoot} onChange={(e) => { setWorkspaceRoot(e.target.value); setSelection(null) }}><option value="">所有工作区</option>{workspaceChoices.map((root) => <option key={root} value={root}>{workspaces.find((w) => w.root === root)?.name ?? root.split('/').at(-1)}</option>)}</select></label>

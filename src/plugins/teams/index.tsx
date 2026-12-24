@@ -6,7 +6,7 @@ const Workspace = lazy(() => import('../../features/teams/TeamWorkspace').then((
 const AssignAction = lazy(() => import('../../features/teams/TeamWorkspace').then((m) => ({ default: m.AssignAction })))
 
 export const teamsPlugin: HarnessPlugin = {
-  manifest: { schemaVersion: 1, id: 'builtin.teams', name: '团队', description: '管理成员身份、任务协作和成员记忆。', version: '1.0.0', engine: { codexHarness: '^0.1.0' }, supportedScopes: ['global'] },
+  manifest: { schemaVersion: 1, id: 'builtin.teams', name: '团队', description: '管理成员身份、任务协作和成员记忆。', version: '1.1.0', engine: { codexHarness: '^0.1.0' }, supportedScopes: ['global'] },
   activate(ctx) {
     const service = ctx.services.get<TeamsService>('harness.teams')
     ctx.slots.conversationTabs.register({ id: 'teams', label: '团队', icon: Users, order: 15, focusable: false, hideComposer: true,

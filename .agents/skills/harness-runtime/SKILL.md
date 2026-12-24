@@ -16,6 +16,8 @@ python3 /absolute/path/to/harness-runtime/harnessctl.py capabilities
 
 ## 按任务选择入口
 
+- 在 Agent 工作台生成、维护或考核复习卡时，先读[工作台复习卡](references/cards.md)。
+
 - 管理设置、Router、工作区/会话、插件、项目元数据、通知或排查SeaTalk连接：读[管理操作](references/management.md)。`settings list`给出当前可编辑的字段、范围和生效时间；`capabilities`确认实际支持的方法。
 - 查找或读取 Codex / Claude 历史会话、用户提供 `harness-message://` 引用：读[会话历史与消息定位](references/messages.md)。用 `sessions search` 查会话标题、`sessions history ID` 分页读正文，已有引用用 `messages get REF` 精确回查；给用户会话入口时用 `[标题](codex-harness://session?thread=URL编码后的会话ID)`，点击打开。跨 Provider 读取共用这套 CLI，不要求用户先复制旧消息引用。
 - 用户只要求发送、提交或启动时，确认操作结果即可。需要继续跟进时，先判断还有哪些动作能推进目标，在授权范围内先做。缺少人工操作、权限或决策时，先查明解决路径，需要用户授权或选择时给出具体方案并询问。不得用登记等待代替解决阻塞。

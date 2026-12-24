@@ -333,3 +333,24 @@ it('does not expose the previous new draft flag while switching to another sessi
   await act(async () => { resume(resumeResponse('active')); await selection })
   expect(result.current.isCurrentNewDraft).toBe(false)
 })
+
+it('sends the first workbench turn immediately with explicit agent settings in the selected checkout', async () => {
+  const { result } = await ready()
+  vi.mocked(appServer.startThread).mockResolvedValueOnce({
+    ...resumeResponse('personal'), approvalPolicy: 'on-request', sandbox: { type: 'readOnly', networkAccess: false },
+  })
+  vi.mocked(appServer.startTurn).mockResolvedValueOnce({ turn: {
+    id: 'test', status: 'inProgress', items: [], error: null, startedAt: null, completedAt: null, durationMs: null,
+  } })
+  await act(async () => {
+    const id = await result.current.createThread('codex', '/repo', false, {
+      id: 'a', provider: 'codex', model: 'test', effort: 'high', name: 'teacher', description: '',
+      instructions: 'teach', archived: false, access: 'isolated-delivery', skills: [],
+    })
+    await result.current.sendMessage([{ type: 'text', text: 'learn', text_elements: [] }], 'queue', [], 'Day', id)
+  })
+  expect(appServer.startThread).toHaveBeenCalledWith(expect.objectContaining({
+    cwd: '/repo', model: 'test', sandbox: 'read-only', approvalPolicy: 'on-request', config: { model_reasoning_effort: 'high' },
+  }))
+  expect(appServer.startTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'personal', cwd: '/repo' }))
+})
