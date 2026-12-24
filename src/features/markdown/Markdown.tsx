@@ -4,6 +4,10 @@ import { toText } from 'hast-util-to-text'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkCjkFriendly from 'remark-cjk-friendly/parseOnly'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
+import './math.css'
 import { MarkdownCodeBlock } from './MarkdownCodeBlock'
 import { MarkdownBlockquote } from './MarkdownBlockquote'
 import { JsonBlock } from './JsonBlock'
@@ -12,6 +16,7 @@ import { markdownUrlTransform } from './markdownUrlTransform'
 import { MermaidBlock } from './MermaidBlock'
 import { remarkRepairCjkAutolink } from './remarkRepairCjkAutolink'
 import { MarkdownTable } from './MarkdownTable'
+import { remarkLatexMath } from './remarkLatexMath'
 
 export const MarkdownLocalFilesContext = createContext(true)
 
@@ -32,7 +37,7 @@ export function Markdown({ text, cwd, collapsibleJson = false }: { text: string;
       return <MarkdownImage src={src} alt={node && toText(node)} title={props.title} cwd={cwd} fallback={link} />
     },
   }), [cwd, collapsibleJson, localFiles])
-  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkRepairCjkAutolink]} components={components} urlTransform={(url, key, node) => {
+  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkMath, remarkLatexMath, remarkRepairCjkAutolink]} rehypePlugins={[[rehypeKatex, { trust: false }]]} components={components} urlTransform={(url, key, node) => {
     if (key === 'src' && node.tagName === 'img' && imageSource(url)) return url
     if (localFiles && cwd && key === 'href' && node.tagName === 'a' && isLocalImageLink(url)) return url
     return markdownUrlTransform(url, key, node)

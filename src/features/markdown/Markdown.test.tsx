@@ -32,6 +32,97 @@ it('renders markdown content', () => {
   expect(screen.getByText('加粗').tagName).toBe('STRONG')
 })
 
+describe('math rendering', () => {
+  it('renders the reported Little’s Law block and inline symbols', () => {
+    const { container } = render(<Markdown text={String.raw`## Little's Law
+
+\[
+L = \lambda W
+\]
+
+- \(L\)：系统中平均存在的请求数量。
+- \(\lambda\)：平均请求到达速率。
+- \(W\)：请求平均在系统中停留的时间。`} />)
+    expect(container.querySelectorAll('.katex')).toHaveLength(4)
+    expect(container.querySelectorAll('.katex-display')).toHaveLength(1)
+    expect(container.querySelector('.katex-display annotation')?.textContent).toBe(String.raw`L = \lambda W`)
+    expect(container.querySelectorAll('li math')).toHaveLength(3)
+    expect(container.querySelector('.katex-error')).toBeNull()
+  })
+
+  it.each([
+    ['$x_1^2 + \\frac{1}{2}$', false],
+    ['$$\nx_1^2 + \\frac{1}{2}\n$$', true],
+    ['$$x_1^2 + \\frac{1}{2}$$', false],
+    [String.raw`\[x_1^2 + \frac{1}{2}\]`, true],
+    [String.raw`\(x_1^2 + \frac{1}{2}\)`, false],
+    [String.raw`\[\begin{aligned}a &= b \\ c &= d\end{aligned}\]`, true],
+    ['> \\[\n> L = \\lambda W\n> \\]', true],
+    ['- \\[\n  L = \\lambda W\n  \\]', true],
+    ['\\[\r\nL = \\lambda W\r\n\\]', true],
+  ])('renders supported delimiters and TeX without Markdown interpreting the contents: %s', (text, display) => {
+    const { container } = render(<Markdown text={text} />)
+    expect(container.querySelectorAll('.katex')).toHaveLength(1)
+    expect(!!container.querySelector('.katex-display')).toBe(display)
+    expect(container.querySelector('.katex-error')).toBeNull()
+    expect(container.querySelector('em')).toBeNull()
+  })
+
+  it('preserves code, escaped delimiters, link destinations and ordinary brackets', () => {
+    const { container } = render(<Markdown text={[
+      '`' + String.raw`\(x\) $y$` + '`',
+      '',
+      '```text',
+      String.raw`\[L = \lambda W\]`,
+      '$x$',
+      '```',
+      '',
+      String.raw`\\(literal\\) \\[literal\\] \$5 [plain] (text)`,
+      '',
+      String.raw`[docs](https://example.com/\(x\))`,
+    ].join('\n')} />)
+    expect(container.querySelector('.katex')).toBeNull()
+    expect(container.querySelector('code')?.textContent).toBe(String.raw`\(x\) $y$`)
+    expect(screen.getByRole('link', { name: /docs/ }).getAttribute('href')).toBe('https://example.com/(x)')
+    expect(container.textContent).toContain(String.raw`\(literal\) \[literal\] $5 [plain] (text)`)
+  })
+
+  it('renders math in lists, blockquotes, tables and alongside CJK emphasis', () => {
+    const { container } = render(<Markdown text={String.raw`- **公式：**\(a_1 + b_2\)
+
+> \[L = \lambda W\]
+
+| 符号 |
+| --- |
+| $\lambda$ |`} />)
+    expect(container.querySelectorAll('.katex')).toHaveLength(3)
+    expect(container.querySelector('strong')?.textContent).toBe('公式：')
+    expect(container.querySelector('.katex-error')).toBeNull()
+  })
+
+  it('updates an incomplete streamed formula when the closing delimiter arrives', () => {
+    const { container, rerender } = render(<Markdown text={String.raw`公式：\(x_1`} />)
+    expect(container.querySelector('.katex')).toBeNull()
+    rerender(<Markdown text={String.raw`公式：\(x_1\)`} />)
+    expect(container.querySelector('.katex annotation')?.textContent).toBe('x_1')
+  })
+
+  it('keeps invalid TeX readable and leaves the rest of the message intact', () => {
+    const { container } = render(<Markdown text={String.raw`$\frac{$
+
+后续 **正文**`} />)
+    expect(container.querySelector('.katex-error')?.textContent).toBe(String.raw`\frac{`)
+    expect(screen.getByText('正文').tagName).toBe('STRONG')
+  })
+
+  it('does not allow TeX to create trusted HTML or executable links', () => {
+    const { container } = render(<Markdown text={String.raw`$\href{javascript:alert(1)}{click}$ $\htmlClass{injected}{x}$`} />)
+    expect(container.querySelector('a')).toBeNull()
+    expect(container.querySelector('.injected')).toBeNull()
+    expect(container.querySelector('script')).toBeNull()
+  })
+})
+
 describe('CJK emphasis boundaries', () => {
   it('renders the reported list labels without adding spaces to the message', () => {
     const { container } = render(<Markdown text={[
