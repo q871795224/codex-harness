@@ -186,3 +186,15 @@ it('guards concurrent project changes and reads renamed metadata back from the n
   expect(runtime.projectDocRename).not.toHaveBeenCalled()
   expect(await call('projects.update', { projectId: 'project', expected: { name: 'Old', shortName: null }, patch: { name: 'New', shortName: 'Harness' } })).toMatchObject({ name: 'New', shortName: 'Harness' })
 })
+
+it('pins learning to a visible workspace root and rejects hidden or unknown targets', async () => {
+  const { call } = fixture()
+  const group = 'study'
+  expect(await call('settings.read', { group })).toMatchObject({ settings: { root: '' } })
+  for (const root of ['/hidden', '/unknown']) {
+    await expect(call('settings.update', { group, patch: { root } })).rejects.toThrow('可见工作区')
+  }
+  expect(await call('settings.update', { group, patch: { root: '/a' } })).toMatchObject({ changed: true, settings: { root: '/a' } })
+  expect(await call('settings.read', { group })).toMatchObject({ settings: { root: '/a' } })
+  expect(await call('settings.update', { group, patch: { root: '' } })).toMatchObject({ settings: { root: '' } })
+})

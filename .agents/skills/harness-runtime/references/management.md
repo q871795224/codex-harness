@@ -11,9 +11,11 @@ python3 "$CLI" models list --provider codex
 python3 "$CLI" settings update router --file /tmp/router-patch.json
 ```
 
+工作台学习入口使用 `settings read study` 查询。先用 `workspaces list` 核实可见工作区的完整 root，再用 `settings update study --file /path/to/patch.json` 提交 `{"root":"/absolute/workspace/root"}`，回读确认。空字符串关闭入口。设置只绑定学习目录，不会创建卡片或启动任务。
+
 patch示例：`{"backend":"codex","feedbackCount":5,"feedbackRule":"recent"}`。只更新指定字段；descriptions、fontSizes、actionShortcuts按键合并。Router descriptions使用工作区root，null删除对应手填介绍；自动缓存介绍用Router入口管理。inputCorrection.rules和conversationStats.items是整体数组，修改前先读取并保留要留下的项。inputCorrection.modelEnabled独立控制Compass模型纠正，默认关闭；启用后仅后续手输/语音草稿按句发送，复用已有Compass Key，不改变本地词库和引号开关。
 
-设置组由`settings list`返回：appearance、navigation、keyboard、threadTitle、recap、conversationStats、router、memory、history、inputCorrection、handover。响应中的effect说明立即生效、下次使用生效或需要重启；修改历史响应上限不会自动重启应用。已运行的模型任务使用启动时配置。
+设置组由`settings list`返回：study、appearance、navigation、keyboard、threadTitle、recap、conversationStats、router、memory、history、inputCorrection、handover。响应中的effect说明立即生效、下次使用生效或需要重启；修改历史响应上限不会自动重启应用。已运行的模型任务使用启动时配置。
 
 多人/多会话同时配置时，可以给update附`--expected-file FILE`，内容为先前read回包中settings字段的JSON对象；不匹配则拒绝写入，重新读取后再决定。未知设置组和字段会被拒绝。CLI不会授予任意状态键访问。
 

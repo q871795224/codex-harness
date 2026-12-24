@@ -107,23 +107,22 @@ it('keeps the answer hidden, enables optional assessment and writes a rating onl
   } as unknown as Awaited<ReturnType<typeof runtime.listHarnessFiles>>)
   vi.mocked(runtime.readHarnessFile).mockResolvedValue(source)
   vi.mocked(runtime.writeHarnessFile).mockResolvedValue()
-  const bench = { library: { ...emptyLibrary(), learning: ['/repo'] }, start: vi.fn() } as unknown as ReturnType<
-    typeof useWorkbench
-  >
+  const bench = { library: emptyLibrary(), studyRoot: '/repo', start: vi.fn() } as unknown as ReturnType<typeof useWorkbench>
   render(
     <Workbench
       bench={bench}
       service={service}
-      initialWorkspace="/repo"
-      workspaces={[workspace]}
-      onOpenConversation={vi.fn()}
+      initialWorkspace="/other"
+      workspaces={[{ ...workspace, root: '/other', checkoutRoot: '/other' }, workspace]}
       onSettings={vi.fn()}
-      onNotifications={vi.fn()}
-      unreadNotifications={0}
     />,
   )
+  expect(screen.queryByText('启用学习')).toBeNull()
+  expect(screen.queryByText('团队协作')).toBeNull()
+  expect(screen.queryByRole('combobox')).toBeNull()
   fireEvent.click(screen.getByText('学习'))
   fireEvent.click(await screen.findByText('开始复习'))
+  expect(runtime.listHarnessFiles).toHaveBeenCalledWith('/checkout', [], 32768)
   expect(screen.queryByText('答案文字')).toBeNull()
   fireEvent.click(screen.getByText('给点提示'))
   expect(screen.getByText('提示文字')).toBeTruthy()
@@ -143,4 +142,15 @@ it('keeps the answer hidden, enables optional assessment and writes a rating onl
     'codex',
     source,
   )
+})
+
+it('reloads the pinned workspace after a management update without starting a chat', async () => {
+  const { settingsSaved } = await import('../../core/runtime/settingsEvents')
+  const harness = { workspaces: [workspace], createThread: vi.fn() }
+  const { result } = renderHook(() => useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()))
+  await waitFor(() => expect(result.current.busy).toBe(false))
+  vi.mocked(runtime.getAppState).mockResolvedValueOnce(JSON.stringify({ root: '/repo' }))
+  await act(async () => { settingsSaved('study') })
+  expect(result.current.studyRoot).toBe('/repo')
+  expect(harness.createThread).not.toHaveBeenCalled()
 })

@@ -1,3 +1,4 @@
+import { loadStudySettings, STUDY_KEY } from '../runtime/studySettings'
 import { DEFAULT_HANDOVER_PROMPT, DEFAULT_HANDOVER_TEMPLATE, HANDOVER_PROMPT_FILE_NAME, HANDOVER_TEMPLATE_FILE_NAME } from '../../features/handover/templates'
 import type { ManagementContext } from './service'
 import { settingsSaved } from '../runtime/settingsEvents'
@@ -13,6 +14,7 @@ import type { FontSizeArea, HarnessActionId } from '../domain/codex'
 import { object, keys, string, choice, number, boolean, sameJson } from './validation'
 
 export const settingsCatalog = {
+  study: { fields: { root: '固定学习工作区的可见 root，空字符串关闭入口' }, effect: '立即应用' },
   handover: { fields: { prompt: '交接总结指令', template: '交接文档模板' }, effect: '下次交接生效' },
   appearance: { fields: { theme: 'light | dark', fontSizes: '对象，navigation/conversation/settings/plugins各13–19' }, effect: '立即应用' },
   navigation: { fields: { layout: 'workspace | list', sort: 'recent | manual', workspaceSort: 'stable | recent', sidebarUnpinnedCount: '非负整数', sidebarWidth: '214–480', sidebarCollapsed: 'boolean', sidebarListSplitRatio: '0.2–0.8' }, effect: '立即应用' },
@@ -34,6 +36,7 @@ export function settingsGroup(value: unknown): SettingsGroup {
 export async function readSettings(group: SettingsGroup, context: ManagementContext) {
   const h = context.harness
   switch (group) {
+    case 'study': return (await loadStudySettings()) ?? { root: '' }
     case 'handover': return { prompt: await runtime.readHandoverTemplate(HANDOVER_PROMPT_FILE_NAME, DEFAULT_HANDOVER_PROMPT), template: await runtime.readHandoverTemplate(HANDOVER_TEMPLATE_FILE_NAME, DEFAULT_HANDOVER_TEMPLATE) }
     case 'appearance': return h.appearance
     case 'navigation': return Object.fromEntries(Object.keys(settingsCatalog.navigation.fields).map(k => [k, h.navigation[k as keyof typeof h.navigation]]))
@@ -58,6 +61,15 @@ export async function updateSettings(group: SettingsGroup, patch: Record<string,
   let stateKey: string
   let persisted: unknown
   switch (group) {
+    case 'study': {
+      const root = string(patch.root, 'root', 4096, true)
+      if (root && !h.workspaces.some(workspace => workspace.root === root)) throw new Error('请使用可见工作区的root')
+      expected = { root }
+      stateKey = STUDY_KEY
+      await runtime.setAppState(stateKey, JSON.stringify(expected))
+      settingsSaved(group)
+      break
+    }
     case 'handover': {
       for (const [key, value] of Object.entries(patch)) string(value, key)
       if (patch.prompt !== undefined) await runtime.writeHandoverTemplate(HANDOVER_PROMPT_FILE_NAME, patch.prompt as string)
