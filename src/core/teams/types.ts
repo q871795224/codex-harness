@@ -11,6 +11,7 @@ export interface AgentMember {
   model: string
   effort: string
   skills: Array<{ name: string; path: string }>
+  chatWrite?: boolean
   access: 'read-only' | 'isolated-delivery'
   archived: boolean
 }

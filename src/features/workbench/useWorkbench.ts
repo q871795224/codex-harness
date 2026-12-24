@@ -1,0 +1,117 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { runtime } from '../../core/runtime/bridge'
+import type { AgentMember, TeamsService } from '../../core/teams/types'
+import type { useUnifiedHarness } from '../conversation/useUnifiedHarness'
+import { composerTextInput } from '../conversation/composerInput'
+import { emptyLibrary, localDay, matchingEntry, type Library, type Routine } from './model'
+
+const key = 'agentWorkbench.v1'
+type Harness = ReturnType<typeof useUnifiedHarness>
+export function useWorkbench(h: Harness, service: TeamsService, showChat: () => void) {
+  const [library, setLibrary] = useState(emptyLibrary)
+  const [ready, setReady] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [chat, setChat] = useState('')
+  const lock = useRef(false)
+  const latest = useRef(h)
+  latest.current = h
+  useEffect(() => {
+    let disposed = false
+    runtime
+      .getAppState(key)
+      .then((raw) => {
+        if (disposed) return
+        const data = raw ? JSON.parse(raw) : emptyLibrary()
+        if (![data.tasks, data.entries, data.learning].every(Array.isArray)) throw new Error('工作台索引格式错误')
+        setLibrary(data)
+        setReady(true)
+      })
+      .catch((e) => {
+        if (!disposed) setError(String(e))
+      })
+    return () => {
+      disposed = true
+    }
+  }, [])
+  async function perform(action: () => Promise<void>) {
+    if (lock.current || !ready) return
+    lock.current = true
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch (e) {
+      setError(String(e))
+    } finally {
+      lock.current = false
+      setBusy(false)
+    }
+  }
+  async function save(next: Library) {
+    await runtime.setAppState(key, JSON.stringify(next))
+    setLibrary(next)
+  }
+  async function open(id: string) {
+    await h.openThread(id)
+    showChat()
+    setChat(id)
+  }
+  function start(root: string, agent: AgentMember, prompt: string, title: string, task?: Routine) {
+    return perform(async () => {
+      const cwd = h.workspaces.find((w) => w.root === root)?.checkoutRoot || root
+      if (!cwd || agent.archived) throw new Error('请先选择工作区和可用的 Agent')
+      const day = localDay()
+      const existing = task && matchingEntry(library.entries, task, day)
+      if (existing) return open(existing.id)
+      const memory = await Promise.all([service.readMemory(agent.id), service.readMemory(agent.id, cwd)])
+      const role = [`你的角色是${agent.name}。`, agent.instructions, ...memory.map((m) => m.content.slice(0, 12000))]
+        .filter(Boolean)
+        .join('\n')
+      const id = await h.createThread(agent.provider, cwd, false, agent)
+      if (!id) throw new Error('创建会话失败')
+      const entry = { id, root, member: agent.id, title, day, routine: task?.id }
+      const next = { ...library, entries: [entry, ...library.entries] }
+      await save(next)
+      try {
+        const skills = agent.provider === 'codex' ? agent.skills : []
+        const body = [role, skills.map((s) => '$' + s.name).join(' '), prompt].filter(Boolean).join('\n\n')
+        const input = [
+          composerTextInput(
+            body,
+            skills.map((s) => s.name),
+          ),
+          ...skills.map((s) => ({ type: 'skill' as const, ...s })),
+        ]
+        await latest.current.sendMessage(input, 'queue', [], title, id)
+      } catch (e) {
+        await save({ ...library, entries: [{ ...entry, failed: true }, ...library.entries] })
+        throw e
+      }
+      showChat()
+      setChat(id)
+    })
+  }
+  const owned = useMemo(() => new Set(library.entries.map((e) => e.id)), [library.entries])
+  const names = useMemo(
+    () => new Map(h.threads?.filter((t) => owned.has(t.id) && t.name).map((t) => [t.id, t.name])),
+    [h.threads, owned],
+  )
+  return {
+    library,
+    names,
+    busy: busy || !ready,
+    error,
+    owned,
+    chat,
+    setChat,
+    start,
+    open: (id: string) => perform(() => open(id)),
+    change: (next: Library, done?: () => void) =>
+      perform(async () => {
+        await save(next)
+        done?.()
+      }),
+  }
+}
+export type Workbench = ReturnType<typeof useWorkbench>

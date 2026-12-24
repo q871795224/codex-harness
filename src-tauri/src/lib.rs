@@ -1569,6 +1569,7 @@ fn write_harness_file(
         &content,
         &fallback_filenames,
         provider.as_deref().unwrap_or("codex"),
+        expected_content.as_deref(),
     )
 }
 

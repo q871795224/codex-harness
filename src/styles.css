@@ -2079,7 +2079,7 @@ body.sidebar-split-resizing { cursor: row-resize; user-select: none; }
 .native-team-surface { flex: 1; min-width: 0; height: 100%; }.native-team-surface[hidden] { display: none; }.team-mode-loading { padding: 60px 28px; font-size: 13px; color: #818793; }
 .app-shell[data-interface-mode='team'] > .sidebar,
 .app-shell[data-interface-mode='team'] > .app-sidebar-toggle,
-.app-shell[data-interface-mode='team'] > .main-pane,
+.app-shell[data-interface-mode='team']:not([data-work-chat]) > .main-pane,
 .app-shell[data-interface-mode='team'] > .notification-quick-panels,
 .app-shell[data-interface-mode='team'] > .relay-dock { display: none !important; }
 
@@ -2175,3 +2175,5 @@ textarea.user-input-other-field { min-height: 19px; }
 
 .header-action.native-agent-action { opacity: 1; pointer-events: auto; }
 .header-action.native-agent-action:disabled { opacity: .45; cursor: default; }
+.app-shell .wb-back { flex: none; align-self: flex-start; margin: 4px 18px; padding: 6px 10px; background: transparent; color: inherit; font: inherit; font-size: 13px; border: 0; cursor: pointer; }
+.app-shell .wb-back:hover { text-decoration: underline; }

@@ -111,7 +111,7 @@ pub fn write(
     content: &str,
     fallback_filenames: &[String],
 ) -> Result<(), String> {
-    write_for_provider(cwd, codex_home, path, content, fallback_filenames, "codex")
+    write_for_provider(cwd, codex_home, path, content, fallback_filenames, "codex", None)
 }
 
 pub fn write_for_provider(
@@ -121,9 +121,16 @@ pub fn write_for_provider(
     content: &str,
     fallback_filenames: &[String],
     provider: &str,
+    expected_content: Option<&str>,
 ) -> Result<(), String> {
     let scope = ManagedScope::resolve(cwd, codex_home, fallback_filenames, provider)?;
     let target = scope.validate_target(path, false)?;
+    if let Some(expected) = expected_content {
+        let current = fs::read_to_string(&target).map_err(|e| format!("无法读取原文件: {e}"))?;
+        if current != expected {
+            return Err("文件已更新，请刷新后再试。".into());
+        }
+    }
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)
             .map_err(|error| format!("无法创建目录 {}: {error}", parent.display()))?;
@@ -715,6 +722,18 @@ mod tests {
             .output()
             .expect("initializes git repository");
         (temp, repository, cwd, codex_home)
+    }
+
+    #[test]
+    fn stale_card_rating_preserves_external_edits() {
+        let (_temp, _, cwd, home) = fixture();
+        let path = cwd.join(".harness/cards/q.md");
+        let root = cwd.to_str().unwrap();
+        let name = path.to_str().unwrap();
+        write(root, &home, name, "first", &[]).unwrap();
+        write_for_provider(root, &home, name, "updated", &[], "codex", Some("first")).unwrap();
+        assert!(write_for_provider(root, &home, name, "stale", &[], "codex", Some("first")).is_err());
+        assert_eq!(read(root, &home, name, &[]).unwrap(), "updated");
     }
 
     #[test]

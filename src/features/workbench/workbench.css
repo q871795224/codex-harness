@@ -1,0 +1,90 @@
+.wb {
+  padding-top: 18px;
+  overflow-wrap: anywhere;
+}
+.wb h3 {
+  font-size: 14px;
+  margin: 24px 0 12px;
+}
+.wb h3:first-child {
+  margin-top: 0;
+}
+.wb small {
+  color: var(--team-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.wb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
+  gap: 14px;
+}
+.wb .wb-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid var(--team-line);
+  background: var(--team-panel);
+  border-radius: 12px;
+  text-align: left;
+}
+.wb-tile strong {
+  font-size: 15px;
+}
+.wb-tile div {
+  margin-top: auto;
+}
+.wb .wb-row {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  border-bottom: 1px solid var(--team-line);
+  border-radius: 0;
+  padding: 12px 2px;
+  text-align: left;
+}
+.wb-row small {
+  flex-shrink: 0;
+}
+.wb-form {
+  margin: 12px auto;
+  max-width: 720px;
+  display: grid;
+  gap: 16px;
+}
+.wb-form label {
+  display: grid;
+  gap: 8px;
+}
+.wb .primary {
+  padding: 6px 12px;
+  border-radius: 7px;
+}
+.wb-study {
+  max-width: 760px;
+  margin: 24px auto;
+}
+.wb-study progress {
+  width: 100%;
+  accent-color: var(--team-accent);
+}
+.wb-study section {
+  border-left: 3px solid var(--team-accent);
+  padding: 1px 16px;
+  background: var(--team-panel);
+  margin: 16px 0;
+}
+.wb-study .team-actions {
+  gap: 10px;
+  margin: 14px 0;
+}
+.wb-study select {
+  width: auto;
+  max-width: 45%;
+}

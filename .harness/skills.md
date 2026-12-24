@@ -37,7 +37,7 @@ Skill 与自定义工具可以组合：Skill 说明复杂流程，工具只提�
 
 | 源码目录 | 用途 | App 分发 | App 主动加载 |
 | --- | --- | --- | --- |
-| `harness-runtime` | 应用设置、工作区/会话、Router、通知及异步等待管理 | 是，Codex / Claude | Codex 首次主动加载；Claude 普通会话通过原生插件发现；排除后台查询和两种路由父会话 |
+| `harness-runtime` | 应用设置、工作区/会话、Router、通知、异步等待管理及工作台复习卡规范 | 是，Codex / Claude | Codex 首次主动加载；Claude 普通会话通过原生插件发现；排除后台查询和两种路由父会话 |
 | `harness-release` | Harness 发布流程与恢复脚本 | 暂不接入 | 暂不接入，保留仓库开发用途 |
 | `harness-codex-audit` | 请求、Token 与 Skill 原生加载验证 | 暂不接入 | 暂不接入，保留仓库开发用途 |
 

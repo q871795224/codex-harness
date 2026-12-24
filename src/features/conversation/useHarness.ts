@@ -1,3 +1,4 @@
+import type { AgentMember } from '../../core/teams/types'
 import { isPureRelayDispatch, isRelayDispatchTool } from '../../core/domain/relayDispatch'
 import { isStructuredCodexTaskThread } from '../../core/runtime/structuredCodexTask'
 import { pendingRouteKey, readRouteRecord, completeRouteFeedback, recordRouteFeedback, relatedWorkspaceInput, routeWorkspace, updateRouteRecord, writeRouteRecord, type RouteRecord } from '../../core/workspace-router/service'
@@ -1221,7 +1222,7 @@ export function useHarness() {
     })
   }, [rememberNextThreadCwd, workspaces])
 
-  const startNewThread = useCallback(async (sessionStartSource: 'clear' | undefined, operation: '创建' | '重置', explicitCwd?: string) => {
+  const startNewThread = useCallback(async (sessionStartSource: 'clear' | undefined, operation: '创建' | '重置', explicitCwd?: string, agent?: AgentMember) => {
     const automatic = !explicitCwd && !sessionStartSource
     const workspaceRoot = explicitCwd ?? (sessionStartSource ? threadsRef.current.find((thread) => thread.id === selectedThreadIdRef.current)?.cwd : undefined)
     const previousThread = threadsRef.current.find((thread) => thread.id === selectedThreadIdRef.current)
@@ -1247,6 +1248,12 @@ export function useHarness() {
         approvalsReviewer: yolo.approvalsReviewer,
         sandbox: yolo.sandboxMode,
         ...(sessionStartSource ? { sessionStartSource } : {}),
+        ...(agent ? {
+          approvalPolicy: 'on-request', approvalsReviewer: 'user',
+          sandbox: agent.chatWrite !== true ? 'read-only' : 'workspace-write',
+          ...(agent.model ? { model: agent.model } : {}),
+          ...(agent.effort ? { config: { model_reasoning_effort: agent.effort } } : {}),
+        } : {}),
       })
       await setAutomaticWorkspace(response.thread.id, automatic)
       const previousThreadId = selectedThreadIdRef.current
@@ -1274,10 +1281,13 @@ export function useHarness() {
       markThreadRead(response.thread.id)
       // Do not call `thread/resume` here. A newly started, empty thread has no
       // persisted rollout yet, and App Server correctly rejects that request.
-      setDetails((current) => ({
-        ...current,
-        [response.thread.id]: startedThreadDetail(response),
-      }))
+      const detail = startedThreadDetail(response)
+      // A workbench launch can send before React commits the new selected thread.
+      if (agent) {
+        threadsRef.current = [response.thread, ...threadsRef.current.filter(t => t.id !== response.thread.id)]
+        detailsRef.current = { ...detailsRef.current, [response.thread.id]: detail }
+      }
+      setDetails(current => ({ ...current, [response.thread.id]: detail }))
       return response.thread.id
     } catch (error) {
       notify(`无法${operation}会话`, 'error', error)
@@ -1286,8 +1296,8 @@ export function useHarness() {
     }
   }, [discardEmptyDraftThread, mapThreadRoots, markThreadRead, notify, rememberNextThreadCwd, setAutomaticWorkspace, setViewMode, upsertThread])
 
-  const createThread = useCallback(async (cwd?: string) => {
-    return startNewThread(undefined, '创建', cwd)
+  const createThread = useCallback(async (cwd?: string, agent?: AgentMember) => {
+    return startNewThread(undefined, '创建', cwd, agent)
   }, [startNewThread])
 
   // 路由会话固定在 Harness 专用目录；原生层据此注册会话工具和固定指令。
