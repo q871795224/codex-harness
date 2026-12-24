@@ -18,7 +18,7 @@ vi.mock('./MermaidBlock', () => ({
   MermaidBlock: ({ code }: { code: string }) => <div data-testid="mermaid-block">{code}</div>,
 }))
 
-import { Markdown } from './Markdown'
+import { Markdown, MarkdownLocalFilesContext } from './Markdown'
 
 afterEach(() => {
   cleanup()
@@ -310,6 +310,42 @@ it('waits for workspace context before opening relative files', () => {
   rerender(<Markdown text="[file](src/main.ts)" cwd="/repo" />)
   fireEvent.click(screen.getByRole('button', { name: 'file' }))
   expect(runtime.openWorkspacePath).toHaveBeenCalledWith('goland', '/repo', 'src/main.ts', undefined)
+})
+
+it.each([
+  ['file:///repo/labs/close_test.go', '/repo/labs/close_test.go', undefined],
+  ['file:///repo/prep/pprof.md', '/repo/prep/pprof.md', undefined],
+  ['file:///repo/Notes%20%E5%A4%8D%E4%B9%A0.md#L9', '/repo/Notes 复习.md', 9],
+  ['file:///repo/main.go:42:7', '/repo/main.go', 42],
+])('opens file URI links through the native file handler: %s', (href, path, line) => {
+  runtime.openWorkspacePath.mockResolvedValue(undefined)
+  render(<Markdown text={`[查看文件](${href})`} cwd="/repo" />)
+  fireEvent.click(screen.getByRole('button', { name: '查看文件' }))
+  expect(runtime.openWorkspacePath).toHaveBeenCalledExactlyOnceWith('goland', '/repo', path, line)
+  expect(runtime.openExternalUrl).not.toHaveBeenCalled()
+})
+
+it('waits for workspace context before opening a file URI', () => {
+  runtime.openWorkspacePath.mockResolvedValue(undefined)
+  const text = '[查看文件](file:///repo/prep/pprof.md)'
+  const { rerender } = render(<Markdown text={text} />)
+  expect(screen.queryByRole('button')).toBeNull()
+  fireEvent.click(screen.getByText('查看文件'))
+  expect(runtime.openWorkspacePath).not.toHaveBeenCalled()
+  rerender(<Markdown text={text} cwd="/repo" />)
+  fireEvent.click(screen.getByRole('button', { name: '查看文件' }))
+  expect(runtime.openWorkspacePath).toHaveBeenCalledWith('goland', '/repo', '/repo/prep/pprof.md', undefined)
+})
+
+it('keeps file URI links inert when local file access is disabled', () => {
+  render(<MarkdownLocalFilesContext.Provider value={false}>
+    <Markdown text="[查看文件](file:///repo/prep/pprof.md)" cwd="/repo" />
+  </MarkdownLocalFilesContext.Provider>)
+  expect(screen.queryByRole('button')).toBeNull()
+  expect(screen.queryByRole('link')).toBeNull()
+  fireEvent.click(screen.getByText('查看文件'))
+  expect(runtime.openWorkspacePath).not.toHaveBeenCalled()
+  expect(runtime.openExternalUrl).not.toHaveBeenCalled()
 })
 
 describe('CJK autolink repair', () => {
