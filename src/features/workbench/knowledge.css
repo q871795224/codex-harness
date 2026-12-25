@@ -1,0 +1,231 @@
+.lh .km-plan {
+  margin: 28px 0 0;
+}
+.lh .km-plan .lh-section {
+  margin-bottom: 10px;
+}
+.lh .km-plan h2 small {
+  margin-left: 10px;
+  font-size: 0.75em;
+  font-variant-numeric: tabular-nums;
+}
+.lh .km-plan .lh-row {
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding: 11px 6px;
+}
+.lh .km-plan .lh-row b {
+  font-size: 0.9em;
+  color: var(--accent);
+  background: var(--wash);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.lh .km-plan .km-more {
+  color: var(--accent);
+  margin-top: 8px;
+}
+.lh .km-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--muted);
+}
+.km-search input {
+  min-width: 0;
+  width: 145px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+}
+.km-search input::placeholder {
+  color: var(--muted);
+}
+.km-overview {
+  padding: 20px 22px;
+  background: var(--paper);
+  border-radius: 14px;
+}
+.km-overview strong {
+  font-size: 1.2em;
+  margin-right: 12px;
+}
+.km-overview span,
+.km-overview details {
+  color: var(--muted);
+  font-size: 0.94em;
+}
+.km-overview summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.km-strip {
+  margin: 18px 0 12px;
+  display: flex;
+  gap: 3px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.km-strip i {
+  height: 8px;
+  flex: 1;
+  background: var(--level);
+}
+.lh [data-level] {
+  --level: var(--muted);
+}
+.lh [data-level='待加强'] {
+  --level: var(--danger);
+}
+.lh [data-level='提示后答对'] {
+  --level: #956315;
+}
+.lh [data-level='独立答对'] {
+  --level: var(--accent);
+}
+.lh [data-level='跨天通过'] {
+  --level: #137560;
+}
+.app-shell[data-theme='dark'] .lh [data-level='提示后答对'] {
+  --level: #f1bc68;
+}
+.app-shell[data-theme='dark'] .lh [data-level='跨天通过'] {
+  --level: #67d6b2;
+}
+.km-filters {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin: 22px 0 12px;
+}
+.lh .km-filters button {
+  border: 0;
+  font-size: 0.93em;
+  min-height: 32px;
+  color: var(--muted);
+  padding: 5px 10px;
+  gap: 6px;
+}
+.lh .km-filters button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--wash);
+}
+.lh .km-filters small {
+  color: inherit;
+}
+.km-topic {
+  border-bottom: 1px solid var(--line);
+}
+.lh .km-topic .km-toggle {
+  display: grid;
+  grid-template-columns: 16px 1fr 104px 84px;
+  border: 0;
+  width: 100%;
+  gap: 12px;
+  padding: 15px 10px;
+  text-align: left;
+  font-size: 1em;
+  white-space: normal;
+}
+.km-toggle[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.km-toggle > svg {
+  color: var(--muted);
+}
+.lh .km-label {
+  min-width: 0;
+  font-weight: 560;
+}
+.lh .km-label small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding-top: 2px;
+  font-weight: 400;
+}
+.lh .km-toggle > small {
+  text-align: right;
+  font-size: 0.91em;
+}
+.km-level {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--level);
+  font-size: 0.93em;
+}
+.km-level::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.km-body {
+  padding: 4px 10px 20px 38px;
+}
+.km-body .lh-section {
+  padding: 14px 16px;
+  background: var(--wash);
+  border-radius: 10px;
+}
+.km-body strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.95em;
+}
+.km-evidence {
+  display: flex;
+  align-items: baseline;
+  gap: 16px;
+  padding-top: 14px;
+}
+.km-evidence > div {
+  flex: 1;
+  min-width: 0;
+}
+.km-evidence > small {
+  min-width: 115px;
+}
+@container (max-width:620px) {
+  .lh .km-topic .km-toggle {
+    grid-template-columns: 14px 1fr 90px;
+    gap: 4px 8px;
+  }
+  .km-toggle > small {
+    grid-column: 3;
+  }
+  .km-toggle .km-label {
+    grid-row: span 2;
+  }
+  .km-toggle > svg {
+    grid-row: span 2;
+  }
+  .lh .km-toggle > small {
+    text-align: left;
+    padding-left: 14px;
+  }
+  .km-body {
+    padding-left: 8px;
+  }
+  .km-evidence {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .km-evidence > div {
+    flex-basis: 100%;
+  }
+  .km-search input {
+    width: 105px;
+  }
+}

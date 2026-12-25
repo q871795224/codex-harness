@@ -1,4 +1,9 @@
 export const policies = { daily: '每天新建', reuse: '始终复用', fresh: '每次新建' }
+export type Assessment = '待加强' | '提示后答对' | '独立答对'
+export interface ReviewSlot {
+  name: string
+  result?: { grade: Assessment; day: string }
+}
 export interface Routine {
   id: string
   root: string
@@ -14,6 +19,7 @@ export interface Entry {
   title: string
   day: string
   routine?: string
+  quiz?: ReviewSlot[]
   failed?: boolean
 }
 export interface Library {

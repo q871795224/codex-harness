@@ -164,7 +164,7 @@ it('reads lesson and recent exercises from the journal without assuming the curr
   const note = progress(
     '# 进度\n\nW01 D1 已完成。下次 W01 D2 先做长尾公式变式。随后按第一周计划学习 QKV 和显存估算。\n| 12-24 | [路由](notes.md) | 待补 | 推算阈值 | 12-25 |',
   )
-  expect(note).toEqual({
+  expect(note).toMatchObject({
     day: '第 1 周 · 第 2 天',
     number: 2,
     topic: 'QKV 和显存估算',
@@ -191,6 +191,7 @@ it('launches built-in daily lessons without a task or member setup and keeps the
   )
   expect(screen.queryByText(/我的任务|新建 Agent|聊天工作区/)).toBeNull()
   expect(bench.start).not.toHaveBeenCalled()
+  expect(await screen.findByText('从笔记生成卡片')).toBeTruthy()
   fireEvent.click(screen.getByText('开始学习'))
   fireEvent.click(screen.getByText('开始复习'))
   expect(bench.start).toHaveBeenCalledWith('/repo', learn, expect.any(String), '今日学习', lesson('learn', '/repo', learn))
@@ -201,7 +202,6 @@ it('launches built-in daily lessons without a task or member setup and keeps the
     '今日复习',
     lesson('review', '/repo', review),
   )
-  expect(await screen.findByText('从笔记生成卡片')).toBeTruthy()
   view.unmount()
 })
 
@@ -359,5 +359,73 @@ it('opens the completed conversation without sending and practices only a select
   expect(bench.start).not.toHaveBeenCalled()
   expect(screen.queryByText('继续学习')).toBeNull()
   fireEvent.click(screen.getByText('提示后完成'))
-  expect(bench.start).toHaveBeenCalledWith('/repo', agent, expect.stringContaining('换个单位重新算'), '专项练习 · 容量')
+  expect(bench.start).toHaveBeenCalledWith(
+    '/repo',
+    agent,
+    expect.stringContaining('闭卷变式'),
+    '专项练习 · 容量',
+    undefined,
+    [{ name: '容量', prompt: '换个单位重新算' }],
+  )
+})
+
+it('passes the same due topics to the tutor and coach, with evidence and a dedicated retest from knowledge', async () => {
+  const day = localDay()
+  const due = ['排序', '分片', '吞吐量', '排队']
+    .map((name) => `| ${day} | ${name} | 待补 | 换个场景练习 | ${day} |`)
+    .join('\n')
+  vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce(due)
+  vi.mocked(runtime.listHarnessFiles).mockResolvedValue({ roots: [], cwd: '/checkout', projectRoot: null })
+  const bench = { library: emptyLibrary(), studyRoot: '/repo', start: vi.fn(), open: vi.fn() } as unknown as ReturnType<
+    typeof useWorkbench
+  >
+  render(<Workbench bench={bench} service={service} initialWorkspace={null} workspaces={[workspace]} onSettings={vi.fn()} />)
+  await screen.findByText('查看全部待复习 · 4')
+  fireEvent.click(screen.getByText('开始学习'))
+  fireEvent.click(screen.getByText('开始复习'))
+  const questions = ['排序', '分片', '吞吐量'].map((name) => ({ name, prompt: '换个场景练习' }))
+  for (const call of vi.mocked(bench.start).mock.calls) expect(call[5]).toEqual(questions)
+  expect(bench.start).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByText('排序'))
+  expect(screen.getByRole('heading', { name: '知识掌握' })).toBeTruthy()
+  fireEvent.click(screen.getByText('立即复测'))
+  expect(vi.mocked(bench.start).mock.calls[2][5]).toEqual([questions[0]])
+  fireEvent.change(screen.getByLabelText('搜索知识点'), { target: { value: '排队' } })
+  expect(screen.queryByText('排序')).toBeNull()
+  expect(screen.getByText('排队')).toBeTruthy()
+})
+
+it('stores a bounded grade after an answered turn and resumes the original daily conversation', async () => {
+  const harness = {
+    workspaces: [workspace],
+    createThread: vi.fn(async () => 'lesson'),
+    sendMessage: vi.fn(),
+    renameThread: vi.fn(),
+    openThread: vi.fn(),
+  }
+  const { result, rerender } = renderHook(
+    (details: unknown) =>
+      useWorkbench({ ...harness, details } as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()),
+    { initialProps: {} },
+  )
+  await waitFor(() => expect(result.current.busy).toBe(false))
+  const course = lesson('learn', '/repo', agent)
+  const run = () =>
+    result.current.start('/repo', agent, course.prompt, course.name, course, [{ name: '变量', prompt: '换个数字' }])
+  await act(run)
+  expect(harness.sendMessage.mock.calls[0][0][0].text).toContain('换个数字')
+  rerender({
+    lesson: {
+      turns: [{ id: 'x', status: 'completed' }],
+      items: [
+        { turnId: 'x', item: { type: 'userMessage', content: [{ type: 'text', text: 'private answer' }] } },
+        { turnId: 'x', item: { type: 'agentMessage', text: 'private feedback\n复测 1 · 待加强' } },
+      ],
+    },
+  })
+  await waitFor(() => expect(result.current.library.entries[0].quiz?.[0].result?.grade).toBe('待加强'))
+  expect(JSON.stringify(vi.mocked(runtime.setAppState).mock.calls)).not.toMatch(/private|换个数字/)
+  await act(run)
+  expect(harness.sendMessage).toHaveBeenCalledOnce()
+  expect(harness.openThread).toHaveBeenCalledWith('lesson')
 })

@@ -32,9 +32,19 @@ W01 D2 已完成请求调度与资源估算。W01 D3 先画请求链路，复测
 | ${localDay()} | HTTPS 建连 | 复用判断正确，首次建连流程待复述 | 画出握手过程 | 12-26 |
 | ${localDay()} | 缓存命中率 | 需要提示后才能判断切换时机 | 比较两种策略 | 12-28 |
 | ${localDay()} | 单卡准入 | 独立推导理论并发上限 | 增加输出预算 | 12-26 |`
+const previousDay = localDay(new Date(Date.now() - 86400000))
+const mapSample = `# 当前进度 · ${localDay()}
+下次 W01 D3 先重画 HTTPS 建连路径。随后学习请求调度与共享前缀。
+| ${previousDay} | HTTPS 建连 | 复用判断正确，首次连接遗漏了握手 | 对比新建和复用连接的差异 | ${localDay()} |
+| ${previousDay} | KV 显存估算 | 提示后算出结果 | 将 KV 头数减半后重新估算 | ${localDay()} |
+| ${previousDay} | QKV 计算 | 待复述 | 解释查询向量如何影响权重 | ${localDay()} |
+| ${previousDay} | 缓存路由 | 独立答对实例选择 | 改变排队时间再判断 | ${localDay()} |
+| ${previousDay} | 连接池积压 | 独立答对 | 换一组流量估算 | ${localDay()} |
+| ${previousDay} | 单卡理论并发 | 独立算出准入上限 | 改变预留量验证 | ${localDay()} |`
 const deck = params.has('cards') ? ['首 Token 延迟', '连接池排队', '缓存感知路由'] : []
 Object.assign(runtime, {
-  readStudyProgress: async () => (params.has('empty') ? null : params.has('recap') ? recap : sample),
+  readStudyProgress: async () =>
+    params.has('map') ? mapSample : params.has('empty') ? null : params.has('recap') ? recap : sample,
   listHarnessFiles: async () => ({
     roots: [
       {
@@ -52,6 +62,15 @@ const service = { snapshot: () => snapshot, subscribe: () => () => {} } as unkno
 const library = emptyLibrary()
 if (params.has('cards')) library.entries.push({ root, day: '2026-12-24', title: '推理调度基础', member: 'demo', id: 'one' })
 
+if (params.has('map'))
+  library.entries.push({
+    id: 'yesterday',
+    routine: 'study.learn',
+    root,
+    day: previousDay,
+    member: teacher([], 'learn').id,
+    title: '[Day 2] 请求调度与资源估算',
+  })
 if (params.has('recap'))
   library.entries.unshift({
     id: 'study.learn',

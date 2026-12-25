@@ -5,6 +5,7 @@ import { runtime } from '../../core/runtime/bridge'
 import type { AgentMember, TeamsService } from '../../core/teams/types'
 import type { useUnifiedHarness } from '../conversation/useUnifiedHarness'
 import { composerTextInput } from '../conversation/composerInput'
+import { gradeQuiz, reviewPrompt, type Exercise } from './review'
 import { dailyTitle, progress } from './learning'
 import { emptyLibrary, localDay, matchingEntry, type Library, type Routine } from './model'
 
@@ -19,6 +20,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
   const [error, setError] = useState('')
   const [chat, setChat] = useState('')
   const lock = useRef(false)
+  const checked = useRef(new WeakSet<object>())
   const latest = useRef(h)
   latest.current = h
   useEffect(() => {
@@ -81,6 +83,19 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
     await runtime.setAppState(key, JSON.stringify(next))
     setLibrary(next)
   }
+  useEffect(() => {
+    if (!ready || busy || lock.current || error || !h.details) return
+    let changed = false
+    const entries = library.entries.map((entry) => {
+      const detail = h.details[entry.id]
+      if (!entry.quiz || entry.failed || !detail || detail.activeTurnId || checked.current.has(detail)) return entry
+      const updated = gradeQuiz(entry, detail)
+      if (updated === entry) checked.current.add(detail)
+      changed ||= updated !== entry
+      return updated
+    })
+    if (changed) void perform(() => save({ ...library, entries }))
+  }, [h.details, library, ready, busy, error])
   async function open(id: string) {
     // selectThread updates the selection before its history has loaded.
     setChat(id)
@@ -92,7 +107,14 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
       throw error
     }
   }
-  function start(root: string, agent: AgentMember, prompt: string, title: string, task?: Routine) {
+  function start(
+    root: string,
+    agent: AgentMember,
+    prompt: string,
+    title: string,
+    task?: Routine,
+    questions: Exercise[] = [],
+  ) {
     return perform(async () => {
       const cwd = h.workspaces.find((w) => w.root === root)?.checkoutRoot || root
       if (!cwd || agent.archived) throw new Error('请先选择工作区和可用的 Agent')
@@ -110,12 +132,15 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
         .join('\n')
       const id = await h.createThread(agent.provider, cwd, false, agent)
       if (!id) throw new Error('创建会话失败')
-      const entry = { id, root, member: agent.id, title, day, routine: task?.id }
+      const exercises = questions.slice(0, 3)
+      const quiz = exercises.length ? exercises.map(({ name }) => ({ name })) : undefined
+      const entry = { id, root, member: agent.id, title, day, routine: task?.id, quiz }
       const next = { ...library, entries: [entry, ...library.entries] }
       await save(next)
       try {
         const skills = agent.provider === 'codex' ? agent.skills : []
-        const body = [role, skills.map((s) => '$' + s.name).join(' '), prompt].filter(Boolean).join('\n\n')
+        const instruction = quiz ? reviewPrompt(prompt, exercises, task?.id === 'study.learn') : prompt
+        const body = [role, skills.map((s) => '$' + s.name).join(' '), instruction].filter(Boolean).join('\n\n')
         const input = [
           composerTextInput(
             body,

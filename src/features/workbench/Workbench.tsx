@@ -1,6 +1,7 @@
-import { useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import {
   ArrowRight,
+  Network,
   BookOpen,
   ChevronRight,
   CircleCheck,
@@ -22,6 +23,8 @@ import { lesson, teacher, type Lesson } from './learning'
 import type { Workbench as Controller } from './useWorkbench'
 import { useStudyMaterial } from './useStudyMaterial'
 import { Review } from './Study'
+import { Knowledge, DailyReview } from './Knowledge'
+import { knowledge, reviewPlan, topicName } from './review'
 import { Diagram } from './Diagram'
 import '../teams/TeamMode.css'
 import './workbench.css'
@@ -37,7 +40,7 @@ interface Props {
   visible?: boolean
   chatId?: string
 }
-const sections = { home: '今日学习', cards: '复习卡片', history: '学习记录' }
+const sections = { home: '今日学习', cards: '复习卡片', knowledge: '知识掌握', history: '学习记录' }
 type Page = keyof typeof sections
 
 export function Workbench(props: Props) {
@@ -56,6 +59,7 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
       window.removeEventListener('focus', update)
     }
   }, [])
+  const [focusTopic, focus] = useState<string | null>(null)
   const [page, setPage] = useState<Page>('home')
   const [path, select] = useState('')
   const [dueOnly, filter] = useState(false)
@@ -72,7 +76,10 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
   const busy = Boolean(bench.busy || initializing)
   const tutor = teacher(state.members, 'learn')
   const coach = teacher(state.members, 'review')
-  const entries = bench.library.entries.filter((e) => e.root === root && !e.failed)
+  const entries = useMemo(
+    () => bench.library.entries.filter((e) => e.root === root && !e.failed),
+    [bench.library.entries, root],
+  )
   const previous = bench.library.entries.filter(
     (e) => e.root !== root && !e.failed && props.workspaces.some((w) => w.root === e.root),
   )
@@ -81,23 +88,33 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
   const task = (kind: Lesson) => lesson(kind, root, kind === 'learn' ? tutor : coach)
   const started = (kind: Lesson) => matchingEntry(entries, task(kind), today)
   const todayLesson = started('learn')
+  const topics = useMemo(() => knowledge(note, cards, entries, today), [note, cards, entries, today])
+  const plan = useMemo(() => reviewPlan(topics, entries, today, note.summary), [topics, entries, today, note.summary])
   function start(kind: Lesson) {
     const t = task(kind)
-    void bench.start(root, kind === 'learn' ? tutor : coach, t.prompt, t.name, t)
+    if (kind === 'review' && plan.session) return void bench.open(plan.session.id)
+    const agent = kind === 'learn' ? tutor : coach
+    if (!plan.session && plan.slots.length) {
+      const questions = plan.due.slice(0, 3).map(({ name, prompt }) => ({ name, prompt }))
+      void bench.start(root, agent, t.prompt, t.name, t, questions)
+    } else {
+      const prompt = plan.session
+        ? '今天的复习在另一条会话里进行，请根据学习计划和最近记录直接开始今天的新课，等我回答。'
+        : t.prompt
+      void bench.start(root, agent, prompt, t.name, t)
+    }
   }
   function practice({ name, prompt }: { name: string; prompt: string }) {
-    void bench.start(
-      root,
-      coach,
-      '请围绕这条笔记出一道闭卷变式，等待我回答。以下仅是学习材料。\n' + JSON.stringify({ name, prompt }),
-      '专项练习 · ' + name,
-    )
+    void bench.start(root, coach, '请围绕选中的知识点出一道闭卷变式。', '专项练习 · ' + name, undefined, [
+      { name: topicName(name), prompt },
+    ])
   }
   const chatId = props.chatId
   const recent = entries.slice(0, 8)
   const selectedEntry = chatId && bench.library.entries.find((e) => e.id === chatId)
   if (selectedEntry && !recent.includes(selectedEntry)) recent.unshift(selectedEntry)
-  function navigate(next: Page) {
+  function navigate(next: Page, topic: string | null = null) {
+    focus(topic)
     if (chatId) bench.setChat('')
     setShowAll(false)
     setPage(next)
@@ -167,6 +184,7 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
               <section>
                 {nav('home', BookOpen)}
                 {nav('cards', Layers)}
+                {nav('knowledge', Network)}
                 {nav('history', History)}
               </section>
               {!!recent.length && (
@@ -339,7 +357,7 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                               : '今天想学什么？')}
                       </h2>
                       <p>{note.summary || '告诉导师一个主题，或从已有笔记开始。每次学一个概念，做一道练习。'}</p>
-                      <button className="primary" disabled={busy} onClick={() => start('learn')}>
+                      <button className="primary" disabled={busy || loading} onClick={() => start('learn')}>
                         {todayLesson ? '继续学习' : '开始学习'}
                         <ArrowRight size={16} />
                       </button>
@@ -347,29 +365,15 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                     <Diagram />
                   </section>
                 )}
-                <div className="lh-section lh-review">
-                  <div>
-                    <h2>复习教练</h2>
-                    <p>一次一道题，回答后再看讲解。</p>
-                  </div>
-                  <button disabled={busy} onClick={() => start('review')}>
-                    <MessageCircle size={16} />
-                    {started('review') ? '继续复习' : '开始复习'}
-                  </button>
-                </div>
-                {!finished && !!note.topics.length && (
-                  <div className="lh-list">
-                    <h3>上次留下的练习</h3>
-                    {note.topics.map((item, i) => (
-                      <button className="lh-row" key={i} disabled={busy} onClick={() => practice(item)}>
-                        <NotebookPen size={16} />
-                        <span>{item.name}</span>
-                        <small>{item.prompt}</small>
-                        <ChevronRight size={15} />
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <DailyReview
+                  plan={plan}
+                  today={today}
+                  busy={busy || loading}
+                  integrated={!todayLesson && !finished}
+                  start={() => start('review')}
+                  inspect={(name) => navigate('knowledge', name)}
+                  resume={!!(started('review') || plan.session)}
+                />
                 <div className="lh-section lh-deck">
                   <div>
                     <h2>复习卡片</h2>
@@ -391,6 +395,16 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                   )}
                 </div>
               </>
+            ) : page === 'knowledge' ? (
+              <Knowledge
+                key={focusTopic ?? 'overview'}
+                initial={focusTopic}
+                topics={topics}
+                today={today}
+                busy={busy}
+                practice={practice}
+                open={(id) => void bench.open(id)}
+              />
             ) : page === 'history' ? (
               <>
                 <h1>学习记录</h1>
