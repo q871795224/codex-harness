@@ -304,7 +304,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   const codexUpdate = useCodexUpdate(harness.selectedProvider === 'codex' ? harness.selectedThreadId : null, codex.reload)
   const flavor = import.meta.env.MODE === 'dev' ? 'dev' : 'stable'
   useManagement({ harness, codex, plugins, flavor, onboarding })
-  const [tab, setTab] = useState('chat')
+  const [selectedTab, setTab] = useState('chat')
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [selectedNotificationId, setSelectedNotificationId] = useState<string | undefined>()
   const openNotifications = (id?: string) => { selectMode('conversation'); setSelectedNotificationId(id); setFocusedTab(null); setNotificationsOpen(true) }
@@ -483,6 +483,12 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
   const personal = bench.owned.has(harness.selectedThreadId ?? '')
   const ordinaryThreads = useMemo(() => harness.threads.filter(t => !bench.owned.has(t.id)), [harness.threads, bench.owned])
   const workChat = mode === 'team' && !!bench.chat && bench.chat === harness.selectedThreadId
+  const tab = workChat ? 'chat' : selectedTab
+  const studyEntry = workChat ? bench.library.entries.find(e => e.id === bench.chat) : undefined
+  const studyLabel = !workChat ? undefined
+    : studyEntry?.routine === 'study.learn' ? '学习导师'
+    : studyEntry?.routine === 'study.review' ? '复习教练'
+    : teams.snapshot().state.members.find(m => m.id === studyEntry?.member)?.name ?? '学习助手'
   function leaveWorkbench() {
     if (bench.busy && !bench.error) return
     bench.setChat('')
@@ -909,8 +915,8 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       } as CSSProperties}
     >
       <div className="native-titlebar-drag-region" data-tauri-drag-region />
-      {teamVisited && <div className="native-team-surface" hidden={mode !== 'team' || workChat}>
-        <Suspense fallback={<div className="team-mode-loading">正在加载学习空间…</div>}><Workbench bench={bench} visible={mode === 'team' && !workChat}
+      {teamVisited && <div className="native-team-surface" hidden={mode !== 'team'}>
+        <Suspense fallback={<div className="team-mode-loading">正在加载学习空间…</div>}><Workbench bench={bench} chatId={workChat ? bench.chat : undefined} visible={mode === 'team' && !workChat}
           service={teams}
           sidebarWidth={harness.navigation.sidebarWidth}
           onSwitchView={leaveWorkbench}
@@ -974,7 +980,6 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       />
       <NativeAgentContext.Provider value={{ agents: nativeAgents.agents, open: nativeAgents.open }}>
       <main className="main-pane">
-        {workChat && <button className="wb-back" onClick={() => bench.setChat('')}>← 返回学习</button>}
         {notificationsOpen && <NotificationCenter store={notifications} currentThreadId={harness.selectedThreadId} selectedId={selectedNotificationId}
           reminderThread={petVisible && harness.currentThread && harness.viewMode === 'active' ? {
             id: harness.currentThread.id, title: threadTitle(harness.currentThread), cwd: harness.currentThread.cwd,
@@ -1007,6 +1012,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         /> : harness.currentThread ? (
           <Fragment key={harness.draftOrigins?.[harness.currentThread.id] ?? harness.currentThread.id}>
             <ConversationHeader
+              study={workChat ? { title: studyEntry?.title ?? '学习对话', onBack: () => bench.setChat('') } : undefined}
               thread={harness.currentThread}
               workspace={workspace}
               gitContextResolved={harness.threadGitCwds[harness.currentThread.id] === harness.currentThread.cwd}
@@ -1050,7 +1056,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
             />
             {harness.viewMode === 'active' && <ConversationReminders store={notifications}
               thread={{ id: harness.currentThread.id, title: threadTitle(harness.currentThread), cwd: harness.currentThread.cwd }} />}
-            <div className="tab-bar">
+            {!workChat && <div className="tab-bar">
               <div className="thread-tabs">
                 {orderedTabIds.map((tabId, tabIndex) => {
                   const coreTab = CORE_TABS.get(tabId)
@@ -1091,10 +1097,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
               <button type="button" className="notification-bell" aria-label="打开通知中心" title="通知中心" onClick={() => openNotifications()}><Bell size={16} /></button>
               <span className={`connection-state ${codexConversation ? '' : 'claude'}`}><span />{codexConversation ? '本机 App Server' : 'Claude · Agent SDK'}</span>
               </div>
-            </div>
+            </div>}
 
             {tab === 'chat' ? (
               <ConversationView
+                studyLabel={studyLabel}
                 threadId={harness.currentThread.id}
                 relay={harness.currentThread.harnessRelay === true}
                 provider={localProvider}
@@ -1124,7 +1131,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                     ? harness.changeThreadWorkspace(threadId, selected.checkoutRoot)
                     : undefined)
                 }}
-                onForkTurn={harness.capabilities.fork && (codexConversation || !harness.currentThread.harnessRelay) && canMutate && !harness.isCurrentWorking ? (turnId) => void harness.forkThreadAtTurn(turnId) : undefined}
+                onForkTurn={!workChat && harness.capabilities.fork && (codexConversation || !harness.currentThread.harnessRelay) && canMutate && !harness.isCurrentWorking ? (turnId) => void harness.forkThreadAtTurn(turnId) : undefined}
                 forkingTurnId={harness.forkingTurnId}
                 onOpenThread={(threadId) => void harness.openThread(threadId)}
                 agentApprovalCounts={codexConversation ? Object.fromEntries(Object.entries(harness.approvals).map(([threadId, requests]) => [threadId, requests.length])) : {}}
@@ -1167,7 +1174,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                     canCorrect={canMutate && !harness.isCurrentWorking && harness.viewMode !== 'archived'}
                     onCorrect={(actual) => harness.correctRouteWorkspace(harness.currentRoute!.threadId, actual)}
                   />}
-                  {conversationBanners.map((entry) => <PluginConversationBanner key={entry.instanceId + entry.contribution.id} entry={entry} props={{
+                  {!workChat && conversationBanners.map((entry) => <PluginConversationBanner key={entry.instanceId + entry.contribution.id} entry={entry} props={{
                     provider: localProvider, threadId: harness.selectedThreadId, threadCwd,
                     workspaceRoot: workspace?.root ?? null, checkoutRoot: harness.currentThread?.cwd ?? null,
                   }} />)}
@@ -1177,7 +1184,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                 onContinueAfterFailure={codexConversation && canMutate && harness.currentThread?.canAcceptDirectInput !== false ? () => void harness.continueAfterFailure() : undefined}
                 continueDisabled={Boolean(harness.busy.composer)}
                 conversationFocusRequest={conversationFocusRequest}
-                renderTurnActions={renderTurnActions}
+                renderTurnActions={workChat ? undefined : renderTurnActions}
               />
             ) : null}
             <RetainedTab active={tab === ASYNC_WAIT_TAB_KEY}>
@@ -1237,7 +1244,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                     onInjectDraft={injectDraft}
                   />
                 )}
-                {harness.selectedThreadId && boundProjectId && (
+                {!workChat && harness.selectedThreadId && boundProjectId && (
                   <ProjectDocApprovalCards
                     projectDoc={projectDocs}
                     projectId={boundProjectId}
@@ -1247,7 +1254,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                     }}
                   />
                 )}
-                {tab === 'chat' && <AsyncWaitPanel
+                {!workChat && tab === 'chat' && <AsyncWaitPanel
                   threadId={harness.currentThread.id}
                   view="dock"
                   onOpenTasks={() => setTab(ASYNC_WAIT_TAB_KEY)}
@@ -1264,6 +1271,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                   onStart={() => void harness.startQueue()}
                 />
                 {composerDraftsLoaded && <Composer
+                  studyLabel={studyLabel}
                   key={harness.draftOrigins?.[harness.currentThread.id] ?? harness.currentThread.id}
                   provider={localProvider}
                   relay={harness.currentThread.harnessRelay === true}
@@ -1323,7 +1331,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
                   onCollapse={composerCollapsible
                     ? () => setCollapsedComposerKeys((current) => ({ ...current, [composerCollapseKey]: true }))
                     : undefined}
-                  actions={(api) => {
+                  actions={workChat ? undefined : (api) => {
                     const actions = composerActions.map((action) => (
                       <PluginComposerAction
                         key={`${action.pluginId}:${action.contribution.id}`}

@@ -539,3 +539,15 @@ it('keeps the child provider on each relay parent across switches and rolls back
     write.mockRestore()
   }
 })
+
+it('keeps permissions visible and settings accessible in the compact learning composer', () => {
+  const onSettingsChange = vi.fn()
+  render(<Composer {...props} studyLabel="学习导师" onSettingsChange={onSettingsChange} />)
+  expect(screen.getByPlaceholderText(/给学习导师发消息/)).toBeTruthy()
+  expect(screen.getByText('完全访问')).toBeTruthy()
+  expect(screen.queryByLabelText('审批模式')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '对话设置' }))
+  expect(screen.getByLabelText('审批模式')).toBeTruthy()
+  expect(screen.getByLabelText('模型')).toBeTruthy()
+  expect(onSettingsChange).not.toHaveBeenCalled()
+})

@@ -35,6 +35,7 @@ interface Props {
   onSettings(): void
   onSwitchView?: () => void
   visible?: boolean
+  chatId?: string
 }
 const sections = { home: '今日学习', cards: '复习卡片', history: '学习记录' }
 type Page = keyof typeof sections
@@ -81,7 +82,12 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
     const t = task(kind)
     void bench.start(root, kind === 'learn' ? tutor : coach, t.prompt, t.name, t)
   }
+  const chatId = props.chatId
+  const recent = entries.slice(0, 8)
+  const selectedEntry = chatId && bench.library.entries.find(e => e.id === chatId)
+  if (selectedEntry && !recent.includes(selectedEntry)) recent.unshift(selectedEntry)
   function navigate(next: Page) {
+    if (chatId) bench.setChat('')
     setPage(next)
     select('')
     filter(false)
@@ -95,8 +101,8 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
   }
   const nav = (id: Page, Icon: typeof BookOpen) => (
     <button
-      className={'thread-row ' + (page === id ? 'selected' : '')}
-      aria-current={page === id ? 'page' : undefined}
+      className={'thread-row ' + (!chatId && page === id ? 'selected' : '')}
+      aria-current={!chatId && page === id ? 'page' : undefined}
       onClick={() => navigate(id)}
     >
       <Icon size={16} />
@@ -151,11 +157,18 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                 {nav('cards', Layers)}
                 {nav('history', History)}
               </section>
-              {!!entries.length && (
+              {!!recent.length && (
                 <section>
                   <h3 className="sidebar-section-heading">最近对话</h3>
-                  {entries.slice(0, 8).map((e) => (
-                    <button className="thread-row" key={e.id} disabled={busy} onClick={() => bench.open(e.id)}>
+                  {recent.map((e) => (
+                    <button
+                      className={chatId === e.id ? 'thread-row selected' : 'thread-row'}
+                      key={e.id}
+                      title={sessionTitle(e)}
+                      aria-current={chatId === e.id ? 'page' : undefined}
+                      disabled={busy}
+                      onClick={() => { if (chatId !== e.id) void bench.open(e.id) }}
+                    >
                       <MessageCircle size={14} />
                       <span>{sessionTitle(e)}</span>
                       <time>{e.day === today ? '今天' : e.day.slice(5)}</time>
@@ -175,7 +188,7 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
           </div>
         </footer>
       </aside>
-      <main className="main-pane">
+      <main className="main-pane" hidden={!!chatId}>
         <header className="lh-bar">
           <GraduationCap size={18} />
           学习空间{study && <small>{study.name}</small>}

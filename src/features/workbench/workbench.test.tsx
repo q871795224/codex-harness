@@ -221,3 +221,45 @@ it('lets a new learner bind a local directory directly and never silently opens 
   expect(bench.bind).toHaveBeenCalledWith('/repo')
   expect(bench.start).not.toHaveBeenCalled()
 })
+
+it('keeps learning navigation and highlights an older chat while switching between sessions', async () => {
+  const library = emptyLibrary()
+  library.entries = Array.from({ length: 10 }, (_, i) => ({
+    id: String(i), day: '2026-12-25', title: '练习 ' + i, root: '/repo', member: 'a',
+  }))
+  const bench = { library, studyRoot: '/repo', setChat: vi.fn(), open: vi.fn() } as unknown as ReturnType<typeof useWorkbench>
+  const view = (chatId?: string) => (
+    <Workbench bench={bench} service={service} initialWorkspace="/repo" workspaces={[workspace]}
+      onSettings={vi.fn()} chatId={chatId} visible={!chatId} />
+  )
+  const { rerender, container } = render(view('9'))
+  const navigation = screen.getByRole('navigation', { name: '学习导航' })
+  expect(screen.queryByRole('main')).toBeNull()
+  expect(navigation.querySelectorAll('[aria-current="page"]')).toHaveLength(1)
+  expect(navigation.querySelector('[aria-current="page"]')?.textContent).toContain('练习 9')
+  fireEvent.click(screen.getByTitle('练习 0'))
+  expect(bench.open).toHaveBeenCalledWith('0')
+  rerender(view('0'))
+  expect(container.querySelector('nav')).toBe(navigation)
+  expect(screen.getByTitle('练习 0').getAttribute('aria-current')).toBe('page')
+  fireEvent.click(screen.getByRole('button', { name: '学习记录' }))
+  expect(bench.setChat).toHaveBeenCalledWith('')
+  rerender(view())
+  expect(navigation.querySelector('[aria-current="page"]')?.textContent).toBe('学习记录')
+  expect(await screen.findByRole('main')).toBeTruthy()
+})
+
+it('selects a recent session before history arrives and returns to the page on failure', async () => {
+  let fail!: (error: Error) => void
+  const pending = new Promise<void>((_, reject) => { fail = reject })
+  const harness = { openThread: () => pending }
+  const { result } = renderHook(() =>
+    useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()),
+  )
+  await waitFor(() => expect(result.current.busy).toBe(false))
+  act(() => { void result.current.open('lesson') })
+  expect(result.current.chat).toBe('lesson')
+  await act(async () => { fail(new Error('历史读取失败')) })
+  expect(result.current.chat).toBe('')
+  expect(result.current.error).toContain('历史读取失败')
+})

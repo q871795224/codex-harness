@@ -79,9 +79,15 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
     setLibrary(next)
   }
   async function open(id: string) {
-    await h.openThread(id)
-    showChat()
+    // selectThread updates the selection before its history has loaded.
     setChat(id)
+    try {
+      await h.openThread(id)
+      showChat()
+    } catch (error) {
+      setChat('')
+      throw error
+    }
   }
   function start(root: string, agent: AgentMember, prompt: string, title: string, task?: Routine) {
     return perform(async () => {
