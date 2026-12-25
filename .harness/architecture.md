@@ -172,7 +172,7 @@
 
 Markdown 继续作为正文和条目属性的唯一来源。Decisions / Open Questions 新增内容自动带稳定 ID、状态、修订号与原因；旧段落可显式纳管，不批量迁移。原生 `project_doc_store::entries` 校验条目操作并通过既有事务/快照保存；Agent 经原生工具或兼容 CLI，用户经项目 Tab“条目”页操作。替代原子建立新旧关系，删除只软删除；人工全文编辑可改正文，不能移除条目或伪造属性。Status 仍经人工确认覆盖，Log 只追加。
 
-Codex 与 Claude 都通过宿主工具按需读取完整项目文档，Harness 根据 Provider 回调的会话身份查绑定。消息不附带项目全文、项目或会话 ID 标记，不再加载或分发项目维护 Skill。决定、待办和审批边界见 [项目文档条目维护](../docs/project-doc-entries.md)。
+Codex 与 Claude 共用项目工具，可读全文或二级章节。未绑定会话可按完整项目名只读查阅唯一未归档项目。写入始终由 Harness 根据 Provider 回调的会话身份查绑定。普通正文和自定义章节用 harness_project_patch 按版本局部修改，交接前回读核对。消息不附带项目全文、项目或会话 ID 标记，不再加载或分发项目维护 Skill。决定、待办和审批边界见 [项目文档条目维护](../docs/project-doc-entries.md)。
 
 ### 项目工具与接入
 

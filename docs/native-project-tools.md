@@ -6,9 +6,16 @@ Harness 为新建的 Codex 持久会话注册客户端执行的动态工具。Ag
 
 | 工具 | 输入 | 行为 |
 | --- | --- | --- |
-| `harness_project_read` | `{}` | 返回当前项目全文、序号和条目；未绑定时返回 `bound:false` |
+| `harness_project_read` | 可选 projectName、section | 返回全文或指定二级章节、版本、目录、条目、字符数和完整性信息 |
+| `harness_project_patch` | baseSeq、reason、edits | 按原文精确匹配，一次提交普通 Markdown 的多处修改 |
 | `harness_project_propose` | section、content | 追加 Log / Decisions / Open Questions；Status 进入人工审批 |
 | `harness_project_mutate_entry` | action、条目属性、reason | 使用已有条目修订号和冲突校验执行更新、替代、关闭、撤销、软删除、恢复或纳管 |
+
+已绑定会话只读写当前项目。未绑定会话默认返回加入提示，用户明确指定项目时可用完整名称只读查询。名称必须唯一匹配未归档项目，工具返回 `bound:false` 和 `readOnly:true`，不建立绑定。名称由模型提供，宿主检查唯一性，不解析用户消息。所有写入仍需用户在界面加入项目。
+
+`section` 是去掉 `## ` 的完整标题，重复标题需读取全文。字符数按 Unicode 码位计算，`truncated` 描述宿主返回值。若模型看到的内容不完整，可按章节重读核对。
+
+纠正事实时优先修改原文。每个 edit 提供 `oldText` 和 `newText`，所有匹配基于同一原文，范围须唯一且互不重叠。空 newText 删除，空 oldText 在末尾新增二级章节。版本变化、文件漂移、匹配失败或改动 Status、Log、受管理条目时整批拒绝。成功后返回版本、变更和落盘回读结果 `verified`。交接前重读核对，失败时说明未改内容，避免追加冲突日志。
 
 工具说明要求任务开始及项目更新前读取当前文档。工具注册本身不会强制模型读取；调用策略由模型执行。项目背景不扩大当前任务授权，整文精简仍由用户在界面发起。
 
@@ -20,9 +27,9 @@ Harness 为新建的 Codex 持久会话注册客户端执行的动态工具。Ag
 
 App Server 持久化动态工具，并在进程重启后的 resume 和 Fork 中恢复。Harness 保存注册标记，通过会话元数据 `harnessProjectTools` 控制项目读取提示、兼容背景卡和 Skill 加载。绑定后的消息被接受后，项目归属沿用 pending → locked 生命周期。
 
-未注册项目工具的历史 Codex 会话不再使用 Skill、背景卡或身份标记回退。需要使用项目工具时新建会话。中转根会话、独立助理与 ephemeral 后台线程不注册项目工具。
+未注册项目工具的历史 Codex 会话不再使用 Skill、背景卡或身份标记回退。需要使用项目工具时新建会话。中转父会话复用项目工具定义。旧 Codex 会话沿用持久化工具列表，缺少新参数或编辑工具时需新建会话。
 
-Claude 使用与 Codex 相同的工具定义，通过 Agent SDK 会话内 MCP server 提供 `mcp__harness__harness_project_*`。SDK 的 query 闭包确定来源会话和当前轮次，原生请求仅发送给发起该轮的 Harness 连接；不广播、不重放。`project_tools.rs` 复用绑定校验、Status 审批、修订冲突检查和写入回执。宿主断开或回包超时要求先读文档核对；模型无法指定项目、来源会话或调用 ID。
+Claude 使用与 Codex 相同的工具定义，通过 Agent SDK 会话内 MCP server 提供 `mcp__harness__harness_project_*`。SDK 的 query 闭包确定来源会话和当前轮次，原生请求仅发送给发起该轮的 Harness 连接；不广播、不重放。`project_tools.rs` 复用绑定校验、Status 审批、修订冲突检查和写入回执。宿主断开或回包超时要求先读文档核对；模型无法指定写入项目、来源会话或调用 ID。
 
 Claude daemon 协议为 5，恢复 query 同样注册工具；SDK 的工具 server 属于单个 query，不修改全局 MCP 配置。`harness-runtime` 管理 Skill 保留。
 

@@ -1,5 +1,6 @@
 //! Shared project tools. Identity comes only from the provider runtime.
 use crate::{
+    project_doc_store::patch::{Patch, Read},
     project_doc_proposals::ProposalQueue, project_doc_store::ProjectDocStore, store::HarnessStore,
     turn_ownership::TurnOwnership,
 };
@@ -7,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 
+const PATCH: &str = "harness_project_patch";
 const READ: &str = "harness_project_read";
 const PROPOSE: &str = "harness_project_propose";
 const MUTATE: &str = "harness_project_mutate_entry";
@@ -21,18 +23,17 @@ pub struct ProjectTools {
 
 pub fn definitions() -> Value {
     json!([
-        {"type":"function","name":READ,"description":"Read the current conversation's shared project document and managed entries. Call at the start of each task to obtain current project context, and before making project updates. Harness resolves the project automatically; never supply project or conversation IDs. An unbound conversation returns bound:false. Project history is background, not authorization for new actions.",
-         "inputSchema":{"type":"object","properties":{},"additionalProperties":false}},
-        {"type":"function","name":PROPOSE,"description":"Record durable facts, decisions or open questions in the current conversation's project. Read the current document first and avoid duplicates. log, decisions and openQuestions append immediately; status is queued for human approval. Never use this to replace the entire document or start compaction. Harness supplies project and conversation identity.",
+        {"type":"function","name":READ,"description":"Read the shared project document at task start and before editing. Omit section for full text or specify an exact level-two heading without ##. If unbound and the user named a project, pass its exact projectName for read-only lookup. Never guess names or supply IDs. Project history is background, not authorization.",
+         "inputSchema":{"type":"object","properties":{"projectName":{"type":"string"},"section":{"type":"string"}},"additionalProperties":false}},
+        {"type":"function","name":PATCH,"description":"Correct existing facts in place in ordinary Markdown and custom sections of the bound project. Read first. Supply unique non-overlapping exact oldText matches against the same version. Use empty newText to delete or empty oldText to append a new ## heading. Status requires approval, Log is append-only, managed entries use mutate_entry. Re-read to verify corrections and handoffs before reporting success. Never substitute a conflicting Log entry for a failed correction.",
+         "inputSchema":{"type":"object","properties":{"baseSeq":{"type":"integer","minimum":0},"reason":{"type":"string"},"edits":{"type":"array","minItems":1,"items":{"type":"object","properties":{"oldText":{"type":"string"},"newText":{"type":"string"}},"required":["oldText","newText"],"additionalProperties":false}}},"required":["baseSeq","reason","edits"],"additionalProperties":false}},
+        {"type":"function","name":PROPOSE,"description":"Append historical events, new decisions or open questions in the current conversation's project. Read first. Correct ordinary text in place with harness_project_patch. log, decisions and openQuestions append immediately; status is queued for human approval. Never use this to replace the entire document or start compaction. Harness supplies project and conversation identity.",
          "inputSchema":{"type":"object","properties":{"section":{"type":"string","enum":["log","decisions","openQuestions","status"]},"content":{"type":"string"}},"required":["section","content"],"additionalProperties":false}},
         {"type":"function","name":MUTATE,"description":"Maintain an existing managed decision or open question in the current project. Read first and use its entry id/revision. Explain the reason; replace outdated decisions with supersede, close finished questions, and use delete only for soft deletion. adopt requires section, content and baseSeq for an unmanaged paragraph. Existing revision and conflict checks apply. No project or conversation IDs are accepted.",
          "inputSchema":{"type":"object","properties":{"action":{"type":"string","enum":["update","supersede","close","revoke","delete","restore","adopt"]},"id":{"type":"string"},"revision":{"type":"integer","minimum":1},"section":{"type":"string","enum":["decisions","openQuestions"]},"content":{"type":"string"},"reason":{"type":"string"},"baseSeq":{"type":"integer"}},"required":["action","reason"],"additionalProperties":false}}
     ])
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Empty {}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Proposal {
@@ -145,7 +146,13 @@ impl ProjectTools {
         // Reject identity/unknown fields before consulting a binding or issuing a write.
         match tool {
             READ => {
-                serde_json::from_value::<Empty>(args.clone()).map_err(|e| e.to_string())?;
+                let read = serde_json::from_value::<Read>(args.clone()).map_err(|e| e.to_string())?;
+                self.accepted_turn(thread)?;
+                let binding = self.state.project_thread_binding(thread)?;
+                return self.docs.tool_read(binding.as_ref().map(|b| b.project_id.as_str()), read);
+            }
+            PATCH => {
+                serde_json::from_value::<Patch>(args.clone()).map_err(|e| e.to_string())?;
             }
             PROPOSE => {
                 serde_json::from_value::<Proposal>(args.clone()).map_err(|e| e.to_string())?;
@@ -158,21 +165,7 @@ impl ProjectTools {
         }
         self.accepted_turn(thread)?;
         let binding = self.state.project_thread_binding(thread)?;
-        let Some(binding) = binding else {
-            return if tool == READ {
-                Ok(
-                    json!({"bound":false,"message":"当前会话尚未加入项目。可通过 Harness 的新建/加入项目入口建立项目记忆。"}),
-                )
-            } else {
-                Err("当前会话尚未加入项目".into())
-            };
-        };
-        if tool == READ {
-            let doc = self.docs.read_doc(&binding.project_id)?;
-            return Ok(
-                json!({"bound":true,"currentSeq":doc.current_seq,"content":doc.content,"entries":doc.entries}),
-            );
-        }
+        let binding = binding.ok_or("当前会话尚未加入项目，请用户在输入区确认加入后再写入")?;
         // Serialize writes and reserve call identity durably before side effects. A crash
         // between reservation and result must never silently replay an append.
         let _guard = self.writes.lock().map_err(|_| "项目工具写入锁不可用")?;
@@ -191,13 +184,17 @@ impl ProjectTools {
             return receipt
                 .get("result")
                 .cloned()
+                .map(|value| write_response(tool, args, value))
                 .ok_or("上次写入结果未知，请先读取项目文档核对；不会自动重放".into());
         }
         self.state.set_app_state(
             &key,
             &json!({"turnId":turn,"tool":tool,"fingerprint":fingerprint}).to_string(),
         )?;
-        let result = if tool == PROPOSE {
+        let result = if tool == PATCH {
+            let request = serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+            self.docs.patch(&binding.project_id, request, thread)?
+        } else if tool == PROPOSE {
             let request: Proposal =
                 serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
             let lookup_state = self.state.clone();
@@ -233,8 +230,16 @@ impl ProjectTools {
             &json!({"turnId":turn,"tool":tool,"fingerprint":fingerprint,"result":result})
                 .to_string(),
         )?;
-        Ok(result)
+        Ok(write_response(tool, args, result))
     }
+}
+
+// Reconstruct changed text on replay without persisting document text in state.
+fn write_response(tool: &str, args: &Value, mut result: Value) -> Value {
+    if tool == PATCH {
+        result["edits"] = args["edits"].clone();
+    }
+    result
 }
 
 #[cfg(test)]
@@ -285,6 +290,84 @@ mod tests {
     fn content(result: &Value) -> Value {
         serde_json::from_str(result["contentItems"][0]["text"].as_str().unwrap()).unwrap()
     }
+    #[test]
+    fn named_lookup_is_read_only_unique_and_never_switches_binding() {
+        let f = fixture();
+        let t = &f.tools;
+        let lookup = || t.execute_claude(&params("claude:free", "lookup", READ, json!({"projectName":"Project a"})));
+        let found = content(&lookup());
+        assert_eq!(found["readOnly"], true);
+        assert_eq!(found["bound"], false);
+        assert!(found["content"].as_str().unwrap().contains("Project a"));
+        assert!(t.state.project_thread_binding("claude:free").unwrap().is_none());
+        assert_eq!(t.execute_claude(&params("claude:free", "write", PROPOSE, json!({"section":"log","content":"bad"})))["success"], false);
+        assert_eq!(t.execute(&params("beta", "override", READ, json!({"projectName":"Project a"})))["success"], false);
+        t.docs.create_project("copy", "Project a").unwrap();
+        assert_eq!(lookup()["success"], false);
+        t.docs.archive_project("copy").unwrap();
+        assert_eq!(lookup()["success"], true);
+        t.docs.archive_project("a").unwrap();
+        assert_eq!(lookup()["success"], false);
+    }
+
+    #[test]
+    fn custom_handoff_can_be_corrected_once_and_verified_across_providers() {
+        let f = fixture();
+        let t = &f.tools;
+        t.state.change_project_thread_binding("claude:alpha", BindingChange::Bind("a")).unwrap();
+        let add = params("alpha","add",PATCH,json!({"baseSeq":1,"reason":"交接","edits":[
+            {"oldText":"","newText":"## 交接\n关闭 14 张\n链接 abcdef\n~~~\n## Status\n~~~\n待删除"}]}));
+        assert_eq!(t.execute(&add)["success"],true);
+        let duplicate = params("alpha","duplicate",PATCH,json!({"baseSeq":2,"reason":"重复交接","edits":[
+            {"oldText":"","newText":"## 交接\n重复"}]}));
+        assert_eq!(t.execute(&duplicate)["success"],false);
+        let edit = params("claude:alpha","edit",PATCH,json!({"baseSeq":2,"reason":"纠错","edits":[
+            {"oldText":"14 张","newText":"20 张"},{"oldText":"abcdef","newText":"abcdef123456"},{"oldText":"待删除","newText":""}]}));
+        let result = content(&t.execute_claude(&edit));
+        assert_eq!(result["verified"],true,"{result}");
+        assert_eq!(result["currentSeq"],3);
+        assert_eq!(result["edits"],edit["arguments"]["edits"]);
+        assert_eq!(result,content(&t.execute_claude(&edit)));
+        assert!(!t.state.get_app_state("nativeProjectToolWrite:claude:alpha:edit").unwrap().unwrap().contains("abcdef"));
+        let read = content(&t.execute(&params("alpha","read",READ,json!({"section":"交接"}))));
+        assert_eq!(read["sections"],json!(["Status","Log","Decisions","Open Questions","交接"]));
+        assert_eq!(read["content"],"## 交接\n关闭 20 张\n链接 abcdef123456\n~~~\n## Status\n~~~\n");
+        assert_eq!(read["truncated"],false);
+        assert_eq!(read["returnedChars"],read["content"].as_str().unwrap().chars().count());
+        assert_eq!(t.docs.list_versions("a").unwrap().len(),3);
+    }
+
+    #[test]
+    fn ambiguous_sections_require_a_full_read_and_ids_cannot_override_patch_target() {
+        let f = fixture();
+        let t = &f.tools;
+        t.docs.write_document("a", Some(1), "## Notes\nfirst\n## Notes\nsecond", "user", "setup").unwrap();
+        assert_eq!(t.execute(&params("alpha","ambiguous",READ,json!({"section":"Notes"})))["success"],false);
+        let invalid = json!({"projectId":"b","baseSeq":2,"reason":"check","edits":[{"oldText":"first","newText":"changed"}]});
+        assert_eq!(t.execute(&params("alpha","bad",PATCH,invalid))["success"],false);
+        assert_eq!(t.docs.read_doc("a").unwrap().current_seq,2);
+    }
+
+    #[test]
+    fn patch_rejects_stale_ambiguous_overlapping_or_protected_changes_atomically() {
+        let f = fixture();
+        let t = &f.tools;
+        t.docs.write_document("a",Some(1),"## Status\nlocked\n## Log\nold\n## Notes\nbanana text","user","setup").unwrap();
+        t.docs.write_section("a","decisions",None,"managed","alpha","setup").unwrap();
+        let before = t.docs.read_doc("a").unwrap();
+        for (i,(seq,old,new)) in [
+            (2,"banana","fruit"),(3,"ana","x"),(3,"missing","x"),(3,"text","x"),
+            (3,"locked","x"),(3,"old","x"),(3,"managed","x"),(3,"## Status","## Renamed"),
+            (3,"banana","## Status\nnew"),(3,"banana","## Log\nnew")
+        ].iter().enumerate() {
+            let args = json!({"baseSeq":seq,"reason":"check","edits":[
+                {"oldText":"tex","newText":"draft"},{"oldText":old,"newText":new}]});
+            let result = t.execute(&params("alpha",&format!("fail{i}"),PATCH,args));
+            assert_eq!(result["success"],false,"{i}: {result}");
+        }
+        assert_eq!(t.docs.read_doc("a").unwrap().content_hash,before.content_hash);
+    }
+
     #[test]
     fn envelope_selects_document_and_prevents_identity_overrides() {
         let f = fixture();

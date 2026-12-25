@@ -43,7 +43,7 @@ export const projectDocPlugin: HarnessPlugin = {
     id: 'builtin.project-doc',
     name: '项目文档',
     description: '共享项目背景、审批写入、文档精简归档与历史恢复。',
-    version: '0.3.0',
+    version: '0.4.0',
     engine: { codexHarness: '^0.1.0' },
     supportedScopes: ['global', 'workspace', 'thread'],
     supportedProviders: ['codex', 'claude'],
