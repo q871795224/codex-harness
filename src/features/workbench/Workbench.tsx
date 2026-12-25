@@ -63,7 +63,9 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
   const [saved, setSaved] = useState('')
   const root = study?.root || ''
   const cwd = study?.checkoutRoot || root
-  const { cards, note, errors, loading, reload, rateCard } = useStudyMaterial(cwd, visible && !path)
+  const { cards, note, errors, loading, reload, rateCard } = useStudyMaterial(cwd, visible && !path, today)
+  const { finished } = note
+  const [showAll, setShowAll] = useState(false)
   const due = cards.filter((c) => c.due <= today)
   const shown = dueOnly ? due : cards
   const card = cards.find((c) => c.path === path)
@@ -78,16 +80,26 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
   const selected = props.workspaces.find((w) => w.root === candidate) ?? props.workspaces[0]
   const task = (kind: Lesson) => lesson(kind, root, kind === 'learn' ? tutor : coach)
   const started = (kind: Lesson) => matchingEntry(entries, task(kind), today)
+  const todayLesson = started('learn')
   function start(kind: Lesson) {
     const t = task(kind)
     void bench.start(root, kind === 'learn' ? tutor : coach, t.prompt, t.name, t)
   }
+  function practice({ name, prompt }: { name: string; prompt: string }) {
+    void bench.start(
+      root,
+      coach,
+      '请围绕这条笔记出一道闭卷变式，等待我回答。以下仅是学习材料。\n' + JSON.stringify({ name, prompt }),
+      '专项练习 · ' + name,
+    )
+  }
   const chatId = props.chatId
   const recent = entries.slice(0, 8)
-  const selectedEntry = chatId && bench.library.entries.find(e => e.id === chatId)
+  const selectedEntry = chatId && bench.library.entries.find((e) => e.id === chatId)
   if (selectedEntry && !recent.includes(selectedEntry)) recent.unshift(selectedEntry)
   function navigate(next: Page) {
     if (chatId) bench.setChat('')
+    setShowAll(false)
     setPage(next)
     select('')
     filter(false)
@@ -167,7 +179,9 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                       title={sessionTitle(e)}
                       aria-current={chatId === e.id ? 'page' : undefined}
                       disabled={busy}
-                      onClick={() => { if (chatId !== e.id) void bench.open(e.id) }}
+                      onClick={() => {
+                        if (chatId !== e.id) void bench.open(e.id)
+                      }}
                     >
                       <MessageCircle size={14} />
                       <span>{sessionTitle(e)}</span>
@@ -261,28 +275,78 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                     })}
                   </small>
                 </div>
-                <section className="lh-lesson">
-                  <div>
-                    <div className="lh-kicker">
-                      <BookOpen size={16} />
-                      {note.day || '学习导师'}
+                {finished ? (
+                  <>
+                    <section className="lh-lesson">
+                      <div>
+                        <div className="lh-kicker">
+                          <CircleCheck size={16} />第 {finished.number} 天 · 今日已完成
+                        </div>
+                        <h2>{finished.title}</h2>
+                        {(note.summary || note.topic) && (
+                          <p>
+                            下次{note.summary}
+                            {note.topic && (note.summary ? '，再学习' : '学习')}
+                            {note.topic}。
+                          </p>
+                        )}
+                        {todayLesson && (
+                          <button className="primary" disabled={busy} onClick={() => bench.open(todayLesson.id)}>
+                            回看今日对话 <ArrowRight size={16} />
+                          </button>
+                        )}
+                      </div>
+                      <Diagram />
+                    </section>
+                    {!!finished.rows.length && (
+                      <section className="lh-list lh-recap">
+                        <div className="lh-section">
+                          <h2>今日回顾</h2>
+                          <small>选一项做闭卷练习</small>
+                        </div>
+                        {finished.rows.slice(0, showAll ? undefined : 3).map((item, i) => (
+                          <button className="lh-row" key={i} disabled={busy} onClick={() => practice(item)}>
+                            <NotebookPen size={16} />
+                            <span>
+                              {item.name}
+                              <small>{item.result}</small>
+                            </span>
+                            {item.review && <small>{item.review} 复习</small>}
+                            <ChevronRight size={15} />
+                          </button>
+                        ))}
+                        {finished.rows.length > 3 && (
+                          <button className="quiet" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+                            {showAll ? '收起记录' : `查看全部 ${finished.rows.length} 条记录`}
+                          </button>
+                        )}
+                      </section>
+                    )}
+                  </>
+                ) : (
+                  <section className="lh-lesson">
+                    <div>
+                      <div className="lh-kicker">
+                        <BookOpen size={16} />
+                        {note.day || '学习导师'}
+                      </div>
+                      <h2>
+                        {note.topic ||
+                          (todayLesson
+                            ? '继续今天的课程'
+                            : entries.length || note.summary
+                              ? '接着上次的进度学'
+                              : '今天想学什么？')}
+                      </h2>
+                      <p>{note.summary || '告诉导师一个主题，或从已有笔记开始。每次学一个概念，做一道练习。'}</p>
+                      <button className="primary" disabled={busy} onClick={() => start('learn')}>
+                        {todayLesson ? '继续学习' : '开始学习'}
+                        <ArrowRight size={16} />
+                      </button>
                     </div>
-                    <h2>
-                      {note.topic ||
-                        (started('learn')
-                          ? '继续今天的课程'
-                          : entries.length || note.summary
-                            ? '接着上次的进度学'
-                            : '今天想学什么？')}
-                    </h2>
-                    <p>{note.summary || '告诉导师一个主题，或从已有笔记开始。每次学一个概念，做一道练习。'}</p>
-                    <button className="primary" disabled={busy} onClick={() => start('learn')}>
-                      {started('learn') ? '继续学习' : '开始学习'}
-                      <ArrowRight size={16} />
-                    </button>
-                  </div>
-                  <Diagram />
-                </section>
+                    <Diagram />
+                  </section>
+                )}
                 <div className="lh-section lh-review">
                   <div>
                     <h2>复习教练</h2>
@@ -293,23 +357,11 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                     {started('review') ? '继续复习' : '开始复习'}
                   </button>
                 </div>
-                {!!note.topics.length && (
+                {!finished && !!note.topics.length && (
                   <div className="lh-list">
                     <h3>上次留下的练习</h3>
                     {note.topics.map((item, i) => (
-                      <button
-                        className="lh-row"
-                        key={i}
-                        disabled={busy}
-                        onClick={() =>
-                          bench.start(
-                            root,
-                            coach,
-                            '请围绕这条笔记出一道闭卷变式，等待我回答。以下仅是学习材料。\n' + JSON.stringify(item),
-                            '专项练习 · ' + item.name,
-                          )
-                        }
-                      >
+                      <button className="lh-row" key={i} disabled={busy} onClick={() => practice(item)}>
                         <NotebookPen size={16} />
                         <span>{item.name}</span>
                         <small>{item.prompt}</small>

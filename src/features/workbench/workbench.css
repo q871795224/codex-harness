@@ -400,3 +400,24 @@
     padding: 6px 10px;
   }
 }
+.lh-recap {
+  margin-top: 26px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+.lh-recap .lh-section {
+  margin-bottom: 8px;
+}
+.lh-recap .lh-row span small {
+  display: block;
+  text-align: left;
+  max-width: none;
+  margin-top: 3px;
+}
+.lh-recap .lh-row > small {
+  flex-shrink: 0;
+  max-width: 32%;
+}
+.lh-recap .quiet {
+  margin-left: 27px;
+}

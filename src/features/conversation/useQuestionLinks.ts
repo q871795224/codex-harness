@@ -5,7 +5,7 @@ import type { QuestionNavigation } from '../../core/questions/types'
 import { notifications } from '../../core/notifications/service'
 import { parseSessionLink } from '../../core/conversations/links'
 
-export function useQuestionLinks(ready: boolean, openThread: (threadId: string) => Promise<void>, revealConversation: () => void) {
+export function useQuestionLinks(ready: boolean, openThread: (threadId: string) => Promise<void>, revealConversation?: () => void) {
   const [navigation, setNavigation] = useState<QuestionNavigation | null>(null)
   const callbacks = useRef({ openThread, revealConversation })
   callbacks.current = { openThread, revealConversation }
@@ -26,12 +26,12 @@ export function useQuestionLinks(ready: boolean, openThread: (threadId: string) 
               await callbacks.current.openThread(threadId)
               if (!disposed) {
                 setNavigation(null)
-                callbacks.current.revealConversation()
+                callbacks.current.revealConversation?.()
               }
               continue
             }
             const locator = parseQuestionLink(value)
-            callbacks.current.revealConversation()
+            callbacks.current.revealConversation?.()
             await callbacks.current.openThread(locator.thread)
             if (!disposed) setNavigation({ locator, sequence: ++sequence.current })
           } catch {

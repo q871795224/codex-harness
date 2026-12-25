@@ -5,6 +5,7 @@ import { runtime } from '../../core/runtime/bridge'
 import type { AgentMember, TeamsService } from '../../core/teams/types'
 import type { useUnifiedHarness } from '../conversation/useUnifiedHarness'
 import { composerTextInput } from '../conversation/composerInput'
+import { dailyTitle, progress } from './learning'
 import { emptyLibrary, localDay, matchingEntry, type Library, type Routine } from './model'
 
 const key = 'agentWorkbench.v1'
@@ -13,7 +14,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
   const [loadingSettings, setLoadingSettings] = useState(true)
   const [studyRoot, setStudyRoot] = useState<string>()
   const [library, setLibrary] = useState(emptyLibrary)
-  const [ready, setReady] = useState(false)
+  const [ready, setReady] = useState<boolean>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [chat, setChat] = useState('')
@@ -32,7 +33,9 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
         setReady(true)
       })
       .catch((e) => {
-        if (!disposed) setError(String(e))
+        if (disposed) return
+        setError(String(e))
+        setReady(false)
       })
     return () => {
       disposed = true
@@ -96,6 +99,11 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
       const day = localDay()
       const existing = task && matchingEntry(library.entries, task, day)
       if (existing) return open(existing.id)
+      const daily = task && (task.id === 'study.learn' || task.id === 'study.review')
+      if (daily) {
+        const journal = await runtime.readStudyProgress(cwd).catch(() => null)
+        title = dailyTitle(task, library.entries, day, progress(journal, day))
+      }
       const memory = await Promise.all([service.readMemory(agent.id), service.readMemory(agent.id, cwd)])
       const role = [`你的角色是${agent.name}。`, agent.instructions, ...memory.map((m) => m.content.slice(0, 12000))]
         .filter(Boolean)
@@ -115,13 +123,15 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
           ),
           ...skills.map((s) => ({ type: 'skill' as const, ...s })),
         ]
-        await latest.current.sendMessage(input, 'queue', [], title, id)
+        // The first turn persists the thread. Skip AI naming for a deterministic daily title.
+        await latest.current.sendMessage(input, 'queue', [], daily ? '' : title, id)
       } catch (e) {
         await save({ ...library, entries: [{ ...entry, failed: true }, ...library.entries] })
         throw e
       }
       showChat()
       setChat(id)
+      if (daily) await latest.current.renameThread(id, title)
     })
   }
   const owned = useMemo(() => new Set(library.entries.map((e) => e.id)), [library.entries])
@@ -131,6 +141,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
   )
   return {
     library,
+    indexLoaded: ready !== undefined,
     loadingSettings,
     studyRoot: studyRoot ?? library.learning[0],
     names,

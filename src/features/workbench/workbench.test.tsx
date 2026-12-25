@@ -1,4 +1,4 @@
-import { progress, teacher, lesson } from './learning'
+import { dailyTitle, progress, teacher, lesson } from './learning'
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -6,7 +6,7 @@ import { runtime } from '../../core/runtime/bridge'
 import type { AgentMember, TeamsService } from '../../core/teams/types'
 import { Workbench } from './Workbench'
 import { useWorkbench } from './useWorkbench'
-import { emptyLibrary, matchingEntry, type Routine } from './model'
+import { emptyLibrary, localDay, matchingEntry, type Routine } from './model'
 import { parseCard, rate } from './cards'
 
 vi.mock('../markdown/Markdown', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }))
@@ -166,6 +166,7 @@ it('reads lesson and recent exercises from the journal without assuming the curr
   )
   expect(note).toEqual({
     day: '第 1 周 · 第 2 天',
+    number: 2,
     topic: 'QKV 和显存估算',
     summary: '先做长尾公式变式',
     topics: [{ name: '路由', prompt: '推算阈值' }],
@@ -225,12 +226,25 @@ it('lets a new learner bind a local directory directly and never silently opens 
 it('keeps learning navigation and highlights an older chat while switching between sessions', async () => {
   const library = emptyLibrary()
   library.entries = Array.from({ length: 10 }, (_, i) => ({
-    id: String(i), day: '2026-12-25', title: '练习 ' + i, root: '/repo', member: 'a',
+    id: String(i),
+    day: '2026-12-25',
+    title: '练习 ' + i,
+    root: '/repo',
+    member: 'a',
   }))
-  const bench = { library, studyRoot: '/repo', setChat: vi.fn(), open: vi.fn() } as unknown as ReturnType<typeof useWorkbench>
+  const bench = { library, studyRoot: '/repo', setChat: vi.fn(), open: vi.fn() } as unknown as ReturnType<
+    typeof useWorkbench
+  >
   const view = (chatId?: string) => (
-    <Workbench bench={bench} service={service} initialWorkspace="/repo" workspaces={[workspace]}
-      onSettings={vi.fn()} chatId={chatId} visible={!chatId} />
+    <Workbench
+      bench={bench}
+      service={service}
+      initialWorkspace="/repo"
+      workspaces={[workspace]}
+      onSettings={vi.fn()}
+      chatId={chatId}
+      visible={!chatId}
+    />
   )
   const { rerender, container } = render(view('9'))
   const navigation = screen.getByRole('navigation', { name: '学习导航' })
@@ -251,15 +265,99 @@ it('keeps learning navigation and highlights an older chat while switching betwe
 
 it('selects a recent session before history arrives and returns to the page on failure', async () => {
   let fail!: (error: Error) => void
-  const pending = new Promise<void>((_, reject) => { fail = reject })
+  const pending = new Promise<void>((_, reject) => {
+    fail = reject
+  })
   const harness = { openThread: () => pending }
   const { result } = renderHook(() =>
     useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()),
   )
   await waitFor(() => expect(result.current.busy).toBe(false))
-  act(() => { void result.current.open('lesson') })
+  act(() => {
+    void result.current.open('lesson')
+  })
   expect(result.current.chat).toBe('lesson')
-  await act(async () => { fail(new Error('历史读取失败')) })
+  await act(async () => {
+    fail(new Error('历史读取失败'))
+  })
   expect(result.current.chat).toBe('')
   expect(result.current.error).toContain('历史读取失败')
+})
+
+const endOfDay = (today: string) => `# 当前进度 · ${today}
+
+W01 D2 已完成容量估算。W01 D3 先画数据流，复测后学习缓存分块。另有实验待补。
+| 10-01 | 旧题 | 待补 | 估算 | 10-02 |
+| ${today} | [容量](day02.md) | 提示后完成 | 换个单位重新算 | 10-04 |`
+
+it('distinguishes the completed lesson from the next topic across a break', () => {
+  const text = endOfDay('2026-10-03')
+  const today = progress(text, '2026-10-03')
+  expect(today.finished).toMatchObject({ number: 2, title: '容量估算' })
+  expect(today.finished?.rows.map((r) => r.name)).toEqual(['容量'])
+  expect(today.summary).toBe('先画数据流')
+  const next = progress(text, '2026-10-06')
+  expect(next.finished).toBeUndefined()
+  const learn = lesson('learn', '/repo', agent)
+  const review = lesson('review', '/repo', agent)
+  expect(dailyTitle(learn, [], '2026-10-06', next)).toBe('[Day 3] 缓存分块')
+  expect(dailyTitle(review, [], '2026-10-03', today)).toBe('[Day 2] 闭卷复习')
+  expect(progress('W02 D1 已完成练习。').finished).toBeUndefined()
+  expect(progress('下次 W02 D1 先做练习。').number).toBe(8)
+  const row = { id: 'x', day: '2026-10-01', root: '/repo', member: 'a', title: '课程', routine: learn.id }
+  expect(
+    dailyTitle(
+      learn,
+      [row, row, { ...row, failed: true, day: '2026-10-02' }, { ...row, day: '2026-10-03', root: '/other' }],
+      '2026-10-06',
+      progress(null),
+    ),
+  ).toBe('[Day 2] 今日学习')
+})
+
+it('names a newly submitted lesson exactly once and leaves manual titles alone on resume', async () => {
+  vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce('下次 W02 D1 先画图。随后学习流水线。')
+  const harness = {
+    workspaces: [workspace],
+    createThread: vi.fn(async () => 'lesson'),
+    sendMessage: vi.fn(),
+    renameThread: vi.fn(),
+    openThread: vi.fn(),
+  }
+  const { result } = renderHook(() =>
+    useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()),
+  )
+  await waitFor(() => expect(result.current.busy).toBe(false))
+  const course = lesson('learn', '/repo', agent)
+  const start = () => result.current.start('/repo', agent, course.prompt, course.name, course)
+  await act(start)
+  expect(harness.sendMessage).toHaveBeenCalledWith(expect.any(Array), 'queue', [], '', 'lesson')
+  expect(harness.renameThread).toHaveBeenCalledWith('lesson', '[Day 8] 流水线')
+  expect(result.current.library.entries[0].title).toBe('[Day 8] 流水线')
+  await act(start)
+  expect(harness.renameThread).toHaveBeenCalledOnce()
+  expect(harness.openThread).toHaveBeenCalledWith('lesson')
+})
+
+it('opens the completed conversation without sending and practices only a selected journal entry', async () => {
+  const day = localDay()
+  vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce(endOfDay(day))
+  vi.mocked(runtime.listHarnessFiles).mockResolvedValue({ roots: [], cwd: '/checkout', projectRoot: null })
+  const library = emptyLibrary()
+  library.entries.push({
+    id: 'learn',
+    day,
+    root: '/repo',
+    routine: 'study.learn',
+    member: teacher([], 'learn').id,
+    title: '今日学习',
+  })
+  const bench = { library, studyRoot: '/repo', start: vi.fn(), open: vi.fn() } as unknown as ReturnType<typeof useWorkbench>
+  render(<Workbench bench={bench} service={service} initialWorkspace={null} workspaces={[workspace]} onSettings={vi.fn()} />)
+  fireEvent.click(await screen.findByText('回看今日对话'))
+  expect(bench.open).toHaveBeenCalledWith('learn')
+  expect(bench.start).not.toHaveBeenCalled()
+  expect(screen.queryByText('继续学习')).toBeNull()
+  fireEvent.click(screen.getByText('提示后完成'))
+  expect(bench.start).toHaveBeenCalledWith('/repo', agent, expect.stringContaining('换个单位重新算'), '专项练习 · 容量')
 })
