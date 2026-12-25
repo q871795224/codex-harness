@@ -785,6 +785,10 @@ export const runtime = {
     return invoke<void>('set_plugin_state', { instanceId, key, value })
   },
 
+  readStudyProgress(cwd: string): Promise<string | null> {
+    return invoke<string | null>('read_study_progress', { cwd })
+  },
+
   listHarnessFiles(cwd: string, fallbackFilenames: string[], maxBytes: number, provider: 'codex' | 'claude' = 'codex'): Promise<HarnessFileTree> {
     return invoke<HarnessFileTree>('list_harness_files', { cwd, fallbackFilenames, maxBytes, provider })
   },

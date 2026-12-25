@@ -34,3 +34,8 @@ it('passes the loaded file content to the native conflict check and preserves er
   vi.mocked(invoke).mockRejectedValueOnce(new Error('记忆文件已被其他操作修改'))
   await expect(runtime.writeHarnessFile('/repo', path, 'edited', [], 'codex', 'loaded')).rejects.toThrow('其他操作修改')
 })
+
+it('requests the fixed study note by checkout only', async () => {
+  await runtime.readStudyProgress('/study')
+  expect(invoke).toHaveBeenLastCalledWith('read_study_progress', { cwd: '/study' })
+})

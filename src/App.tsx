@@ -910,7 +910,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     >
       <div className="native-titlebar-drag-region" data-tauri-drag-region />
       {teamVisited && <div className="native-team-surface" hidden={mode !== 'team' || workChat}>
-        <Suspense fallback={<div className="team-mode-loading">正在加载工作台…</div>}><Workbench bench={bench}
+        <Suspense fallback={<div className="team-mode-loading">正在加载学习空间…</div>}><Workbench bench={bench} visible={mode === 'team' && !workChat}
           service={teams}
           sidebarWidth={harness.navigation.sidebarWidth}
           onSwitchView={leaveWorkbench}
@@ -974,12 +974,12 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       />
       <NativeAgentContext.Provider value={{ agents: nativeAgents.agents, open: nativeAgents.open }}>
       <main className="main-pane">
-        {workChat && <button className="wb-back" onClick={() => bench.setChat('')}>← 返回 Agent 工作台</button>}
+        {workChat && <button className="wb-back" onClick={() => bench.setChat('')}>← 返回学习</button>}
         {notificationsOpen && <NotificationCenter store={notifications} currentThreadId={harness.selectedThreadId} selectedId={selectedNotificationId}
           reminderThread={petVisible && harness.currentThread && harness.viewMode === 'active' ? {
             id: harness.currentThread.id, title: threadTitle(harness.currentThread), cwd: harness.currentThread.cwd,
           } : undefined} onBack={() => setNotificationsOpen(false)} onAction={handleNotificationAction} />}
-        {personal && mode === 'conversation' && !notificationsOpen && <button className="wb-back" onClick={() => { bench.setChat(harness.selectedThreadId!); selectMode('team') }}>在 Agent 工作台打开会话 →</button>}
+        {personal && mode === 'conversation' && !notificationsOpen && <button className="wb-back" onClick={() => { bench.setChat(harness.selectedThreadId!); selectMode('team') }}>在学习空间打开会话 →</button>}
         <div className="notification-conversation" hidden={notificationsOpen || Boolean(nativeAgents.selected) || (personal && mode === 'conversation')}>
         {nativeAgents.error && localProvider === 'claude' && <div role="alert" className="native-agent-feedback">无法读取子 Agent：{nativeAgents.error}<button type="button" onClick={nativeAgents.refresh}>重试</button></div>}
         <OperationFeedback store={notifications} threadId={harness.selectedThreadId} />

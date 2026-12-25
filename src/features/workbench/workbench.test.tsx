@@ -1,3 +1,4 @@
+import { progress, teacher, lesson } from './learning'
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -13,6 +14,7 @@ vi.mock('../../core/runtime/bridge', () => ({
   runtime: {
     getAppState: vi.fn(async () => null),
     setAppState: vi.fn(async () => {}),
+    readStudyProgress: vi.fn(async () => null),
     listHarnessFiles: vi.fn(),
     readHarnessFile: vi.fn(),
     writeHarnessFile: vi.fn(),
@@ -25,7 +27,7 @@ afterEach(() => {
 const task: Routine = { id: 't', root: '/repo', member: 'a', policy: 'daily', name: '学习', prompt: '开始今天的学习' }
 const agent: AgentMember = {
   id: 'a',
-  name: '复习',
+  name: '复习教练',
   provider: 'codex',
   model: '',
   effort: '',
@@ -120,14 +122,13 @@ it('keeps the answer hidden, enables optional assessment and writes a rating onl
   expect(screen.queryByText('启用学习')).toBeNull()
   expect(screen.queryByText('团队协作')).toBeNull()
   expect(screen.queryByRole('combobox')).toBeNull()
-  fireEvent.click(screen.getByText('学习'))
-  fireEvent.click(await screen.findByText('开始复习'))
+  fireEvent.click(await screen.findByText('开始翻卡'))
   expect(runtime.listHarnessFiles).toHaveBeenCalledWith('/checkout', [], 32768)
   expect(screen.queryByText('答案文字')).toBeNull()
   fireEvent.click(screen.getByText('给点提示'))
   expect(screen.getByText('提示文字')).toBeTruthy()
   fireEvent.change(screen.getByPlaceholderText(/先试着回答/), { target: { value: '我的答案' } })
-  fireEvent.click(screen.getByText('提交给 Agent 考核'))
+  fireEvent.click(screen.getByText('请教练批改'))
   expect(bench.start).toHaveBeenCalledWith('/repo', agent, expect.stringContaining('我的答案'), '复习 · 长尾')
   fireEvent.click(screen.getByText('查看答案'))
   expect(screen.getByText('答案文字')).toBeTruthy()
@@ -147,10 +148,76 @@ it('keeps the answer hidden, enables optional assessment and writes a rating onl
 it('reloads the pinned workspace after a management update without starting a chat', async () => {
   const { settingsSaved } = await import('../../core/runtime/settingsEvents')
   const harness = { workspaces: [workspace], createThread: vi.fn() }
-  const { result } = renderHook(() => useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()))
+  const { result } = renderHook(() =>
+    useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()),
+  )
   await waitFor(() => expect(result.current.busy).toBe(false))
   vi.mocked(runtime.getAppState).mockResolvedValueOnce(JSON.stringify({ root: '/repo' }))
-  await act(async () => { settingsSaved('study') })
+  await act(async () => {
+    settingsSaved('study')
+  })
   expect(result.current.studyRoot).toBe('/repo')
   expect(harness.createThread).not.toHaveBeenCalled()
+})
+
+it('reads lesson and recent exercises from the journal without assuming the current date', () => {
+  const note = progress(
+    '# 进度\n\nW01 D1 已完成。下次 W01 D2 先做长尾公式变式。随后按第一周计划学习 QKV 和显存估算。\n| 12-24 | [路由](notes.md) | 待补 | 推算阈值 | 12-25 |',
+  )
+  expect(note).toEqual({
+    day: '第 1 周 · 第 2 天',
+    topic: 'QKV 和显存估算',
+    summary: '先做长尾公式变式',
+    topics: [{ name: '路由', prompt: '推算阈值' }],
+  })
+  expect(progress(null).topics).toEqual([])
+})
+it('launches built-in daily lessons without a task or member setup and keeps the two conversations distinct', async () => {
+  vi.mocked(runtime.listHarnessFiles).mockResolvedValue({ roots: [], cwd: '/checkout', projectRoot: null })
+  const empty = { state: { members: [] } }
+  const fallbackService = { ...service, snapshot: () => empty } as unknown as TeamsService
+  const bench = { library: emptyLibrary(), studyRoot: '/repo', start: vi.fn() } as unknown as ReturnType<typeof useWorkbench>
+  const learn = teacher([], 'learn')
+  const review = teacher([], 'review')
+  const view = render(
+    <Workbench
+      bench={bench}
+      service={fallbackService}
+      initialWorkspace={null}
+      workspaces={[workspace]}
+      onSettings={vi.fn()}
+    />,
+  )
+  expect(screen.queryByText(/我的任务|新建 Agent|聊天工作区/)).toBeNull()
+  expect(bench.start).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('开始学习'))
+  fireEvent.click(screen.getByText('开始复习'))
+  expect(bench.start).toHaveBeenCalledWith('/repo', learn, expect.any(String), '今日学习', lesson('learn', '/repo', learn))
+  expect(bench.start).toHaveBeenCalledWith(
+    '/repo',
+    review,
+    expect.any(String),
+    '今日复习',
+    lesson('review', '/repo', review),
+  )
+  expect(await screen.findByText('从笔记生成卡片')).toBeTruthy()
+  view.unmount()
+})
+
+it('lets a new learner bind a local directory directly and never silently opens an unrelated workspace', async () => {
+  const bench = {
+    library: emptyLibrary(),
+    studyRoot: '/missing',
+    bind: vi.fn(),
+    chooseFolder: vi.fn(),
+    start: vi.fn(),
+  } as unknown as ReturnType<typeof useWorkbench>
+  render(
+    <Workbench bench={bench} service={service} initialWorkspace="/repo" workspaces={[workspace]} onSettings={vi.fn()} />,
+  )
+  expect(screen.queryByText('开始学习')).toBeNull()
+  expect(runtime.readStudyProgress).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByText('进入学习空间'))
+  expect(bench.bind).toHaveBeenCalledWith('/repo')
+  expect(bench.start).not.toHaveBeenCalled()
 })

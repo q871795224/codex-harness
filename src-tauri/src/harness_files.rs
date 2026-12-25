@@ -674,6 +674,30 @@ fn nearest_existing_ancestor(path: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| "找不到可访问的父目录。".to_string())
 }
 
+// The study dashboard reads only the fixed progress note. Never follow a linked
+// tracking folder or accept an arbitrary filename from the renderer.
+pub fn study_progress(root: &Path) -> Result<Option<String>, String> {
+    use std::io::Read;
+    let mut path = root.to_owned();
+    for component in ["tracking", "status.md"] {
+        path.push(component);
+        match path.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.to_string()),
+            Ok(m) if m.is_symlink() => return Err("学习进度路径不能是符号链接".into()),
+            Ok(m) if component == "status.md" && !m.is_file() => return Err("学习进度应为普通文件".into()),
+            _ => {}
+        }
+    }
+    let mut body = String::new();
+    fs::File::open(path).map_err(|e| e.to_string())?.take(256 * 1024 + 1)
+        .read_to_string(&mut body).map_err(|e| e.to_string())?;
+    if body.len() > 256 * 1024 {
+        return Err("学习进度文件超过 256 KiB".into());
+    }
+    Ok(Some(body))
+}
+
 fn display_path(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
@@ -722,6 +746,24 @@ mod tests {
             .output()
             .expect("initializes git repository");
         (temp, repository, cwd, codex_home)
+    }
+
+    #[test]
+    fn reads_only_regular_bounded_study_notes() {
+        let (_temp, _, cwd, _) = fixture();
+        assert_eq!(study_progress(&cwd).unwrap(), None);
+        fs::create_dir(cwd.join("tracking")).unwrap();
+        let note = cwd.join("tracking/status.md");
+        fs::write(&note, "新课").unwrap();
+        assert_eq!(study_progress(&cwd).unwrap().as_deref(), Some("新课"));
+        fs::write(&note, vec![b'a'; 256 * 1024 + 1]).unwrap();
+        assert!(study_progress(&cwd).is_err());
+        #[cfg(unix)]
+        {
+            fs::remove_file(&note).unwrap();
+            std::os::unix::fs::symlink(cwd.join("README.md"), &note).unwrap();
+            assert!(study_progress(&cwd).is_err());
+        }
     }
 
     #[test]
