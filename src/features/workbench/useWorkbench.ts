@@ -1,4 +1,4 @@
-import { loadStudySettings } from '../../core/runtime/studySettings'
+import { loadStudySettings, STUDY_KEY } from '../../core/runtime/studySettings'
 import { onSettingsSaved } from '../../core/runtime/settingsEvents'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { runtime } from '../../core/runtime/bridge'
@@ -10,6 +10,7 @@ import { emptyLibrary, localDay, matchingEntry, type Library, type Routine } fro
 const key = 'agentWorkbench.v1'
 type Harness = ReturnType<typeof useUnifiedHarness>
 export function useWorkbench(h: Harness, service: TeamsService, showChat: () => void) {
+  const [loadingSettings, setLoadingSettings] = useState(true)
   const [studyRoot, setStudyRoot] = useState<string>()
   const [library, setLibrary] = useState(emptyLibrary)
   const [ready, setReady] = useState(false)
@@ -47,6 +48,9 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
         })
         .catch((e) => {
           if (token === revision) setError(String(e))
+        })
+        .finally(() => {
+          if (token === revision) setLoadingSettings(false)
         })
     }
     const stop = onSettingsSaved('study', reload)
@@ -121,6 +125,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
   )
   return {
     library,
+    loadingSettings,
     studyRoot: studyRoot ?? library.learning[0],
     names,
     busy: busy || !ready,
@@ -130,10 +135,12 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
     setChat,
     start,
     open: (id: string) => perform(() => open(id)),
-    change: (next: Library, done?: () => void) =>
+    chooseFolder: () => h.chooseWorkspace(),
+    bind: (root: string) =>
       perform(async () => {
-        await save(next)
-        done?.()
+        if (!h.workspaces.some((w) => w.root === root)) throw new Error('请选择可用的学习目录')
+        await runtime.setAppState(STUDY_KEY, JSON.stringify({ root }))
+        setStudyRoot(root)
       }),
   }
 }

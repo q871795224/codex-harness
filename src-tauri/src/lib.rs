@@ -1508,6 +1508,15 @@ fn set_plugin_state(
 }
 
 #[tauri::command]
+fn read_study_progress(state: State<'_, AppState>, cwd: String) -> Result<Option<String>, String> {
+    let registered = state.store.list_workspaces()?.iter().any(|w| w.checkout_root == cwd);
+    if !registered {
+        return Err("学习目录不在已登记的工作区内".into());
+    }
+    harness_files::study_progress(std::path::Path::new(&cwd))
+}
+
+#[tauri::command]
 fn list_harness_files(
     state: State<'_, AppState>,
     cwd: String,
@@ -1992,6 +2001,7 @@ pub fn run() {
             delete_plugin_instance,
             get_plugin_state,
             set_plugin_state,
+            read_study_progress,
             list_harness_files,
             read_harness_file,
             write_harness_file,
