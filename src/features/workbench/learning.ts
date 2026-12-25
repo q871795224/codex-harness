@@ -104,6 +104,8 @@ export function progress(text: string | null, today = localDay()) {
     topic: topic || '',
     summary: (topic || day ? nextStep : plan).slice(0, 170),
     finished,
+    journalDay: stamp || today,
+    records: rows,
     topics: rows
       .slice(-3)
       .reverse()
