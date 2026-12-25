@@ -85,3 +85,22 @@ it('saves only explicitly copied SuperBot messages before publishing the referen
   expect(save).toHaveBeenLastCalledWith({ threadId: 'superbot:one', turnId: 'answer', itemId: 'answer' }, { name: '标题', role: 'assistant', text: '答案' })
   save.mockRestore()
 })
+
+it('folds only the generated study opening and preserves its reference and raw text', () => {
+  const options = props()
+  const content = options.items[0].item.content!
+  content[0] = { type: 'text', text: '你的角色是学习导师。\n开始今天的学习。', text_elements: [] }
+  const { container, rerender } = render(<ConversationView {...options} studyLabel="学习导师" />)
+  const opening = container.querySelector('details.study-opening')!
+  expect(opening.hasAttribute('open')).toBe(false)
+  expect(screen.getByText('学习导师')).toBeTruthy()
+  fireEvent.click(screen.getByText('查看开场说明'))
+  expect(opening.textContent).toContain('开始今天的学习')
+  expect(opening.querySelector('[aria-label="复制消息引用"]')).toBeTruthy()
+  rerender(<ConversationView {...options} studyLabel="学习导师" rawMode />)
+  expect(screen.queryByText('查看开场说明')).toBeNull()
+  rerender(<ConversationView {...options} studyLabel="学习导师" hasOlderTurns />)
+  expect(screen.queryByText('查看开场说明')).toBeNull()
+  rerender(<ConversationView {...options} />)
+  expect(screen.queryByText('查看开场说明')).toBeNull()
+})

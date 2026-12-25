@@ -1,3 +1,9 @@
+import { useState } from 'react'
+import { ConversationHeader, ConversationView } from '../../src/features/conversation/ConversationView'
+import { Composer } from '../../src/features/conversation/Composer'
+import type { Thread, ThreadItemEntry, Turn } from '../../src/core/domain/codex'
+import { localDay } from '../../src/features/workbench/model'
+import '../../src/features/notifications/notifications.css'
 import { createRoot } from 'react-dom/client'
 import { runtime } from '../../src/core/runtime/bridge'
 import { Workbench } from '../../src/features/workbench/Workbench'
@@ -37,17 +43,186 @@ const snapshot = { state: { members: [] } }
 const service = { snapshot: () => snapshot, subscribe: () => () => {} } as unknown as TeamsService
 const library = emptyLibrary()
 if (params.has('cards')) library.entries.push({ root, day: '2026-12-24', title: '推理调度基础', member: 'demo', id: 'one' })
-const bench = {
-  library,
-  studyRoot: root,
-  start: async (...args: unknown[]) => {
-    document.body.dataset.sent = JSON.stringify(args)
-  },
-} as unknown as Controller
-createRoot(document.getElementById('root')!).render(
-  <div className="app-shell" data-theme={params.get('theme') || 'dark'} data-interface-mode="team">
-    <div className="native-team-surface">
-      <Workbench service={service} initialWorkspace={root} workspaces={[workspace]} onSettings={() => {}} bench={bench} />
+
+const noop = () => {}
+function Preview() {
+  const [chat, setChat] = useState('')
+  const bench = {
+    library,
+    studyRoot: root,
+    setChat,
+    open: setChat,
+    start: async (...args: Parameters<Controller['start']>) => {
+      document.body.dataset.sent = JSON.stringify(args)
+      const [, agent, , title, task] = args
+      const id = task?.id ?? title
+      if (!library.entries.some((e) => e.id === id))
+        library.entries.unshift({ root, day: localDay(), title, member: agent.id, id, routine: task?.id })
+      setChat(id)
+    },
+  } as unknown as Controller
+  const title = library.entries.find((e) => e.id === chat)?.title || '学习对话'
+  const studyLabel = chat === 'study.learn' ? '学习导师' : '复习教练'
+  const thread: Thread = {
+    id: chat,
+    provider: 'codex',
+    name: title,
+    preview: '',
+    cwd: root,
+    createdAt: 1,
+    updatedAt: 1,
+    recencyAt: 1,
+    status: { type: 'idle' },
+    ephemeral: false,
+    canAcceptDirectInput: true,
+  }
+  const entries: ThreadItemEntry[] = [
+    {
+      turnId: 'turn-1',
+      item: {
+        id: 'u',
+        type: 'userMessage',
+        content: [
+          {
+            type: 'text',
+            text: '你的角色是' + studyLabel + '。\n请依据学习计划和最近记录带我学习，一次只问一个问题。\n\n开始今天的学习。',
+            text_elements: [],
+          },
+        ],
+      },
+    },
+    {
+      turnId: 'turn-1',
+      item: {
+        id: 'a',
+        type: 'agentMessage',
+        text: '今天先用一道小题，看看排队时间对首个 Token 延迟的影响。\n\n同一个请求可以发给两台机器。\n\n- A 还要排队 100 ms，计算需要 500 ms。\n- B 还要排队 300 ms，计算只需 50 ms。\n\n**哪台机器会先返回首个 Token？** 试着写出你的计算过程。',
+        phase: 'final_answer',
+      },
+    },
+  ]
+  const turns: Turn[] = [
+    {
+      id: 'turn-1',
+      items: entries.map((e) => e.item),
+      status: 'completed',
+      startedAt: 1,
+      completedAt: 2,
+      durationMs: 1,
+      error: null,
+    },
+  ]
+
+  return (
+    <div
+      className="app-shell"
+      data-theme={params.get('theme') || 'dark'}
+      data-interface-mode="team"
+      data-work-chat={!!chat || undefined}
+    >
+      <div className="native-team-surface">
+        <Workbench
+          service={service}
+          initialWorkspace={root}
+          workspaces={[workspace]}
+          onSettings={noop}
+          onSwitchView={noop}
+          bench={bench}
+          visible={!chat}
+          chatId={chat || undefined}
+        />
+      </div>
+      {chat && (
+        <main className="main-pane">
+          <div className="notification-conversation">
+            <ConversationHeader
+              study={{ title, onBack: () => setChat('') }}
+              thread={thread}
+              workspace={workspace}
+              gitContextResolved
+              archived={false}
+              isWorking={false}
+              pinned={false}
+              workspaceChanging={false}
+              canChangeWorkspace
+              onRename={noop}
+              onArchive={noop}
+              onUnarchive={noop}
+              onTogglePinned={noop}
+              onChooseWorkspace={noop}
+              onOpenThread={noop}
+            />
+
+            <ConversationView
+              studyLabel={studyLabel}
+              threadId={thread.id}
+              provider="codex"
+              items={entries}
+              turns={turns}
+              cwd={thread.cwd}
+              approvals={[]}
+              workspace={workspace}
+              workspaces={[workspace]}
+              workspaceChanging={false}
+              initialScrollTop={0}
+              scrollToLatestRequest={0}
+              hasOlderTurns={false}
+              loadingOlderTurns={false}
+              onAnswerApproval={noop}
+              onLoadOlderTurns={noop}
+              onScrollPosition={noop}
+              onWorkspaceChange={noop}
+              onChooseWorkspace={noop}
+              rawMode={false}
+              working={false}
+              workingTurnId={null}
+              workingStartedAt={null}
+              onRawModeToggle={noop}
+            />
+            <div className="input-column">
+              <Composer
+                studyLabel={studyLabel}
+                threadId={thread.id}
+                provider="codex"
+                disabled={false}
+                working={false}
+                foreignActive={false}
+                busy={false}
+                contextUsage={null}
+                workspaceRoot={thread.cwd}
+                sendShortcut="mod-enter"
+                focusRequest={0}
+                autoFocus={false}
+                models={[]}
+                settings={{
+                  model: 'gpt-5.5',
+                  effort: 'high',
+                  serviceTier: null,
+                  approvalPolicy: 'on-request',
+                  approvalsReviewer: 'user',
+                  sandboxMode: 'read-only',
+                }}
+                claudeModels={[]}
+                claudeSettings={{
+                  model: 'gpt-5.5',
+                  modelDisplayName: '示例模型',
+                  effort: 'high',
+                  permissionMode: 'bypassPermissions',
+                }}
+                rawMode={false}
+                followUpMode="interject"
+                onSettingsChange={noop}
+                onClaudeSettingsChange={noop}
+                onFollowUpModeChange={noop}
+                onCommand={noop}
+                onStop={noop}
+                onSend={async () => {}}
+              />
+            </div>
+          </div>
+        </main>
+      )}
     </div>
-  </div>,
-)
+  )
+}
+createRoot(document.getElementById('root')!).render(<Preview />)

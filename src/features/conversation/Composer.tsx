@@ -6,7 +6,7 @@ import { useInputCorrection } from './useInputCorrection'
 import { addReplacement } from '../../core/input-correction/settings'
 import type { Correction } from '../../core/input-correction/engine'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, Fragment, type ReactNode } from 'react'
-import { ChevronDown, Clock3, FileText, GitFork, Image, NotebookPen, Plus, ShieldOff, Sparkles, Square, Terminal, X, Zap } from 'lucide-react'
+import { ChevronDown, Clock3, FileText, GitFork, Image, NotebookPen, Plus, ShieldOff, SlidersHorizontal, Sparkles, Square, Terminal, X, Zap } from 'lucide-react'
 import { findClaudeModel, type ClaudeModel, type ClaudeSessionSettings } from '../../core/claude/types'
 import type { ApprovalPolicy, CodexModel, CodexSkill, FollowUpMode, SendShortcut, ThreadCodexSettings, ThreadTokenUsage, UserInput, MessageReference } from '../../core/domain/codex'
 import type { ComposerCompletionItem } from '../../extensions/types'
@@ -50,6 +50,7 @@ export interface ComposerProjectCard {
 }
 
 interface ComposerProps {
+  studyLabel?: string
   variant?: 'assistant'
   standaloneAssistant?: boolean
   provider?: 'codex' | 'claude' | 'superbot'
@@ -182,7 +183,7 @@ function RelayChildProvider({ parent, onError }: { parent: string; onError: (mes
   </label>
 }
 
-export function Composer({ threadId, relay, onMessageAccepted, variant, standaloneAssistant, provider = 'codex', initialDraft, consumedDraft, projectCard = null, onProjectCardDismissed, disabled: externallyDisabled, delayedSend, onCancelDelayedSend, onScheduleSend, working, foreignActive, onTakeOver, takingOver = false, busy: externallyBusy, contextUsage, workspaceRoot, sendShortcut, focusRequest, autoFocus = true, models, settings, claudeModels = [], claudeSettings, superbotAttachments = false, superbotQueue = false, superbotSteer = false, superbotModels = [], superbotSettings, onSuperbotSettingsChange, rawMode, followUpMode, settingsDisabled, onSettingsChange, onClaudeSettingsChange, onFollowUpModeChange, onSend, onCommand, onStop, onDraftChange, onCollapse, actions, completionProviders = [] }: ComposerProps) {
+export function Composer({ studyLabel, threadId, relay, onMessageAccepted, variant, standaloneAssistant, provider = 'codex', initialDraft, consumedDraft, projectCard = null, onProjectCardDismissed, disabled: externallyDisabled, delayedSend, onCancelDelayedSend, onScheduleSend, working, foreignActive, onTakeOver, takingOver = false, busy: externallyBusy, contextUsage, workspaceRoot, sendShortcut, focusRequest, autoFocus = true, models, settings, claudeModels = [], claudeSettings, superbotAttachments = false, superbotQueue = false, superbotSteer = false, superbotModels = [], superbotSettings, onSuperbotSettingsChange, rawMode, followUpMode, settingsDisabled, onSettingsChange, onClaudeSettingsChange, onFollowUpModeChange, onSend, onCommand, onStop, onDraftChange, onCollapse, actions, completionProviders = [] }: ComposerProps) {
   const assistant = variant === 'assistant'
   const canAttach = provider !== 'superbot' || superbotAttachments
   const supportsFollowUp = provider !== 'superbot' || superbotQueue
@@ -281,6 +282,8 @@ export function Composer({ threadId, relay, onMessageAccepted, variant, standalo
   const standardEffort = standardEfforts.find(({ reasoningEffort }) => reasoningEffort === rememberedEffort)?.reasoningEffort
     ?? standardEfforts.find(({ reasoningEffort }) => reasoningEffort === selectedModel?.defaultReasoningEffort)?.reasoningEffort
     ?? standardEfforts[0]?.reasoningEffort ?? 'medium'
+  const [studySettingsOpen, setStudySettingsOpen] = useState(false)
+  const showSettings = !studyLabel || studySettingsOpen
   const yoloEnabled = provider === 'claude'
     ? claudeSettings?.permissionMode === 'bypassPermissions'
     : isYoloMode(settings)
@@ -822,7 +825,7 @@ export function Composer({ threadId, relay, onMessageAccepted, variant, standalo
           onBlur={() => setCorrectionHover(null)}
           disabled={disabled || busy || attachmentBusy}
           aria-label={assistant ? '给助理发消息' : undefined}
-          placeholder={assistant ? '给 Harness 助理发送消息' : foreignActive ? '等待其他客户端完成当前轮' : provider === 'superbot' ? '给 Superbot 发送消息' : provider === 'claude' ? '给 Claude 发送消息' : '给 Codex 发送消息'}
+          placeholder={assistant ? '给 Harness 助理发送消息' : foreignActive ? '等待其他客户端完成当前轮' : studyLabel ? `给${studyLabel}发消息，写下你的答案或问题` : provider === 'superbot' ? '给 Superbot 发送消息' : provider === 'claude' ? '给 Claude 发送消息' : '给 Codex 发送消息'}
           onChange={(event) => {
             correction.noteInput()
             const nextText = event.target.value
@@ -942,6 +945,11 @@ export function Composer({ threadId, relay, onMessageAccepted, variant, standalo
           <div className="composer-left-actions">
             {relay && threadId && <RelayChildProvider key={threadId} parent={threadId} onError={setActionError} />}
             {canAttach && <button type="button" className="composer-icon-button" disabled={disabled || busy || attachmentBusy} onClick={() => void addFiles()} title="添加图片或文件" aria-label="添加图片或文件"><Plus size={17} /></button>}
+            {studyLabel && <button type="button" className="composer-icon-button" aria-label="对话设置" title="对话设置" aria-expanded={studySettingsOpen} onClick={() => setStudySettingsOpen(open => !open)}>
+              <SlidersHorizontal size={16} />
+            </button>}
+            {studyLabel && !showSettings && yoloEnabled && <span className="study-permission">完全访问</span>}
+            {showSettings && <>
             {!assistant && provider === 'codex' && <select className="approval-select" value={settings.approvalPolicy} disabled={settingsLocked} onChange={(event) => updateSettings({ approvalPolicy: event.target.value as ApprovalPolicy })} aria-label="审批模式" title="审批模式">
               <option value="on-request">On request</option>
               <option value="untrusted">Untrusted</option>
@@ -991,6 +999,7 @@ export function Composer({ threadId, relay, onMessageAccepted, variant, standalo
               onClick={() => updateSettings({ effort: ultraActive ? standardEffort : 'ultra' })}>
               <GitFork size={16} aria-hidden />
             </button>}
+            </>}
           </div>
           {onCollapse && (
             <button type="button" className="composer-collapse-toggle expanded" onClick={onCollapse} aria-label="向下收起对话输入框" title="向下收起对话输入框">
@@ -1000,7 +1009,7 @@ export function Composer({ threadId, relay, onMessageAccepted, variant, standalo
           <div className="composer-actions">
             {rawMode && <span className="composer-raw-mode" title="输入 /raw 返回渲染视图">RAW</span>}
             {actions?.({ disabled: disabled || busy, insertSkillPrompt })}
-            {provider === 'codex' && <div className="model-effort-control">
+            {showSettings && provider === 'codex' && <div className="model-effort-control">
               <select value={settings.model} disabled={settingsLocked || models.length === 0} onChange={(event) => updateSettings({ model: event.target.value })} aria-label="模型" title={selectedModel?.description ?? '模型'}>
                 {!selectedModel && settings.model && <option value={settings.model}>{settings.model}（当前不可用）</option>}
                 {models.map((model) => <option key={model.id} value={model.model}>{model.displayName}</option>)}
@@ -1011,7 +1020,7 @@ export function Composer({ threadId, relay, onMessageAccepted, variant, standalo
                 </select>
               </span>
             </div>}
-            {provider === 'claude' && claudeSettings && <div className="model-effort-control">
+            {showSettings && provider === 'claude' && claudeSettings && <div className="model-effort-control">
               <select value={selectedClaudeModel?.value ?? claudeSettings.model ?? ''} disabled={settingsLocked || claudeModels.length === 0} onChange={(event) => {
                 const model = claudeModels.find((candidate) => candidate.value === event.target.value)
                 updateClaudeSettings({ model: event.target.value,

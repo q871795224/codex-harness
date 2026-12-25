@@ -91,3 +91,17 @@ it('keeps restore available for archived conversations', () => {
   fireEvent.click(restore)
   expect(onUnarchive).toHaveBeenCalledTimes(1)
 })
+
+it('keeps the title and return action without repository controls in learning chats', () => {
+  const onBack = vi.fn()
+  const { container } = renderHeader({
+    study: { title: '今日学习', onBack },
+    thread: { ...makeThread(), preview: '你的角色是学习导师。' },
+    headerActions: <button>打开 IDE</button>,
+  })
+  expect(screen.getByRole('heading').textContent).toBe('今日学习')
+  expect(container.querySelector('.thread-context')).toBeNull()
+  expect(screen.queryByText('打开 IDE')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: '返回学习' }))
+  expect(onBack).toHaveBeenCalledOnce()
+})

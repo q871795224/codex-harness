@@ -2177,3 +2177,19 @@ textarea.user-input-other-field { min-height: 19px; }
 .header-action.native-agent-action:disabled { opacity: .45; cursor: default; }
 .app-shell .wb-back { flex: none; align-self: flex-start; margin: 4px 18px; padding: 6px 10px; background: transparent; color: inherit; font: inherit; font-size: 13px; border: 0; cursor: pointer; }
 .app-shell .wb-back:hover { text-decoration: underline; }
+
+/* Keep the learning sidebar mounted alongside the shared conversation pane. */
+.app-shell[data-work-chat='true'] > .native-team-surface { flex: 0 0 auto; }
+.app-shell[data-work-chat='true'] > .native-team-surface > .team-mode { width: auto; }
+.native-team-surface .lh > .main-pane[hidden] { display: none; }
+.app-shell .study-header { flex: none; min-height: 52px; align-items: center; justify-content: flex-start; gap: 8px; padding: 6px 20px; border-bottom: 1px solid var(--project-border); }
+.app-shell .study-header .thread-title-wrap { flex: 1; }
+.app-shell .study-header .thread-title-button h1 { min-width: 0; font-size: calc(15px + var(--h-conversation-font-offset)); }
+.app-shell .study-return { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 7px; background: transparent; border: 0; color: var(--project-text); cursor: pointer; }
+.app-shell .study-return:hover { background: var(--project-selected); }
+.study-opening { min-width: 0; width: 100%; margin: 4px 0 14px; font-size: calc(13px + var(--h-conversation-font-offset)); }
+.study-opening summary { color: var(--project-muted); cursor: pointer; }
+.study-opening[open] summary { margin-bottom: 10px; }
+.study-opening .user-bubble { max-width: 100%; overflow-wrap: anywhere; }
+.app-shell[data-work-chat='true'] .final-answer-heading small { display: none; }
+.study-permission { color: var(--project-muted); font-size: 12px; }

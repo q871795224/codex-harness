@@ -19,6 +19,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowDownToLine,
+  ArrowLeft,
   Bot,
   Check,
   CircleAlert,
@@ -57,7 +58,10 @@ import { collectNativeAgentActivities, type NativeAgentActivity } from './agentA
 const ReferenceTitleContext = createContext('')
 const MessageThreadContext = createContext<string | null>(null)
 
+const StudyOpening = createContext<string | undefined>(undefined)
+
 interface ConversationHeaderProps {
+  study?: { title: string; onBack: () => void }
   environmentLabel?: string
   readOnly?: boolean
   renameDisabled?: boolean
@@ -83,17 +87,19 @@ interface ConversationHeaderProps {
   headerActions?: ReactNode
 }
 
-export function ConversationHeader({ environmentLabel, readOnly = false, renameDisabled = readOnly, automaticWorkspace = false, thread, workspace, gitContextResolved, archived, isWorking, pinned, workspaceChanging, canChangeWorkspace, projectName, onOpenProject, onRename, onArchive, onUnarchive, onTogglePinned, onChooseWorkspace, onOpenThread, headerActions }: ConversationHeaderProps) {
+export function ConversationHeader({ study, environmentLabel, readOnly = false, renameDisabled = readOnly, automaticWorkspace = false, thread, workspace, gitContextResolved, archived, isWorking, pinned, workspaceChanging, canChangeWorkspace, projectName, onOpenProject, onRename, onArchive, onUnarchive, onTogglePinned, onChooseWorkspace, onOpenThread, headerActions }: ConversationHeaderProps) {
   const [editingTitle, setEditingTitle] = useState(false)
   const [title, setTitle] = useState(threadTitle(thread))
 
+  const displayTitle = study ? thread.name?.trim() || study.title : threadTitle(thread)
   const saveTitle = () => {
     onRename(title)
     setEditingTitle(false)
   }
 
   return (
-    <header className="thread-header">
+    <header className={study ? 'thread-header study-header' : 'thread-header'}>
+      {study && <button type="button" className="study-return" onClick={study.onBack} title="返回学习" aria-label="返回学习"><ArrowLeft size={17} /></button>}
       <div className="thread-title-wrap">
         {editingTitle ? (
           <input
@@ -105,7 +111,7 @@ export function ConversationHeader({ environmentLabel, readOnly = false, renameD
             onKeyDown={(event) => {
               const action = titleEditorKeyAction(event.key, event.nativeEvent.isComposing, event.keyCode)
               if (action === 'cancel') {
-                setTitle(threadTitle(thread))
+                setTitle(displayTitle)
                 setEditingTitle(false)
               }
               if (action === 'save') saveTitle()
@@ -116,17 +122,17 @@ export function ConversationHeader({ environmentLabel, readOnly = false, renameD
             className="thread-title-button"
             type="button"
             onClick={() => {
-              setTitle(threadTitle(thread))
+              setTitle(displayTitle)
               setEditingTitle(true)
             }}
             disabled={renameDisabled}
             title="重命名会话"
           >
-            <h1>{threadTitle(thread)}</h1>
+            <h1>{displayTitle}</h1>
             <Pencil size={15} />
           </button>
         )}
-        <div className="thread-context">
+        {!study && <div className="thread-context">
           {environmentLabel ? <span className="thread-environment" title={environmentLabel}><Cloud size={13} /><span>{environmentLabel}</span></span> : <>
           <span><GitBranch size={13} />{automaticWorkspace ? '自动选择工作区' : workspace?.name ?? '未分组'}</span>
           {!automaticWorkspace && <span>{threadGitContextLabel(thread.gitInfo, gitContextResolved)}</span>}
@@ -158,9 +164,9 @@ export function ConversationHeader({ environmentLabel, readOnly = false, renameD
             </button>
           )}
           {headerActions && <span className="thread-header-actions">{headerActions}</span>}
-        </div>
+        </div>}
       </div>
-      <div className="thread-header-primary-actions">
+      {!study && <div className="thread-header-primary-actions">
         <button
           type="button"
           className={`header-action ${pinned ? 'pinned' : ''}`}
@@ -181,7 +187,7 @@ export function ConversationHeader({ environmentLabel, readOnly = false, renameD
           {archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
           {archived ? '恢复' : '归档'}
         </button>
-      </div>
+      </div>}
     </header>
   )
 }
@@ -200,6 +206,7 @@ export function titleEditorKeyAction(key: string, isComposing: boolean, keyCode 
 }
 
 interface ConversationViewProps {
+  studyLabel?: string
   threadId?: string
   referenceTitle?: string
   /** 路由会话不选工作区，子会话的目录由它派活时指定。 */
@@ -256,7 +263,7 @@ interface ConversationViewProps {
   renderTurnActions?: (turnId: string) => ReactNode
 }
 
-export function ConversationView({ threadId, referenceTitle, relay = false, provider = 'codex', items, turns, cwd, approvals, questionNavigation, pendingSteers = [], sendShortcut = 'mod-enter', workspace, workspaces, workspaceChanging, initialScrollTop, scrollToLatestRequest, hasOlderTurns, loadingOlderTurns, onAnswerApproval, onLoadOlderTurns, onScrollPosition, onWorkspaceChange, onChooseWorkspace, onForkTurn, forkingTurnId = null, onOpenThread, rawOverrides, onRawOverrideToggle, agentApprovalCounts = {}, activeTurnIds = {}, onInterruptAgent, newThreadHeader, newThreadPanels, automaticWorkspace = false, recap, rawMode, working, backgroundWorking = false, workingTurnId, workingStartedAt, onRawModeToggle, onContinueAfterFailure, continueDisabled = false, conversationFocusRequest = 0, renderTurnActions, banners }: ConversationViewProps) {
+export function ConversationView({ studyLabel, threadId, referenceTitle, relay = false, provider = 'codex', items, turns, cwd, approvals, questionNavigation, pendingSteers = [], sendShortcut = 'mod-enter', workspace, workspaces, workspaceChanging, initialScrollTop, scrollToLatestRequest, hasOlderTurns, loadingOlderTurns, onAnswerApproval, onLoadOlderTurns, onScrollPosition, onWorkspaceChange, onChooseWorkspace, onForkTurn, forkingTurnId = null, onOpenThread, rawOverrides, onRawOverrideToggle, agentApprovalCounts = {}, activeTurnIds = {}, onInterruptAgent, newThreadHeader, newThreadPanels, automaticWorkspace = false, recap, rawMode, working, backgroundWorking = false, workingTurnId, workingStartedAt, onRawModeToggle, onContinueAfterFailure, continueDisabled = false, conversationFocusRequest = 0, renderTurnActions, banners }: ConversationViewProps) {
   const skillCatalog = useSkillCatalog(cwd, provider === 'codex' && items.some(({ item }) => skillReads(item).length > 0))
   const scrollRef = useRef<HTMLDivElement>(null)
   const initiallyPositioned = useRef(false)
@@ -346,7 +353,7 @@ export function ConversationView({ threadId, referenceTitle, relay = false, prov
     return answered ? [{ ...entry, item: { ...entry.item, phase: 'commentary' as const } }] : []
   })
   const rawTranscriptRows = transcriptItems.map((entry) => ({ entry, agentText: undefined, showAgentLabel: true }))
-  const agentLabel = provider === 'superbot' ? 'Superbot' : provider === 'claude' ? 'Claude' : 'Codex'
+  const agentLabel = studyLabel ?? (provider === 'superbot' ? 'Superbot' : provider === 'claude' ? 'Claude' : 'Codex')
   const turnDetails = turns.map((turn) => ({ id: turn.id, status: turn.status, error: turn.error, itemsView: turn.itemsView }))
   const activeTurnIndex = turnDetails.findIndex((turn) => turn.id === workingTurnId)
   if (workingTurnId && activeTurnIndex >= 0) turnDetails[activeTurnIndex] = { ...turnDetails[activeTurnIndex], status: 'inProgress' }
@@ -363,6 +370,7 @@ export function ConversationView({ threadId, referenceTitle, relay = false, prov
     <SkillCatalogContext.Provider value={skillCatalog}>
     <ReferenceTitleContext.Provider value={referenceTitle ?? ''}>
     <MessageThreadContext.Provider value={threadId ?? null}>
+    <StudyOpening.Provider value={studyLabel && !hasOlderTurns ? items.find(e => e.item.type === 'userMessage')?.item.id : undefined}>
     <section className="conversation-pane" aria-label="对话内容">
       {working && <div className="conversation-working-line" aria-hidden><span /></div>}
       <div className="conversation-scroll" ref={scrollRef} tabIndex={0} onKeyDown={handleVimKeyDown} onScroll={(event) => {
@@ -390,7 +398,7 @@ export function ConversationView({ threadId, referenceTitle, relay = false, prov
               onInterrupt={onInterruptAgent}
             />
           )}
-          {items.length === 0 && (
+          {items.length === 0 && !studyLabel && (
             <div className="fresh-thread-wrap">
               <div className="fresh-thread-row">
                 <div className="fresh-thread">
@@ -510,6 +518,7 @@ export function ConversationView({ threadId, referenceTitle, relay = false, prov
         <ArrowDownToLine size={17} />
       </button>
     </section>
+    </StudyOpening.Provider>
     </MessageThreadContext.Provider>
     </ReferenceTitleContext.Provider>
     </SkillCatalogContext.Provider>
@@ -844,6 +853,7 @@ const ThreadItemView = memo(function ThreadItemView({
   onOpenThread?: (threadId: string) => void
 }) {
   const { item } = entry
+  const studyOpening = useContext(StudyOpening)
   const rawKey = messageRawKey(entry)
   const rawActive = rawKey !== null && (rawOverrides?.has(rawKey) ?? false)
   // Global /raw and the per-message toggle are independent: either one turns
@@ -856,6 +866,15 @@ const ThreadItemView = memo(function ThreadItemView({
   if (item.type === 'userMessage') {
     const text = itemText(item)
     const attachments = (item.content ?? []).filter((content) => content.type === 'localImage' || content.type === 'image' || content.type === 'mention')
+    if (studyOpening && studyOpening === item.id && !effectiveRaw && !attachments.length && !item.remoteAttachments?.length && /^你的角色是[^\n]+。\n/.test(text)) {
+      return (
+        <details className="study-opening">
+          <summary>查看开场说明</summary>
+          <div className="user-bubble"><UserMessageContent item={item} text={text} cwd={cwd ?? null} raw={effectiveRaw} /></div>
+          <MessageActions entry={entry} copyText={text} rawActive={rawActive} onToggleRaw={rawToggle} />
+        </details>
+      )
+    }
     return text || attachments.length || item.remoteAttachments?.length ? (
       <article className="message user-message">
         <div className="message-label"><UserRound size={14} />你</div>
