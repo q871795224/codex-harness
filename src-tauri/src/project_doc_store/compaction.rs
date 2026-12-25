@@ -152,17 +152,17 @@ impl ProjectDocStore {
         let original_body = strip_front_matter(&original);
         let output = output.trim();
         let sections = ["Status", "Log", "Decisions", "Open Questions"];
-        if output.starts_with("```")
-            || !output.starts_with("## Status\n")
-            || sections.iter().any(|s| {
-                output
-                    .lines()
-                    .filter(|line| *line == format!("## {s}"))
-                    .count()
-                    != 1
-            })
+        let headings = super::patch::sections(output);
+        if !output.starts_with("## Status\n")
+            || sections.iter().any(|s| headings.iter().filter(|(name, _)| name == s).count() != 1)
         {
             return Err("精简结果格式无效，原文未替换".into());
+        }
+        let custom = |name: &&str| !sections.contains(name);
+        let original_custom = super::patch::sections(original_body);
+        if !original_custom.iter().map(|s| s.0).filter(custom)
+            .eq(headings.iter().map(|s| s.0).filter(custom)) {
+            return Err("精简结果改变了自定义章节，请保留原章节名称和顺序，原文未替换".into());
         }
         if tokens(output) >= tokens(original_body) {
             return Err("精简结果未缩短，原文未替换".into());
@@ -301,6 +301,17 @@ mod tests {
     }
     const OUTPUT: &str =
         "## Status\n当前事实\n\n## Log\n\n## Decisions\n当前决定\n\n## Open Questions\n待办\n";
+    #[test]
+    fn compaction_keeps_custom_headings() {
+        let (_dir, store) = setup();
+        let original = format!("{}\n## 交接\n已关闭 20 张", store.read_doc("demo").unwrap().content);
+        store.write_document("demo", Some(1), &original, "user", "custom").unwrap();
+        let job = store.begin_compaction("demo").unwrap();
+        assert!(store.complete_compaction("demo", &job.job_id, OUTPUT).unwrap_err().contains("自定义章节"));
+        assert_eq!(store.read_doc("demo").unwrap().content, original);
+        store.complete_compaction("demo", &job.job_id, &format!("{OUTPUT}\n## 交接\n已关闭 20 张")).unwrap();
+        assert!(store.read_doc("demo").unwrap().content.contains("## 交接"));
+    }
     #[test]
     fn metadata_updates_during_compaction_survive_replacement_and_restore() {
         let (dir, store) = setup();

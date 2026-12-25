@@ -16,7 +16,7 @@ import type { ProjectDocService } from '../../core/project-docs/types'
 import type { Workspace } from '../../core/domain/codex'
 import { Markdown } from '../markdown/Markdown'
 import { ProjectEntries } from './ProjectEntries'
-import { parseProjectBoard } from './board'
+import { documentSections, parseProjectBoard } from './board'
 import type { ProjectDocSnapshot, ProjectMeta, ProjectVersion } from './types'
 import type { SectionKey } from './document'
 
@@ -330,7 +330,7 @@ function ProjectDetail({ initialView = 'doc', service, projectId, conflictReques
           <button type="button" className={view === 'doc' ? 'active' : ''} onClick={() => setView('doc')} title="查看文档">
             <NotebookPen size={12} />文档
           </button>
-          <button type="button" className={view === 'board' ? 'active' : ''} onClick={() => setView('board')} title="按 run 聚合的进度看板">
+          <button type="button" className={view === 'board' ? 'active' : ''} onClick={() => setView('board')} title="项目进度与自定义章节">
             <KanbanSquare size={12} />看板
           </button>
           <button type="button" className={view === 'entries' ? 'active' : ''} onClick={() => setView('entries')} title="维护决定和待办条目">
@@ -356,7 +356,7 @@ function ProjectDetail({ initialView = 'doc', service, projectId, conflictReques
       {view === 'doc' && (
         snapshot
           ? <div className="project-doc-body markdown-body">{snapshot.content.trim()
-              ? <Markdown text={snapshot.content} />
+              ? <DocumentView content={snapshot.content} />
               : <p className="project-tab-empty">项目文档尚未填写。点击「编辑」，基于模板补充目标与验收标准。</p>}
             </div>
           : <p className="project-tab-empty"><LoaderCircle className="spin" size={14} />加载中…</p>
@@ -565,10 +565,25 @@ function ProjectFullEditPanel({ service, projectId, snapshot, onSaved, onCancel 
  * 场景二看板：Status 区按 run 聚合（`### run-xxx: 标题`），Log 区按条目聚合（新的在前）。
  * 解析是展示层的尽力而为；文档缺 Status/Log 区时给空态提示，不报错。
  */
+function DocumentView({ content }: { content: string }) {
+  const sections = useMemo(() => documentSections(content), [content])
+  const root = useRef<HTMLDivElement>(null)
+  return <div ref={root}>
+    {sections.length > 0 && <select className="project-section-picker" aria-label="跳到章节" value="" onChange={event => {
+      const heading = root.current?.querySelectorAll(':scope > h2')[Number(event.target.value)]
+      heading?.scrollIntoView({ block: 'start' })
+    }}>
+      <option value="" disabled>跳到章节</option>
+      {sections.map(({ title }, index) => <option key={index} value={index}>{title}</option>)}
+    </select>}
+    <Markdown text={content} />
+  </div>
+}
+
 function ProjectBoardView({ content }: { content: string }) {
   const board = useMemo(() => parseProjectBoard(content), [content])
-  if (!board.hasStatus && !board.hasLog) {
-    return <p className="project-tab-empty">文档还没有 Status / Log 分区，看板无内容。让 Agent 按 project-doc 协议提议写入后这里会按 run 聚合。</p>
+  if (!board.hasStatus && !board.hasLog && !board.custom.length) {
+    return <p className="project-tab-empty">添加 Status、Log 或自定义二级章节后，可在这里查看。</p>
   }
   return (
     <div className="project-board">
@@ -593,6 +608,12 @@ function ProjectBoardView({ content }: { content: string }) {
           )}
         </section>
       )}
+      {board.custom.map(({ title, body }, index) => (
+        <section className="project-board-section" key={index}>
+          <h3>{title}</h3>
+          <div className="markdown-body"><Markdown text={body} /></div>
+        </section>
+      ))}
       {board.hasLog && (
         <section className="project-board-section">
           <h3><History size={14} />Log · 新的在前</h3>

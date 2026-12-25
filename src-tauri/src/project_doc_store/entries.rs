@@ -251,6 +251,9 @@ pub(super) fn model_content(body: &str) -> Result<String, String> {
     }
     Ok(text)
 }
+pub(super) fn managed_text(body: &str) -> Result<Vec<&str>, String> {
+    Ok(parse(body)?.into_iter().map(|s| body[s.start..s.end].trim_end()).collect())
+}
 pub(super) fn list(body: &str) -> Result<Vec<ProjectEntry>, String> {
     Ok(parse(body)?.into_iter().map(|s| s.entry).collect())
 }

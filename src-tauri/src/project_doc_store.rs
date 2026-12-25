@@ -17,6 +17,7 @@ use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 mod compaction;
 mod entries;
 mod onboarding;
+pub(crate) mod patch;
 pub use onboarding::{OnboardingCommit, OnboardingReceipt, SavedOnboarding};
 pub use entries::{EntryMutation, ProjectEntry};
 pub use compaction::{CompactionInput, CompactionResult, DocumentMeasure};

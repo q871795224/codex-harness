@@ -20,44 +20,52 @@ export interface ProjectBoard {
   /** Status / Log 区是否存在（文档缺区时看板给空态提示）。 */
   hasStatus: boolean
   hasLog: boolean
+  custom: DocumentSection[]
 }
 
 const RUN_HEADING = /^###\s+(\S+?)(?::\s*|\s*$)(.*)$/
 
 /** 解析项目文档正文为看板结构。 */
 export function parseProjectBoard(content: string): ProjectBoard {
-  const statusBody = sectionBody(content, 'Status')
-  const logBody = sectionBody(content, 'Log')
+  const sections = documentSections(content)
+  const statusBody = sections.find(s => s.title === 'Status')?.body ?? null
+  const logBody = sections.find(s => s.title === 'Log')?.body ?? null
   return {
     runs: statusBody !== null ? parseRunSections(statusBody) : [],
     shared: statusBody !== null ? sharedStatusBody(statusBody) : '',
     logEntries: logBody !== null ? parseLogEntries(logBody) : [],
     hasStatus: statusBody !== null,
     hasLog: logBody !== null,
+    custom: sections.filter(s => !['Status', 'Log', 'Decisions', 'Open Questions'].includes(s.title)),
   }
 }
 
-/** 取 `## <heading>` 的正文（到下一个同级或更高级标题为止）；没有该 section 返回 null。 */
+interface DocumentSection { title: string; body: string }
+
+export function documentSections(content: string): DocumentSection[] {
+  const sections: DocumentSection[] = []
+  let current: DocumentSection | undefined
+  let fence = ''
+  for (const line of content.split('\n')) {
+    const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line)
+    if (marker) {
+      if (!fence) fence = marker[1]
+      else if (marker[1].startsWith(fence) && !marker[2].trim()) fence = ''
+    } else if (!fence && /^#{1,2} /.test(line)) {
+      current = undefined
+      if (line.startsWith('## ')) {
+        current = { title: line.slice(3).trimEnd(), body: '' }
+        sections.push(current)
+      }
+      continue
+    }
+    if (current) current.body += line + '\n'
+  }
+  return sections.map(({ title, body }) => ({ title, body: body.trim() }))
+}
+
 export function sectionBody(content: string, heading: string): string | null {
-  const target = `## ${heading}`
-  const lines = content.split('\n')
-  let start = -1
-  for (let index = 0; index < lines.length; index += 1) {
-    if (lines[index].trimEnd() === target) {
-      start = index + 1
-      break
-    }
-  }
-  if (start < 0) return null
-  let end = lines.length
-  for (let index = start; index < lines.length; index += 1) {
-    const line = lines[index]
-    if (/^#{1,2}\s/.test(line)) {
-      end = index
-      break
-    }
-  }
-  return lines.slice(start, end).join('\n').trim()
+  return documentSections(content).find(s => s.title === heading)?.body ?? null
 }
 
 /** 把 Status 正文按 `### run-xxx` 子区切开。 */
