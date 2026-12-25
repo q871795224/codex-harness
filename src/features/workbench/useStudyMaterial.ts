@@ -3,7 +3,7 @@ import { runtime } from '../../core/runtime/bridge'
 import { parseCard, rate, type Card, type Grade } from './cards'
 import { progress } from './learning'
 
-export function useStudyMaterial(cwd: string, active: boolean) {
+export function useStudyMaterial(cwd: string, active: boolean, today: string) {
   const [cards, setCards] = useState<Card[]>([])
   const [note, setNote] = useState(() => progress(null))
   const [revision, refresh] = useState(0)
@@ -20,7 +20,7 @@ export function useStudyMaterial(cwd: string, active: boolean) {
         return null
       })
       if (closed) return
-      setNote(progress(text))
+      setNote(progress(text, today))
       const tree = await runtime.listHarnessFiles(cwd, [], 32768)
       const folder = tree.roots.find((n) => n.source === 'harness')?.children.find((n) => n.name === 'cards')
       const files = folder?.children.filter((n) => n.kind === 'file' && n.name.endsWith('.md')) ?? []
@@ -46,7 +46,7 @@ export function useStudyMaterial(cwd: string, active: boolean) {
     return () => {
       closed = true
     }
-  }, [cwd, revision, active])
+  }, [cwd, revision, active, today])
   async function rateCard(card: Card, grade: Grade) {
     const updated = rate(card, grade)
     await runtime.writeHarnessFile(cwd, card.path, updated, [], 'codex', card.source)

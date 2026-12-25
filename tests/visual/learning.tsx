@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { ConversationHeader, ConversationView } from '../../src/features/conversation/ConversationView'
 import { Composer } from '../../src/features/conversation/Composer'
 import type { Thread, ThreadItemEntry, Turn } from '../../src/core/domain/codex'
+import { teacher } from '../../src/features/workbench/learning'
 import { localDay } from '../../src/features/workbench/model'
 import '../../src/features/notifications/notifications.css'
 import { createRoot } from 'react-dom/client'
@@ -24,9 +25,16 @@ const workspace = {
 }
 const sample =
   '下次 W01 D2 先练习长尾延迟的估算，再复习连接复用与缓存路由。随后学习 QKV 和显存估算。\n|12-24|路由预测|待复习|推演随机平局|12-25|\n|12-24|缓存路由|待复测|推算切换阈值|12-25|\n|12-24|首日复盘|待复习|长尾公式变式|12-25|'
+const recap = `# 当前进度 · ${localDay()}
+
+W01 D2 已完成请求调度与资源估算。W01 D3 先画请求链路，复测后学习 KV 分块。
+| ${localDay()} | 连接池估算 | 独立估算出请求积压量 | 换算单位 | 12-26 |
+| ${localDay()} | HTTPS 建连 | 复用判断正确，首次建连流程待复述 | 画出握手过程 | 12-26 |
+| ${localDay()} | 缓存命中率 | 需要提示后才能判断切换时机 | 比较两种策略 | 12-28 |
+| ${localDay()} | 单卡准入 | 独立推导理论并发上限 | 增加输出预算 | 12-26 |`
 const deck = params.has('cards') ? ['首 Token 延迟', '连接池排队', '缓存感知路由'] : []
 Object.assign(runtime, {
-  readStudyProgress: async () => (params.has('empty') ? null : sample),
+  readStudyProgress: async () => (params.has('empty') ? null : params.has('recap') ? recap : sample),
   listHarnessFiles: async () => ({
     roots: [
       {
@@ -44,6 +52,15 @@ const service = { snapshot: () => snapshot, subscribe: () => () => {} } as unkno
 const library = emptyLibrary()
 if (params.has('cards')) library.entries.push({ root, day: '2026-12-24', title: '推理调度基础', member: 'demo', id: 'one' })
 
+if (params.has('recap'))
+  library.entries.unshift({
+    id: 'study.learn',
+    routine: 'study.learn',
+    root,
+    day: localDay(),
+    member: teacher([], 'learn').id,
+    title: '[Day 2] 请求调度与资源估算',
+  })
 const noop = () => {}
 function Preview() {
   const [chat, setChat] = useState('')

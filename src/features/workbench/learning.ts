@@ -1,5 +1,5 @@
 import type { AgentMember } from '../../core/teams/types'
-import type { Routine } from './model'
+import { localDay, type Entry, type Routine } from './model'
 
 export type Lesson = 'learn' | 'review'
 const presets = {
@@ -58,24 +58,73 @@ function plain(line: string) {
     .trim()
 }
 
-// A plain Markdown journal still works without week/day notation or the optional review table.
-export function progress(text: string | null) {
+function lessonDay(text: string) {
+  const match = text.match(/\bW(\d+)\s*D(\d+)\b/i)
+  if (!match) return
+  const week = Number(match[1])
+  const day = Number(match[2])
+  if (week < 1 || day < 1 || day > 7) return
+  return { number: (week - 1) * 7 + day, label: `第 ${week} 周 · 第 ${day} 天` }
+}
+
+// A completion belongs to the dated journal, never to the time it was read.
+export function progress(text: string | null, today = localDay()) {
   const lines = (text || '').split(/\r?\n/).map((s) => s.trim())
   const intro = plain(lines.find((l) => l && !/^[#|>-]/.test(l)) ?? '')
-  const next = intro.split(/下次|下一步/).at(-1) || ''
-  const day = next.match(/\bW(\d+)\s*D(\d+)/i)
-  const topic = next.match(/(?:^|随后|接下来|今天)(?:按[^，。]{1,14}计划)?学习\s*([^。！？\n]{2,40})(?:[。！？]|$)/)?.[1]
+  const stamp = lines.find((l) => /^#\s/.test(l))?.match(/\d{4}-\d\d-\d\d/)?.[0]
+  const completed = intro.match(/^(W\d+\s*D\d+)\s*已完成([^。！？]*)/i)
+  const done = completed && lessonDay(completed[1])
+  const plan = completed ? intro.slice(completed[0].length).replace(/^。\s*/, '') : intro
+  const next =
+    plan
+      .split(/下次|下一步/)
+      .at(-1)
+      ?.trim() || ''
+  const day = lessonDay(next)
+  const topic = next.match(/(?:^|随后|接下来|今天|后)(?:按[^，。]{1,14}计划)?学习\s*([^。！？\n]{2,48})(?:[。！？]|$)/)?.[1]
+  const summary = next.split('。')[0].replace(/^\s*W\d+\s*D\d+\s*/i, '')
   const rows = lines
     .filter((l) => /^\|\s*(?:\d{4}-)?\d{1,2}-\d{1,2}\s*\|/.test(l))
     .map((l) => l.split('|').slice(1).map(plain))
     .filter((parts) => parts[1] && parts[3])
+    .map(([date, name, result, prompt, review]) => ({ date, name, result, prompt, review }))
+  const finished =
+    stamp === today && completed && done
+      ? {
+          ...done,
+          title: completed[2].trim() || '今日课程',
+          rows: rows.filter((r) => r.date === today || r.date === today.slice(5)),
+        }
+      : undefined
+  const firstStep = summary.split(/，|随后/)[0]
+  const nextStep = topic && firstStep.includes(topic) ? '' : firstStep
   return {
-    day: day ? `第 ${Number(day[1])} 周 · 第 ${Number(day[2])} 天` : '',
+    day: day?.label ?? '',
+    number: day?.number,
     topic: topic || '',
-    summary: (topic ? next.split('。')[0].replace(/^\s*W\d+\s*D\d+\s*/i, '') : intro).slice(0, 170),
+    summary: (topic || day ? nextStep : plan).slice(0, 170),
+    finished,
     topics: rows
+      .slice(-3)
       .reverse()
-      .slice(0, 3)
-      .map((parts) => ({ name: parts[1], prompt: parts[3] })),
+      .map(({ name, prompt }) => ({ name, prompt })),
   }
+}
+
+export function dailyTitle(task: Routine, entries: Entry[], today: string, note: ReturnType<typeof progress>) {
+  const days = new Set(
+    entries
+      .filter(
+        (e) =>
+          e.root === task.root &&
+          !e.failed &&
+          e.day <= today &&
+          (e.routine === 'study.learn' || e.routine === 'study.review'),
+      )
+      .map((e) => e.day),
+  )
+  days.add(today)
+  const number = note.finished?.number ?? note.number ?? days.size
+  const topic = task.id === 'study.review' ? '闭卷复习' : note.finished?.title || note.topic || task.name
+  return `[Day ${number}] ${topic}`
 }

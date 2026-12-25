@@ -1,3 +1,4 @@
+import { useConversationNavigation, useRevealConversation } from './features/interface/useConversationNavigation'
 import { useWorkbench } from './features/workbench/useWorkbench'
 import { useNativeAgents } from './features/claude/useNativeAgents'
 import { NativeAgentContext } from './features/claude/nativeAgentContext'
@@ -146,6 +147,7 @@ export default function App() {
   useEffect(() => { void onboarding.resumeBindings() }, [onboarding, harness.workingThreadIds])
   useEffect(() => { if (harness.phase === 'ready') void onboarding.restoreSaved().catch(() => {}) }, [onboarding, harness.phase])
   const teams = useTeamsService(agentRuns)
+  const navigation = useConversationNavigation(harness.openThread)
   const harnessInstructionConfig = useRef(resolveHarnessInstructionConfig(codex.config))
   harnessInstructionConfig.current = resolveHarnessInstructionConfig(codex.config)
   const services = useMemo(() => ({
@@ -191,7 +193,7 @@ export default function App() {
       onUserInputRequested: harness.onUserInputRequested,
       onTurnCompleted: harness.onTurnCompleted,
       onMessageSubmitted: harness.onMessageSubmitted,
-      openThread: (threadId) => harness.selectThread(threadId, 'notification'),
+      openThread: navigation.openThread,
     } satisfies ConversationService,
     'harness.systemNotifications': {
       requestPermission: runtime.requestSystemNotificationPermission,
@@ -247,7 +249,7 @@ export default function App() {
       deliveryContext: runtime.workspaceDeliveryContext,
       openUrl: runtime.openExternalUrl,
     } satisfies AppLauncherService,
-  }), [teams, agentRuns, onboarding, harness.onTurnCompleted, harness.onMessageSubmitted, harness.onUserInputRequested, harness.selectThread])
+  }), [teams, agentRuns, onboarding, harness.onTurnCompleted, harness.onMessageSubmitted, harness.onUserInputRequested, navigation.openThread])
 
   useEffect(() => {
     const recordUnhandledError = () => {
@@ -268,12 +270,13 @@ export default function App() {
 
   return (
     <PluginHostProvider definitions={builtInPlugins} defaultInstances={defaultPluginInstances} services={services}>
-      <HarnessShell harness={harness} agentRuns={agentRuns} teams={teams} codex={codex} onboarding={onboarding} />
+      <HarnessShell navigation={navigation} harness={harness} agentRuns={agentRuns} teams={teams} codex={codex} onboarding={onboarding} />
     </PluginHostProvider>
   )
 }
 
-function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
+function HarnessShell({ navigation, harness, agentRuns, teams, codex, onboarding }: {
+  navigation: ReturnType<typeof useConversationNavigation>
   onboarding: ProjectOnboardingService
   harness: ReturnType<typeof useUnifiedHarness>
   agentRuns: AgentRunService
@@ -328,26 +331,11 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       openNotifications(target.notificationId ?? undefined)
       return
     }
-    void harness.openThread(target.threadId).then(() => {
+    void navigation.openThread(target.threadId).then(() => {
       if (target.notificationId) notifications.markRead(target.notificationId)
-      selectMode('conversation')
-      setTab('chat')
-      setFocusedTab(null)
-      setNotificationsOpen(false)
     }).catch(error => harness.notify('无法打开宠物提醒关联的会话', 'error', error))
   }, error => harness.notify('无法恢复桌面宠物', 'error', error))
-  const questionNavigation = useQuestionLinks(
-    harness.phase === 'ready',
-    harness.openThread,
-    () => {
-      selectMode('conversation')
-      setTab('chat')
-      setFocusedTab(null)
-      setNotificationsOpen(false)
-      setSettingsOpen(false)
-      setPluginsOpen(false)
-    },
-  )
+  const questionNavigation = useQuestionLinks(harness.phase === 'ready', navigation.openThread)
   const [rawMode, setRawMode] = useState(false)
   const [rawOverrides, setRawOverrides] = useState<ReadonlySet<string>>(new Set())
   const toggleRawOverride = (messageKey: string) => setRawOverrides((current) => {
@@ -479,8 +467,23 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
     setNotificationsOpen(false)
     selectMode('team')
   })
+  useRevealConversation(navigation.target, harness.selectedThreadId, bench.indexLoaded ? bench.owned : undefined, (nextMode, chatId) => {
+    nativeAgents.close()
+    setTab('chat')
+    setFocusedTab(null)
+    setNotificationsOpen(false)
+    setSettingsOpen(false)
+    setPluginsOpen(false)
+    bench.setChat(chatId)
+    selectMode(nextMode)
+  })
   const previousRegular = useRef<string | null>(null)
   const personal = bench.owned.has(harness.selectedThreadId ?? '')
+  useEffect(() => {
+    if (mode === 'conversation' && bench.indexLoaded && !personal && harness.selectedThreadId) {
+      previousRegular.current = harness.selectedThreadId
+    }
+  }, [mode, bench.indexLoaded, personal, harness.selectedThreadId])
   const ordinaryThreads = useMemo(() => harness.threads.filter(t => !bench.owned.has(t.id)), [harness.threads, bench.owned])
   const workChat = mode === 'team' && !!bench.chat && bench.chat === harness.selectedThreadId
   const tab = workChat ? 'chat' : selectedTab
@@ -797,13 +800,10 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
       await restoreCodexProvider()
       return
     }
+    if (action.kind === 'thread') return navigation.openThread(action.target)
     selectMode('conversation')
     if (action.kind === 'release-log') {
       await runtime.openReleaseLog(action.target, action.runId)
-    } else if (action.kind === 'thread') {
-      await harness.selectThread(action.target, 'notification')
-      setTab('chat')
-      setNotificationsOpen(false)
     } else {
       const notice = archiveStore.getState().notices[action.target]
       if (notice?.kind === 'pending') archiveStore.requestOpen(action.target, notice.draft)
@@ -926,7 +926,7 @@ function HarnessShell({ harness, agentRuns, teams, codex, onboarding }: {
         /></Suspense>
       </div>}
       <Sidebar
-        onSwitchView={() => { previousRegular.current = harness.selectedThreadId; bench.setChat(''); selectMode('team') }}
+        onSwitchView={() => { bench.setChat(''); selectMode('team') }}
         workspaces={harness.workspaces}
         threads={ordinaryThreads}
         threadRoots={harness.threadRoots}
