@@ -315,6 +315,23 @@ it('distinguishes the completed lesson from the next topic across a break', () =
   ).toBe('[Day 2] 今日学习')
 })
 
+it('takes the lesson day and first step from the scheduled topic after historical progress', () => {
+  const note = progress(`# 当前进度 · 2026-10-03
+
+W01 D2 已完成容量估算。W01 D3 三题已复测，已独立画对共享块表。W01 D4 先复测预测位置，按到期情况复习后学习 Go 流式请求取消传播。W01 D1 独立运行实验待补。`, '2026-10-04')
+  expect(note).toMatchObject({
+    number: 4,
+    day: '第 1 周 · 第 4 天',
+    topic: 'Go 流式请求取消传播',
+    summary: '先复测预测位置',
+  })
+  expect(note.finished).toBeUndefined()
+  expect(dailyTitle(lesson('learn', '/repo', agent), [], '2026-10-04', note))
+    .toBe('[Day 4] Go 流式请求取消传播')
+  expect(dailyTitle(lesson('review', '/repo', agent), [], '2026-10-04', note))
+    .toBe('[Day 4] 闭卷复习')
+})
+
 it('names a newly submitted lesson exactly once and leaves manual titles alone on resume', async () => {
   vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce('下次 W02 D1 先画图。随后学习流水线。')
   const harness = {

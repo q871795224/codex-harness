@@ -80,9 +80,12 @@ export function progress(text: string | null, today = localDay()) {
       .split(/下次|下一步/)
       .at(-1)
       ?.trim() || ''
-  const day = lessonDay(next)
-  const topic = next.match(/(?:^|随后|接下来|今天|后)(?:按[^，。]{1,14}计划)?学习\s*([^。！？\n]{2,48})(?:[。！？]|$)/)?.[1]
-  const summary = next.split('。')[0].replace(/^\s*W\d+\s*D\d+\s*/i, '')
+  const topicPattern = /(?:^|随后|接下来|今天|后)(?:按[^，。]{1,14}计划)?学习\s*([^。！？\n]{2,48})(?:[。！？]|$)/
+  // Keep the scheduled day with its topic instead of an earlier progress recap.
+  const scheduled = next.split(/[。！？]/).find((s) => lessonDay(s) && topicPattern.test(s)) ?? next
+  const day = lessonDay(scheduled)
+  const topic = scheduled.match(topicPattern)?.[1]
+  const summary = scheduled.split('。')[0].replace(/^\s*W\d+\s*D\d+\s*/i, '')
   const rows = lines
     .filter((l) => /^\|\s*(?:\d{4}-)?\d{1,2}-\d{1,2}\s*\|/.test(l))
     .map((l) => l.split('|').slice(1).map(plain))
