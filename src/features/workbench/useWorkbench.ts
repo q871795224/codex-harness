@@ -160,6 +160,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
     })
   }
   const owned = useMemo(() => new Set(library.entries.map((e) => e.id)), [library.entries])
+  const sessions = useMemo(() => new Map(h.threads?.filter((t) => owned.has(t.id)).map((t) => [t.id, t])), [h.threads, owned])
   const names = useMemo(
     () => new Map(h.threads?.filter((t) => owned.has(t.id) && t.name).map((t) => [t.id, t.name])),
     [h.threads, owned],
@@ -170,6 +171,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
     loadingSettings,
     studyRoot: studyRoot ?? library.learning[0],
     names,
+    sessions,
     busy: busy || !ready,
     error,
     owned,

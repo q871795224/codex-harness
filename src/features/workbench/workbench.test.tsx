@@ -205,6 +205,23 @@ it('launches built-in daily lessons without a task or member setup and keeps the
   view.unmount()
 })
 
+it('uses the shared sidebar row and the conversation activity time rather than the lesson date', async () => {
+  const library = emptyLibrary()
+  library.entries = [{ id: 'lesson', day: '2026-01-01', title: '旧标题', root: '/repo', member: 'a' }]
+  const title = '[Day 4] Go 流式请求取消传播与资源回收边界'.repeat(3)
+  const bench = {
+    library, studyRoot: '/repo', open: vi.fn(),
+    names: new Map([['lesson', title]]),
+    sessions: new Map([['lesson', { recencyAt: Date.now() / 1000 - 3600, updatedAt: 1 }]]),
+  } as unknown as ReturnType<typeof useWorkbench>
+  render(<Workbench bench={bench} service={service} initialWorkspace="/repo" workspaces={[workspace]} onSettings={vi.fn()} />)
+  const row = screen.getByTitle(title)
+  expect(row.querySelector('.thread-row-title')?.textContent).toContain('…')
+  expect(row.querySelector('time')?.textContent).toBe('1 小时')
+  fireEvent.click(row)
+  expect(bench.open).toHaveBeenCalledWith('lesson')
+})
+
 it('lets a new learner bind a local directory directly and never silently opens an unrelated workspace', async () => {
   const bench = {
     library: emptyLibrary(),

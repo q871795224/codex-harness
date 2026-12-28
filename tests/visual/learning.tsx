@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import type { CSSProperties } from 'react'
 import { ConversationHeader, ConversationView } from '../../src/features/conversation/ConversationView'
 import { Composer } from '../../src/features/conversation/Composer'
 import type { Thread, ThreadItemEntry, Turn } from '../../src/core/domain/codex'
@@ -60,6 +61,13 @@ Object.assign(runtime, {
 const snapshot = { state: { members: [] } }
 const service = { snapshot: () => snapshot, subscribe: () => () => {} } as unknown as TeamsService
 const library = emptyLibrary()
+const now = Math.floor(Date.now() / 1000)
+const sidebarSessions = params.has('sidebar') ? Array.from({ length: 12 }, (_, i): Thread => ({
+  id: `lesson-${i}`, name: `[Day ${12 - i}] ` + 'Go 流式请求取消传播与资源回收边界、共享前缀复习'.repeat(3),
+  preview: '', cwd: root, createdAt: now - 86400 * (i + 1), updatedAt: now - 3600 * (i + 1),
+  recencyAt: now - 3600 * (i + 1), status: { type: 'idle' }, ephemeral: false,
+})) : []
+library.entries.push(...sidebarSessions.map(t => ({ id: t.id, root, member: 'demo', title: t.name, day: previousDay })))
 if (params.has('cards')) library.entries.push({ root, day: '2026-12-24', title: '推理调度基础', member: 'demo', id: 'one' })
 
 if (params.has('map'))
@@ -85,6 +93,7 @@ function Preview() {
   const [chat, setChat] = useState('')
   const bench = {
     library,
+    sessions: new Map(sidebarSessions.map(t => [t.id, t])),
     studyRoot: root,
     setChat,
     open: setChat,
@@ -155,6 +164,7 @@ function Preview() {
       data-theme={params.get('theme') || 'dark'}
       data-interface-mode="team"
       data-work-chat={!!chat || undefined}
+      style={{ '--h-navigation-font-offset': `${Number(params.get('font') || 13) - 13}px` } as CSSProperties}
     >
       <div className="native-team-surface">
         <Workbench
@@ -164,6 +174,7 @@ function Preview() {
           onSettings={noop}
           onSwitchView={noop}
           bench={bench}
+          sidebarWidth={Number(params.get('width') || 284)}
           visible={!chat}
           chatId={chat || undefined}
         />

@@ -20,6 +20,7 @@ import { AsyncWaitPanel } from './core/async-waits/AsyncWaitPanel'
 import { useQuestionLinks } from './features/conversation/useQuestionLinks'
 import type { QuestionNotificationService } from './core/questions/types'
 import { useInterfaceMode } from './features/interface/useInterfaceMode'
+import { useViewHistory, viewConversation } from './features/interface/useViewHistory'
 import { useManagement } from './core/management/react'
 import type { TeamsService } from './core/teams/types'
 import { useTeamsService } from './core/teams/react'
@@ -477,13 +478,13 @@ function HarnessShell({ navigation, harness, agentRuns, teams, codex, onboarding
     bench.setChat(chatId)
     selectMode(nextMode)
   })
-  const previousRegular = useRef<string | null>(null)
+  const viewHistory = useViewHistory(runtime, (error) => harness.notify('无法保存视图会话', 'error', error))
   const personal = bench.owned.has(harness.selectedThreadId ?? '')
   useEffect(() => {
-    if (mode === 'conversation' && bench.indexLoaded && !personal && harness.selectedThreadId) {
-      previousRegular.current = harness.selectedThreadId
+    if (bench.indexLoaded && harness.selectedThreadId && mode === (personal ? 'team' : 'conversation')) {
+      viewHistory.remember(mode, harness.selectedThreadId)
     }
-  }, [mode, bench.indexLoaded, personal, harness.selectedThreadId])
+  }, [mode, bench.indexLoaded, personal, harness.selectedThreadId, viewHistory.remember])
   const ordinaryThreads = useMemo(() => harness.threads.filter(t => !bench.owned.has(t.id)), [harness.threads, bench.owned])
   const workChat = mode === 'team' && !!bench.chat && bench.chat === harness.selectedThreadId
   const tab = workChat ? 'chat' : selectedTab
@@ -494,12 +495,31 @@ function HarnessShell({ navigation, harness, agentRuns, teams, codex, onboarding
     : teams.snapshot().state.members.find(m => m.id === studyEntry?.member)?.name ?? '学习助手'
   function leaveWorkbench() {
     if (bench.busy && !bench.error) return
-    bench.setChat('')
-    if (personal) {
-      const target = ordinaryThreads.find(t => t.id === previousRegular.current) ?? ordinaryThreads[0]
-      if (target) void harness.selectThread(target.id, 'sidebar')
+    const target = viewConversation(ordinaryThreads, viewHistory.history.conversation)
+    nativeAgents.close()
+    setTab('chat')
+    setFocusedTab(null)
+    setNotificationsOpen(false)
+    if (target && target.id !== harness.selectedThreadId) {
+      void harness.selectThread(target.id, 'sidebar').catch(error => harness.notify('无法恢复工作会话', 'error', error))
     }
     selectMode('conversation')
+  }
+  function enterWorkbench() {
+    if (bench.busy && !bench.error) return
+    const available = harness.workspaces.some(w => w.root === bench.studyRoot)
+    const candidates = bench.library.entries.filter(e => available && e.root === bench.studyRoot && !e.failed).map(e => ({
+      id: e.id,
+      updatedAt: bench.sessions.get(e.id)?.recencyAt ?? bench.sessions.get(e.id)?.updatedAt ?? Date.parse(e.day) / 1000,
+    }))
+    const target = viewConversation(candidates, viewHistory.history.team)
+    nativeAgents.close()
+    setTab('chat')
+    setFocusedTab(null)
+    setNotificationsOpen(false)
+    selectMode('team')
+    if (target) void bench.open(target.id)
+    else bench.setChat('')
   }
   const workspaceRelease = useWorkspaceRelease(workspace?.root ?? null)
   useReleaseNotifications(workspaceRelease.status)
@@ -926,7 +946,7 @@ function HarnessShell({ navigation, harness, agentRuns, teams, codex, onboarding
         /></Suspense>
       </div>}
       <Sidebar
-        onSwitchView={() => { bench.setChat(''); selectMode('team') }}
+        onSwitchView={enterWorkbench}
         workspaces={harness.workspaces}
         threads={ordinaryThreads}
         threadRoots={harness.threadRoots}

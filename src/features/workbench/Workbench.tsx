@@ -18,6 +18,7 @@ import {
 import type { Workspace } from '../../core/domain/codex'
 import type { TeamsService } from '../../core/teams/types'
 import { BrandRow } from '../navigation/BrandRow'
+import { ThreadRow } from '../navigation/ThreadRow'
 import { localDay, matchingEntry } from './model'
 import { lesson, teacher, type Lesson } from './learning'
 import type { Workbench as Controller } from './useWorkbench'
@@ -190,22 +191,23 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
               {!!recent.length && (
                 <section>
                   <h3 className="sidebar-section-heading">最近对话</h3>
-                  {recent.map((e) => (
-                    <button
-                      className={chatId === e.id ? 'thread-row selected' : 'thread-row'}
+                  {recent.map((e) => {
+                    const session = bench.sessions?.get(e.id)
+                    const timestamp = session?.recencyAt ?? session?.updatedAt
+                    return <ThreadRow
+                      className={chatId === e.id ? 'selected' : ''}
                       key={e.id}
                       title={sessionTitle(e)}
+                      timestamp={timestamp}
+                      timeLabel={timestamp ? undefined : e.day === today ? '今天' : e.day.slice(5).replace('-', '/')}
+                      leading={<MessageCircle size={14} />}
                       aria-current={chatId === e.id ? 'page' : undefined}
                       disabled={busy}
                       onClick={() => {
                         if (chatId !== e.id) void bench.open(e.id)
                       }}
-                    >
-                      <MessageCircle size={14} />
-                      <span>{sessionTitle(e)}</span>
-                      <time>{e.day === today ? '今天' : e.day.slice(5)}</time>
-                    </button>
-                  ))}
+                    />
+                  })}
                 </section>
               )}
             </nav>

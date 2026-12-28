@@ -48,6 +48,11 @@ pnpm exec vite --host 127.0.0.1 --port 1468 --strictPort
 
 页面使用生产组件和内存 bridge fixture，不连接模型或原生调度。创建 `output/claude-p1/` 后运行 `run-code --filename tests/visual/verify-claude-p1.js`，检查现有入口在 Claude 下的显示、跳转、反馈与深浅主题窄窗口边界。真实 fork 和任务派发由独立的 SDK / 原生测试验证。
 
+## 学习侧栏
+
+在端口 1479 启动 Vite，打开 `/tests/visual/learning.html?sidebar=1`。使用真实 Workbench 和共享 ThreadRow，长标题与会话活动时间均为合成数据。
+创建 `output/playwright/` 后，通过独立 Playwright session 执行 `run-code --filename tests/visual/verify-learning-sidebar.js`；检查 208/284/420px 侧栏、13/20px 导航字号与深浅主题共 12 种组合的横向溢出、时间边界和 hover 可见性。截图输出到该目录。
+
 ## 侧栏会话家族配色
 
 在端口 1473 启动 Vite，打开 `/tests/visual/sidebar-family-colors.html`；`?theme=dark` 切深色，`?layout=workspace` 切工作区布局。
