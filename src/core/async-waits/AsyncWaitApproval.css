@@ -1,0 +1,14 @@
+.approval-card.async-wait-approval { margin: 0 0 10px; padding: 10px 12px; gap: 9px; }
+.async-wait-approval-content { flex: 1; overflow-wrap: anywhere; }
+.async-wait-approval-content p { margin: 2px 0; white-space: pre-wrap; }
+.async-wait-approval-content p strong { margin-inline-end: 4px; }
+.async-wait-approval-preview p { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.async-wait-approval-actions { align-items: center; flex-wrap: wrap; margin-top: 7px; }
+.async-wait-approval-actions .async-wait-approval-toggle { padding-inline: 4px; border: 0; background: transparent; color: #7b6945; }
+.async-wait-approval-toggle:hover { text-decoration: underline; }
+.app-shell[data-theme='dark'] .async-wait-approval-actions .async-wait-approval-toggle { color: #bea97f; }
+.async-wait-approval-actions + div:not([hidden]) { margin-top: 8px; }
+.async-wait-approval-content .async-wait-approval-script { max-height: 240px; margin-top: 5px; }
+.app-shell[data-theme='dark'] .async-wait-approval .approval-icon { background: #473b26; color: #e1c38d; }
+.app-shell[data-theme='dark'] .async-wait-approval-actions .deny { border-color: #66512c; background: #2b261c; color: #e1c38d; }
+.app-shell[data-theme='dark'] .async-wait-approval-actions .deny:hover:not(:disabled) { background: #473b26; }

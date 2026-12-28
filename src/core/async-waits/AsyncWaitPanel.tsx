@@ -53,24 +53,27 @@ export function AsyncWaitPanel({ threadId, onOpenThread, onOpenTasks, view = 'co
     {(error || snapshot.schedulerError) && <p role="alert">{error || snapshot.schedulerError}</p>}
     {tasks.length === 0 && <p>{view === 'page' ? '没有符合条件的异步任务。任务由 Agent 创建后会显示在这里。' : '当前会话没有异步等待。'}</p>}
     {tasks.map((task) => <article key={task.id} data-status={task.status}>
-      <div className="async-wait-heading">
-        <strong>{task.title}</strong>
-        <span className={`async-wait-status ${task.status}`} role="status">{labels[task.status] ?? task.status}</span>
-        <div className="async-wait-times">
-          <time title={task.lastCheckedAt ? new Date(task.lastCheckedAt * 1000).toLocaleString() : undefined} dateTime={task.lastCheckedAt ? new Date(task.lastCheckedAt * 1000).toISOString() : undefined}>
-            {task.lastCheckedAt ? `检查 ${shortTime(task.lastCheckedAt)}` : '尚未检查'}
-          </time>
-          <time className={task.status === 'expired' ? 'expired' : ''} title={new Date(task.deadline * 1000).toLocaleString()} dateTime={new Date(task.deadline * 1000).toISOString()}>到期 {shortTime(task.deadline)}</time>
-        </div>
-      </div>
-      {task.status === 'awaitingApproval' && <AsyncWaitApproval task={task} onChanged={() => void runtime.listAsyncWaits().then(setSnapshot)} />}
-      <p className="async-wait-summary" title={task.summary}>{task.summary}</p>
+      {task.status === 'awaitingApproval'
+        ? <AsyncWaitApproval task={task} onChanged={() => void runtime.listAsyncWaits().then(setSnapshot, cause => setError(String(cause)))} />
+        : <>
+          <div className="async-wait-heading">
+            <strong>{task.title}</strong>
+            <span className={`async-wait-status ${task.status}`} role="status">{labels[task.status] ?? task.status}</span>
+            <div className="async-wait-times">
+              <time title={task.lastCheckedAt ? new Date(task.lastCheckedAt * 1000).toLocaleString() : undefined} dateTime={task.lastCheckedAt ? new Date(task.lastCheckedAt * 1000).toISOString() : undefined}>
+                {task.lastCheckedAt ? `检查 ${shortTime(task.lastCheckedAt)}` : '尚未检查'}
+              </time>
+              <time className={task.status === 'expired' ? 'expired' : ''} title={new Date(task.deadline * 1000).toLocaleString()} dateTime={new Date(task.deadline * 1000).toISOString()}>到期 {shortTime(task.deadline)}</time>
+            </div>
+          </div>
+          <p className="async-wait-summary" title={task.summary}>{task.summary}</p>
+        </>}
       <div className="async-wait-actions">
         {(view === 'page' || task.threadId !== threadId) && onOpenThread && <button type="button" onClick={() => onOpenThread(task.threadId)}>打开来源会话</button>}
         {['waiting', 'ready'].includes(task.status) && <button type="button" disabled={pending !== null} onClick={() => void act(task.id, 'pause')}>暂停</button>}
         {['paused', 'expired'].includes(task.status) && <button type="button" disabled={pending !== null} onClick={() => void act(task.id, 'resume')}>重新检查并继续</button>}
       </div>
-      <details className="async-wait-details"><summary>详情</summary>
+      {task.status !== 'awaitingApproval' && <details className="async-wait-details"><summary>详情</summary>
         {task.lastObservation && task.lastObservation !== task.summary && <p>最近观察：{task.lastObservation}</p>}
         {task.target && <pre>{JSON.stringify(task.target, null, 2)}</pre>}
         <p>就绪后：{task.continuation}</p>
@@ -78,7 +81,7 @@ export function AsyncWaitPanel({ threadId, onOpenThread, onOpenTasks, view = 'co
         <small>任务 {task.id}</small>
         {!['delivered', 'notified', 'cancelled', 'closed', 'dispatching', 'uncertain'].includes(task.status) && <button type="button" disabled={pending !== null} onClick={() => void act(task.id, 'cancel')}>取消等待</button>}
         {['dispatching', 'uncertain'].includes(task.status) && <button type="button" disabled={pending !== null} onClick={() => void act(task.id, 'acknowledge')}>我已核对会话，结束此记录</button>}
-      </details>
+      </details>}
     </article>)}
   </>
   return view === 'page'
