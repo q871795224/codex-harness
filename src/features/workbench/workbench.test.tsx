@@ -88,7 +88,7 @@ it('starts once on click, scopes memory, stores no chat text, then resumes witho
   await act(async () => {
     await Promise.all([run(), run()])
   })
-  expect(harness.createThread).toHaveBeenCalledWith('codex', '/checkout', false, agent)
+  expect(harness.createThread).toHaveBeenCalledWith('codex', '/checkout', false, agent, { yolo: true })
   expect(service.readMemory).toHaveBeenCalledWith('a', '/checkout')
   expect(harness.sendMessage.mock.calls[0]).toEqual([
     [expect.objectContaining({ text: expect.stringContaining('测试记忆') })],

@@ -160,6 +160,7 @@
 
 ## Agent Job
 
+- 学习空间通过普通会话承载学习、复习和卡片整理，新建时默认 YOLO：Codex 使用 `never` + `danger-full-access`，Claude 使用 `bypassPermissions`。启动选项独立于导师的模型、强度和成员工作区配置；恢复历史会话保留其已保存的权限设置。
 - Quick Action 通过声明式 `quickActions` slot 显示，调用 `harness.agentRuns` 创建独立会话；Run 记录 parent thread、child thread、turn 和 provider。
 - Job 必须声明 `read-only`、`shared-write` 或 `isolated-delivery`。共享写任务使用同一 checkout 时互斥；隔离交付 worktree 固定创建在 `~/.codex-harness/agent-worktrees/<run-id>` 并保留给用户检查。
 - `return-to-parent` 是一次性的用户手动操作，父会话 active 时不得自动回传或重试。

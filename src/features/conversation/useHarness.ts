@@ -44,6 +44,7 @@ import type {
   SendShortcut,
 } from '../../core/domain/codex'
 import { yoloModeSettings } from '../codex/yoloMode'
+import type { ConversationStartOptions } from '../../core/domain/conversationProvider'
 import {
   DEFAULT_RECAP_GENERATION,
   DEFAULT_THREAD_TITLE_GENERATION,
@@ -1222,7 +1223,7 @@ export function useHarness() {
     })
   }, [rememberNextThreadCwd, workspaces])
 
-  const startNewThread = useCallback(async (sessionStartSource: 'clear' | undefined, operation: '创建' | '重置', explicitCwd?: string, agent?: AgentMember) => {
+  const startNewThread = useCallback(async (sessionStartSource: 'clear' | undefined, operation: '创建' | '重置', explicitCwd?: string, agent?: AgentMember, options?: ConversationStartOptions) => {
     const automatic = !explicitCwd && !sessionStartSource
     const workspaceRoot = explicitCwd ?? (sessionStartSource ? threadsRef.current.find((thread) => thread.id === selectedThreadIdRef.current)?.cwd : undefined)
     const previousThread = threadsRef.current.find((thread) => thread.id === selectedThreadIdRef.current)
@@ -1249,8 +1250,10 @@ export function useHarness() {
         sandbox: yolo.sandboxMode,
         ...(sessionStartSource ? { sessionStartSource } : {}),
         ...(agent ? {
-          approvalPolicy: 'on-request', approvalsReviewer: 'user',
-          sandbox: agent.chatWrite !== true ? 'read-only' : 'workspace-write',
+          ...(options?.yolo ? {} : {
+            approvalPolicy: 'on-request' as const, approvalsReviewer: 'user' as const,
+            sandbox: agent.chatWrite !== true ? 'read-only' as const : 'workspace-write' as const,
+          }),
           ...(agent.model ? { model: agent.model } : {}),
           ...(agent.effort ? { config: { model_reasoning_effort: agent.effort } } : {}),
         } : {}),
@@ -1296,8 +1299,8 @@ export function useHarness() {
     }
   }, [discardEmptyDraftThread, mapThreadRoots, markThreadRead, notify, rememberNextThreadCwd, setAutomaticWorkspace, setViewMode, upsertThread])
 
-  const createThread = useCallback(async (cwd?: string, agent?: AgentMember) => {
-    return startNewThread(undefined, '创建', cwd, agent)
+  const createThread = useCallback(async (cwd?: string, agent?: AgentMember, options?: ConversationStartOptions) => {
+    return startNewThread(undefined, '创建', cwd, agent, options)
   }, [startNewThread])
 
   // 路由会话固定在 Harness 专用目录；原生层据此注册会话工具和固定指令。

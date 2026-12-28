@@ -130,7 +130,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
       const role = [`你的角色是${agent.name}。`, agent.instructions, ...memory.map((m) => m.content.slice(0, 12000))]
         .filter(Boolean)
         .join('\n')
-      const id = await h.createThread(agent.provider, cwd, false, agent)
+      const id = await h.createThread(agent.provider, cwd, false, agent, { yolo: true })
       if (!id) throw new Error('创建会话失败')
       const exercises = questions.slice(0, 3)
       const quiz = exercises.length ? exercises.map(({ name }) => ({ name })) : undefined

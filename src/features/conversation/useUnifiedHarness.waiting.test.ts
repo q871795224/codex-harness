@@ -334,10 +334,11 @@ it('does not expose the previous new draft flag while switching to another sessi
   expect(result.current.isCurrentNewDraft).toBe(false)
 })
 
-it('sends the first workbench turn immediately with explicit agent settings in the selected checkout', async () => {
+it.each([false, true])('sends the first workbench turn with agent settings and the requested YOLO mode: %s', async (yolo) => {
   const { result } = await ready()
   vi.mocked(appServer.startThread).mockResolvedValueOnce({
-    ...resumeResponse('personal'), approvalPolicy: 'on-request', sandbox: { type: 'readOnly', networkAccess: false },
+    ...resumeResponse('personal'), approvalPolicy: yolo ? 'never' : 'on-request',
+    sandbox: yolo ? { type: 'dangerFullAccess' } : { type: 'readOnly', networkAccess: false },
   })
   vi.mocked(appServer.startTurn).mockResolvedValueOnce({ turn: {
     id: 'test', status: 'inProgress', items: [], error: null, startedAt: null, completedAt: null, durationMs: null,
@@ -346,11 +347,40 @@ it('sends the first workbench turn immediately with explicit agent settings in t
     const id = await result.current.createThread('codex', '/repo', false, {
       id: 'a', provider: 'codex', model: 'test', effort: 'high', name: 'teacher', description: '',
       instructions: 'teach', archived: false, access: 'isolated-delivery', skills: [],
-    })
+    }, { yolo })
     await result.current.sendMessage([{ type: 'text', text: 'learn', text_elements: [] }], 'queue', [], 'Day', id)
   })
   expect(appServer.startThread).toHaveBeenCalledWith(expect.objectContaining({
-    cwd: '/repo', model: 'test', sandbox: 'read-only', approvalPolicy: 'on-request', config: { model_reasoning_effort: 'high' },
+    cwd: '/repo', model: 'test', sandbox: yolo ? 'danger-full-access' : 'read-only',
+    approvalPolicy: yolo ? 'never' : 'on-request', config: { model_reasoning_effort: 'high' },
   }))
-  expect(appServer.startTurn).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'personal', cwd: '/repo' }))
+  expect(appServer.startTurn).toHaveBeenCalledWith(expect.objectContaining({
+    threadId: 'personal', cwd: '/repo',
+    sandboxPolicy: yolo ? { type: 'dangerFullAccess' } : { type: 'readOnly', networkAccess: false },
+  }))
+})
+
+it('creates a Claude learning conversation in YOLO while preserving the tutor model and effort', async () => {
+  const { result } = await ready()
+  vi.mocked(runtime.listClaudeModels).mockResolvedValue({ models: [{
+    value: 'tutor', resolvedModel: 'tutor-model', displayName: 'Tutor', description: '',
+    supportsEffort: true, supportedEffortLevels: ['high'], supportsAdaptiveThinking: false,
+    supportsFastMode: false, supportsAutoMode: false,
+  }] })
+  vi.mocked(runtime.upsertClaudeSession).mockImplementationOnce(async input => ({
+    id: input.id, cwd: input.cwd, title: input.title, providerSessionId: null,
+    archived: false, createdAt: 1, updatedAt: 1,
+  }))
+  vi.mocked(runtime.claudeRuntimeStatus).mockResolvedValueOnce({ available: true } as Awaited<ReturnType<typeof runtime.claudeRuntimeStatus>>)
+  let id: string | undefined
+  await act(async () => {
+    id = await result.current.createThread('claude', '/repo', false, {
+      id: 'teacher', provider: 'claude', model: 'tutor', effort: 'high', name: '学习导师', description: '',
+      instructions: 'teach', archived: false, access: 'read-only', skills: [],
+    }, { yolo: true })
+  })
+  expect(id).toMatch(/^claude:/)
+  expect(runtime.setAppState).toHaveBeenCalledWith('claude.sessionSettings', expect.any(String))
+  const saved = vi.mocked(runtime.setAppState).mock.calls.filter(([key]) => key === 'claude.sessionSettings').at(-1)![1]
+  expect(JSON.parse(saved)[id!]).toMatchObject({ model: 'tutor-model', effort: 'high', permissionMode: 'bypassPermissions' })
 })
