@@ -3,6 +3,7 @@ import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AsyncWaitPanel } from './AsyncWaitPanel'
+import { AsyncWaitApprovals } from './AsyncWaitApprovals'
 import { runtime } from '../runtime/bridge'
 import type { AsyncWaitTask } from './types'
 vi.mock('../runtime/bridge', () => ({ runtime: { listAsyncWaits: vi.fn(), listenAsyncWaits: vi.fn(async () => () => {}), asyncWaitAction: vi.fn(), reviewAsyncWait: vi.fn() } }))
@@ -59,15 +60,44 @@ it('keeps continuation and observations collapsed while showing checks alongside
 })
 
 it('requires an explicit user decision for a custom proposal and passes its revision', async () => {
-  const task = { id: 'custom', threadId: 'origin', status: 'awaitingApproval', title: '远端实验', summary: 'pending', condition: '结果文件生成', continuation: '分析结果', checkerSource: 'print("readonly")', revision: 7, deadline: 1000 } as AsyncWaitTask
+  const task = { id: 'custom', threadId: 'origin', status: 'awaitingApproval', title: '远端实验', displayLabel: '实验结果文件生成', summary: 'pending', condition: '结果文件生成', continuation: '分析结果', cwd: '/test', checkerSource: 'print("readonly")', revision: 7, deadline: 1000 } as AsyncWaitTask
   vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ data: [task], schedulerError: null })
   render(<AsyncWaitPanel threadId="origin" view="page" />)
   await screen.findByText('同意创建')
   expect(runtime.reviewAsyncWait).not.toHaveBeenCalled()
-  expect(screen.getByText('就绪条件：结果文件生成')).toBeTruthy()
-  expect(screen.getByText('print("readonly")')).toBeTruthy()
+  expect(screen.getByText('远端实验').closest('[hidden]')).toBeTruthy()
+  expect(screen.getByText('实验结果文件生成').closest('[hidden]')).toBeNull()
+  for (const value of ['Harness', '5 min', '仅 1 次']) {
+    expect(screen.getByText(value).closest('[hidden]')).toBeNull()
+  }
+  expect(screen.getByText('结果文件生成').closest('[hidden]')).toBeTruthy()
+  expect(screen.getByText('分析结果').closest('[hidden]')).toBeTruthy()
+  expect(screen.queryByText('尚未检查')).toBeNull()
+  const toggle = screen.getByRole('button', { name: '详情' })
+  const script = screen.getByText('print("readonly")')
+  expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  expect(script.closest('[hidden]')).toBeTruthy()
+  fireEvent.click(toggle)
+  expect(toggle.getAttribute('aria-expanded')).toBe('true')
+  expect(script.closest('[hidden]')).toBeNull()
+  expect(screen.getByText('分析结果').closest('[hidden]')).toBeNull()
+  expect(screen.getByText('/test')).toBeTruthy()
+  expect(runtime.reviewAsyncWait).not.toHaveBeenCalled()
   await act(async () => fireEvent.click(screen.getByText('同意创建')))
   expect(runtime.reviewAsyncWait).toHaveBeenCalledWith('custom', 7, true)
+})
+
+it('shows the approval in the source conversation and keeps rejection explicit', async () => {
+  const task = dockTask({ id: 'custom', status: 'awaitingApproval', revision: 3, condition: '' })
+  vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ data: [task], schedulerError: null })
+  const { rerender } = render(<AsyncWaitApprovals threadId="origin" />)
+  await screen.findByText('见检查脚本')
+  expect(screen.getByRole('heading').textContent).toContain(task.title)
+  expect(runtime.reviewAsyncWait).not.toHaveBeenCalled()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: '拒绝' })))
+  expect(runtime.reviewAsyncWait).toHaveBeenCalledExactlyOnceWith('custom', 3, false)
+  rerender(<AsyncWaitApprovals threadId="other" />)
+  expect(screen.queryByRole('region', { name: '确认自定义异步任务' })).toBeNull()
 })
 
 const dockTask = (patch: Partial<AsyncWaitTask> = {}): AsyncWaitTask => ({
@@ -224,4 +254,14 @@ it('hides an empty conversation dock and surfaces errors without claiming checks
   await act(async () => changed())
   expect(screen.getByRole('alert').textContent).toContain('offline')
   expect(screen.getByText('等待审批回复')).toBeTruthy()
+})
+
+it('reuses the saved label in the dock and page while keeping the original task accessible', async () => {
+  const task = dockTask({ displayLabel: '账单文件生成' })
+  vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ data: [task], schedulerError: null })
+  const { rerender } = render(<AsyncWaitPanel threadId="origin" view="dock" />)
+  await screen.findByRole('button', { name: '展开异步任务：账单文件生成' })
+  rerender(<AsyncWaitPanel threadId="origin" view="page" />)
+  expect(screen.getByText('账单文件生成').title).toBe(task.title)
+  expect(screen.getByText('详情').parentElement?.textContent).toContain(task.condition)
 })

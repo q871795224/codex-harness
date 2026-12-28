@@ -18,6 +18,7 @@ export interface CreateAsyncWait {
   target?: AsyncWaitTarget
 }
 export interface AsyncWaitTask {
+  displayLabel?: string
   id: string
   threadId: string
   title: string
