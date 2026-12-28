@@ -19,19 +19,22 @@ export function AsyncWaitApproval({ task, onChanged }: { task: AsyncWaitTask; on
   return <section className="approval-card async-wait-approval" aria-label="确认自定义异步任务">
     <div className="approval-icon"><Clock3 size={15} aria-hidden="true" /></div>
     <div className="approval-content async-wait-approval-content">
-      <h3>{task.title}</h3>
-      <div className={expanded ? undefined : 'async-wait-approval-preview'}>
+      <div className="async-wait-approval-head">
+        <div className="async-wait-approval-title">
+          <h3>{task.title}</h3>
+          <p>每 5 分钟检查 · 触发后唤醒会话</p>
+        </div>
+        <div className="approval-actions async-wait-approval-actions">
+          <button type="button" className="async-wait-approval-toggle" aria-expanded={expanded} aria-controls={detailsId}
+            onClick={() => setExpanded(!expanded)}>{expanded ? '收起详情' : '执行详情'}</button>
+          <button type="button" className="deny" disabled={busy} onClick={() => void review(false)}>拒绝</button>
+          <button type="button" className="approve" disabled={busy} onClick={() => void review(true)}>同意创建</button>
+        </div>
+      </div>
+      <div id={detailsId} className="async-wait-approval-details" hidden={!expanded}>
         <p><strong>等待条件</strong> {task.condition || '见检查脚本'}</p>
         <p><strong>触发后</strong> {task.continuation}</p>
-      </div>
-      <div className="approval-actions async-wait-approval-actions">
-        <button type="button" className="approve" disabled={busy} onClick={() => void review(true)}>同意创建</button>
-        <button type="button" className="deny" disabled={busy} onClick={() => void review(false)}>拒绝</button>
-        <button type="button" className="async-wait-approval-toggle" aria-expanded={expanded} aria-controls={detailsId}
-          onClick={() => setExpanded(!expanded)}>{expanded ? '收起详情' : '详情与脚本'}</button>
-      </div>
-      <div id={detailsId} hidden={!expanded}>
-        <p>每 5 分钟检查 · 批准后 7 天到期 · 触发后唤醒来源会话</p>
+        <p><strong>期限</strong> 批准后 7 天</p>
         <p><strong>工作目录</strong> {task.cwd}</p>
         <p>批准后，Python 脚本以你的用户权限运行。</p>
         <code className="async-wait-approval-script">{task.checkerSource}</code>
