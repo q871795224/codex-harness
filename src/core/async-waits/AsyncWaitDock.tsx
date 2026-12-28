@@ -28,10 +28,10 @@ function AsyncWaitRow({ task, onOpenTasks, pending, onStop }: { task: AsyncWaitT
   const canStop = ['awaitingApproval', 'waiting', 'ready', 'paused', 'expired'].includes(task.status)
   return <div className="steer-entry">
     <button type="button" className="steer-row async-wait-dock-row" aria-expanded={open}
-      aria-label={`${open ? '收起' : '展开'}异步任务：${task.title}`} onClick={() => setOpen(value => !value)}>
+      aria-label={`${open ? '收起' : '展开'}异步任务：${task.displayLabel || task.title}`} onClick={() => setOpen(value => !value)}>
       <Clock3 size={13} aria-hidden="true" />
       <span className="async-wait-dock-description" title={`${task.title}：${summary}`}>
-        <strong>{task.title}</strong><span>{summary}</span>
+        <strong>{task.displayLabel || task.title}</strong><span>{summary}</span>
       </span>
       <small className={`async-wait-status ${task.status}`} role="status">{asyncWaitStatusLabels[task.status]}</small>
       {open ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}

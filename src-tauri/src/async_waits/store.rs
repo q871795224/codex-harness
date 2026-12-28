@@ -29,6 +29,8 @@ pub struct CreateWait {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WaitTask {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_label: Option<String>,
     pub id: String,
     pub thread_id: String,
     pub title: String,
@@ -141,6 +143,9 @@ impl WaitStore {
     pub fn leader(&self) -> Result<Option<Lock>, String> {
         lock(&self.root.join("scheduler.lock"), true)
     }
+    pub(super) fn secrets_path(&self) -> Option<PathBuf> {
+        Some(self.root.parent()?.join("secrets"))
+    }
     pub fn checker(&self, id: &str) -> PathBuf {
         self.root.join(format!("{id}.py"))
     }
@@ -207,7 +212,7 @@ impl WaitStore {
         cwd: String,
         now: u64,
         relay_parent_turn_id: Option<String>,
-    ) -> Result<WaitTask, String> {
+    ) -> Result<(WaitTask, bool), String> {
         let _guard = self.writer()?;
         self.create_locked(input, cwd, now, relay_parent_turn_id)
     }
@@ -250,7 +255,7 @@ impl WaitStore {
 
     fn create_locked(
         &self, input: CreateWait, cwd: String, now: u64, relay_parent_turn_id: Option<String>,
-    ) -> Result<WaitTask, String> {
+    ) -> Result<(WaitTask, bool), String> {
         let path = self.path(&input.id)?;
         if input.thread_id.is_empty()
             || input.title.trim().is_empty()
@@ -300,7 +305,7 @@ impl WaitStore {
                 && (old.target != Target::Custom
                     || fs::read(self.checker(&old.id)).map_err(|e| e.to_string())? == script)
             {
-                return Ok(old);
+                return Ok((old, false));
             }
             return Err("任务 ID 已用于不同任务".into());
         }
@@ -317,6 +322,7 @@ impl WaitStore {
         }
         atomic(&self.checker(&input.id), &script)?;
         let task = WaitTask {
+            display_label: None,
             id: input.id,
             thread_id: input.thread_id,
             title: input.title,
@@ -358,8 +364,17 @@ impl WaitStore {
             draft_staged: false,
         };
         self.write(&task)?;
-        Ok(task)
+        Ok((task, true))
     }
+
+    // Display metadata must not invalidate an open approval or a scheduler snapshot.
+    pub(super) fn save_label(&self, id: &str, label: String) -> Result<(), String> {
+        let _guard = self.writer()?;
+        let mut task = self.read(id)?;
+        task.display_label = Some(label);
+        self.write(&task)
+    }
+
     pub(super) fn cancel_relay_batch(&self, parent: &str, turn: &str, at: u64) -> Result<Vec<(String, String)>, String> {
         let _guard = self.writer()?;
         let mut running = Vec::new();
@@ -405,10 +420,12 @@ impl WaitStore {
 
     pub fn update(&self, task: &WaitTask) -> Result<bool, String> {
         let _guard = self.writer()?;
-        if self.read(&task.id)?.revision != task.revision {
+        let current = self.read(&task.id)?;
+        if current.revision != task.revision {
             return Ok(false);
         }
         let mut next = task.clone();
+        next.display_label = current.display_label;
         next.revision += 1;
         self.write(&next)?;
         Ok(true)

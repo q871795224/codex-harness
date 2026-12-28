@@ -57,7 +57,7 @@ export function AsyncWaitPanel({ threadId, onOpenThread, onOpenTasks, view = 'co
         ? <AsyncWaitApproval task={task} onChanged={() => void runtime.listAsyncWaits().then(setSnapshot, cause => setError(String(cause)))} />
         : <>
           <div className="async-wait-heading">
-            <strong>{task.title}</strong>
+            <strong title={task.title}>{task.displayLabel || task.title}</strong>
             <span className={`async-wait-status ${task.status}`} role="status">{labels[task.status] ?? task.status}</span>
             <div className="async-wait-times">
               <time title={task.lastCheckedAt ? new Date(task.lastCheckedAt * 1000).toLocaleString() : undefined} dateTime={task.lastCheckedAt ? new Date(task.lastCheckedAt * 1000).toISOString() : undefined}>
@@ -74,6 +74,8 @@ export function AsyncWaitPanel({ threadId, onOpenThread, onOpenTasks, view = 'co
         {['paused', 'expired'].includes(task.status) && <button type="button" disabled={pending !== null} onClick={() => void act(task.id, 'resume')}>重新检查并继续</button>}
       </div>
       {task.status !== 'awaitingApproval' && <details className="async-wait-details"><summary>详情</summary>
+        {task.displayLabel && <p>原始标题：{task.title}</p>}
+        {task.condition && <p>等待条件：{task.condition}</p>}
         {task.lastObservation && task.lastObservation !== task.summary && <p>最近观察：{task.lastObservation}</p>}
         {task.target && <pre>{JSON.stringify(task.target, null, 2)}</pre>}
         <p>就绪后：{task.continuation}</p>

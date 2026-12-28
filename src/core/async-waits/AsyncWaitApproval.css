@@ -1,17 +1,57 @@
-.approval-card.async-wait-approval { margin: 0 0 10px; padding: 10px 12px; gap: 9px; }
-.async-wait-approval-content { flex: 1; overflow-wrap: anywhere; }
-.async-wait-approval-content p { margin: 2px 0; white-space: pre-wrap; }
-.async-wait-approval-content p strong { margin-inline-end: 4px; }
-.async-wait-approval-head { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; }
-.async-wait-approval-title { flex: 1 1 260px; min-width: 0; }
-.async-wait-approval-title h3 { margin-bottom: 1px; }
-.async-wait-approval-title p { margin: 0; font-size: 11px; }
-.async-wait-approval-actions { align-items: center; flex-wrap: wrap; justify-content: flex-end; margin: 0 0 0 auto; }
-.async-wait-approval-actions .async-wait-approval-toggle { padding-inline: 4px; border: 0; background: transparent; color: #7b6945; }
-.async-wait-approval-toggle:hover { text-decoration: underline; }
-.app-shell[data-theme='dark'] .async-wait-approval-actions .async-wait-approval-toggle { color: #bea97f; }
-.async-wait-approval-details { margin-top: 9px; }
-.async-wait-approval-content .async-wait-approval-script { max-height: 240px; margin-top: 5px; }
-.app-shell[data-theme='dark'] .async-wait-approval .approval-icon { background: #473b26; color: #e1c38d; }
-.app-shell[data-theme='dark'] .async-wait-approval-actions .deny { border-color: #66512c; background: #2b261c; color: #e1c38d; }
-.app-shell[data-theme='dark'] .async-wait-approval-actions .deny:hover:not(:disabled) { background: #473b26; }
+.async-wait-approval {
+  --wait-text: #222832;
+  --wait-muted: #646b79;
+  --wait-surface: white;
+  --wait-line: #e1e3e8;
+  --wait-accent: #975907;
+  --wait-tint: #fff2d8;
+  --wait-button: #f8f9fb;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin: 0 0 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--wait-line);
+  border-radius: 12px;
+  background: var(--wait-surface);
+  color: var(--wait-text);
+  box-shadow: 0 2px 5px #00000009;
+  line-height: 1.5;
+  container-type: inline-size;
+}
+.app-shell[data-theme='dark'] .async-wait-approval {
+  --wait-text: #f0f0f3;
+  --wait-muted: #a7abb6;
+  --wait-surface: #202126;
+  --wait-line: #373940;
+  --wait-accent: #f1c584;
+  --wait-tint: #3e3325;
+  --wait-button: #2a2c32;
+}
+.async-wait-approval-icon { display: grid; place-items: center; flex: 0 0 34px; height: 34px; margin-top: 5px; border-radius: 10px; background: var(--wait-tint); color: var(--wait-accent); }
+.async-wait-approval-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.async-wait-approval-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.async-wait-approval-title { flex: 1 1 365px; min-width: 0; }
+.async-wait-approval-title h3 { display: flex; align-items: baseline; gap: 10px; margin: 0; font-size: 14px; font-weight: 600; }
+.async-wait-approval-title h3 span { flex-shrink: 0; font-size: 12px; font-weight: 450; color: var(--wait-muted); }
+.async-wait-approval-meta { display: flex; flex-wrap: wrap; row-gap: 5px; margin-top: 6px; overflow: hidden; color: var(--wait-muted); font-size: 11.5px; }
+.async-wait-approval-meta span { display: flex; align-items: center; gap: 5px; position: relative; padding-right: 26px; }
+.async-wait-approval-meta span:last-child { padding-right: 0; }
+.async-wait-approval-meta span::before { content: ''; position: absolute; left: -14px; height: 11px; width: 1px; background: color-mix(in srgb, var(--wait-muted) 32%, transparent); }
+.async-wait-approval-meta b { color: var(--wait-text); font-weight: 550; }
+.async-wait-approval-meta span:last-child b { color: var(--wait-accent); }
+.async-wait-approval .async-wait-approval-actions { align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin: 0 0 0 auto; }
+.async-wait-approval .async-wait-approval-actions button { font-size: 12px; height: 28px; border-radius: 7px; }
+.async-wait-approval .async-wait-approval-actions .async-wait-approval-toggle { display: flex; align-items: center; gap: 3px; padding-inline: 5px; border: 0; background: transparent; color: var(--wait-muted); }
+.async-wait-approval-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
+.async-wait-approval .async-wait-approval-actions .deny { border-color: var(--wait-line); background: var(--wait-button); color: var(--wait-text); }
+.async-wait-approval .async-wait-approval-actions .deny:hover { background: var(--wait-line); }
+.async-wait-approval .async-wait-approval-actions .approve { background: #f2c17b; color: #35260f; font-weight: 600; border: 0; }
+.async-wait-approval .async-wait-approval-actions .approve:hover { background: #e4af65; }
+.async-wait-approval-details { margin-top: 10px; padding-top: 6px; border-top: 1px solid var(--wait-line); font-size: 12px; color: var(--wait-muted); }
+.async-wait-approval-details p { white-space: pre-wrap; margin: 5px 0; }
+.async-wait-approval-details strong { color: var(--wait-text); margin-inline-end: 6px; }
+.async-wait-approval-script { display: block; max-height: 240px; overflow: auto; white-space: pre-wrap; padding: 8px; border-radius: 6px; background: var(--wait-button); color: var(--wait-text); font-family: var(--h-font-mono); }
+@container (max-width: 540px) {
+  .async-wait-approval-icon { display: none; }
+}

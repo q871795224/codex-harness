@@ -1,4 +1,5 @@
 //! Durable one-shot waits. The native scheduler owns polling; no model runs until ready.
+mod label;
 mod relay;
 mod store;
 mod target;
@@ -396,7 +397,10 @@ impl AsyncWaits {
             return Err("父轮次已停止".into());
         }
         let cwd = self.server.cwd(&input.thread_id).await?;
-        let task = self.store.create(input, cwd, now(), relay_parent_turn_id)?;
+        let (task, created) = self.store.create(input, cwd, now(), relay_parent_turn_id)?;
+        if created && !matches!(task.target, Target::Session { .. }) {
+            label::generate(&task, self.store.clone(), self.changed.clone());
+        }
         self.changed();
         Ok(task)
     }
@@ -812,7 +816,7 @@ mod tests {
             cwd: String,
             at: u64,
         ) -> Result<WaitTask, String> {
-            let task = self.create(input, cwd, at, None)?;
+            let (task, _) = self.create(input, cwd, at, None)?;
             if task.approved {
                 Ok(task)
             } else {
@@ -927,6 +931,29 @@ mod tests {
             target: Target::Custom,
         }
     }
+    #[test]
+    fn display_label_survives_replay_approval_and_concurrent_scheduler_write() {
+        let (dir, waits, server) = fixture();
+        let spec = input(dir.path(), "label", "{}");
+        let create = || waits.store.create(spec.clone(), server.cwd.clone(), now(), None).unwrap();
+        let (task, created) = create();
+        assert!(created);
+        assert!(task.display_label.is_none());
+        waits.store.save_label(&task.id, "检查结果".into()).unwrap();
+        let (replayed, created) = create();
+        assert!(!created);
+        assert_eq!(replayed.display_label.as_deref(), Some("检查结果"));
+        let mut approved = waits.store.review(&task.id, task.revision, true, now()).unwrap();
+        approved.display_label = None;
+        assert!(waits.store.update(&approved).unwrap());
+        let reopened = WaitStore::open(dir.path().join("waits")).unwrap();
+        let saved = reopened.list().unwrap().pop().unwrap();
+        assert_eq!(saved.display_label, replayed.display_label);
+        assert_eq!(saved.title, spec.title);
+        assert_eq!(saved.continuation, spec.continuation);
+        assert_eq!(saved.status, "waiting");
+    }
+
     #[tokio::test]
     async fn ready_results_are_batched_and_delivered_once_across_restart() {
         let (dir, waits, server) = fixture();
@@ -1686,7 +1713,7 @@ mod tests {
         let mut spec = input(dir.path(), "timer", "{}");
         spec.checker_path.clear();
         spec.target = Target::Sleep { wake_at: now() - 1 };
-        let task = waits
+        let (task, _) = waits
             .store
             .create(spec, server.cwd.clone(), now() - 10 * 86400, None)
             .unwrap();

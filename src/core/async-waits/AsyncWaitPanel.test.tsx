@@ -60,17 +60,20 @@ it('keeps continuation and observations collapsed while showing checks alongside
 })
 
 it('requires an explicit user decision for a custom proposal and passes its revision', async () => {
-  const task = { id: 'custom', threadId: 'origin', status: 'awaitingApproval', title: '远端实验', summary: 'pending', condition: '结果文件生成', continuation: '分析结果', cwd: '/test', checkerSource: 'print("readonly")', revision: 7, deadline: 1000 } as AsyncWaitTask
+  const task = { id: 'custom', threadId: 'origin', status: 'awaitingApproval', title: '远端实验', displayLabel: '实验结果文件生成', summary: 'pending', condition: '结果文件生成', continuation: '分析结果', cwd: '/test', checkerSource: 'print("readonly")', revision: 7, deadline: 1000 } as AsyncWaitTask
   vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ data: [task], schedulerError: null })
   render(<AsyncWaitPanel threadId="origin" view="page" />)
   await screen.findByText('同意创建')
   expect(runtime.reviewAsyncWait).not.toHaveBeenCalled()
-  expect(screen.getAllByText('远端实验')).toHaveLength(1)
-  expect(screen.getByText('每 5 分钟检查 · 触发后唤醒会话').closest('[hidden]')).toBeNull()
+  expect(screen.getByText('远端实验').closest('[hidden]')).toBeTruthy()
+  expect(screen.getByText('实验结果文件生成').closest('[hidden]')).toBeNull()
+  for (const value of ['Harness', '5 min', '仅 1 次']) {
+    expect(screen.getByText(value).closest('[hidden]')).toBeNull()
+  }
   expect(screen.getByText('结果文件生成').closest('[hidden]')).toBeTruthy()
   expect(screen.getByText('分析结果').closest('[hidden]')).toBeTruthy()
   expect(screen.queryByText('尚未检查')).toBeNull()
-  const toggle = screen.getByRole('button', { name: '执行详情' })
+  const toggle = screen.getByRole('button', { name: '详情' })
   const script = screen.getByText('print("readonly")')
   expect(toggle.getAttribute('aria-expanded')).toBe('false')
   expect(script.closest('[hidden]')).toBeTruthy()
@@ -89,6 +92,7 @@ it('shows the approval in the source conversation and keeps rejection explicit',
   vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ data: [task], schedulerError: null })
   const { rerender } = render(<AsyncWaitApprovals threadId="origin" />)
   await screen.findByText('见检查脚本')
+  expect(screen.getByRole('heading').textContent).toContain(task.title)
   expect(runtime.reviewAsyncWait).not.toHaveBeenCalled()
   await act(async () => fireEvent.click(screen.getByRole('button', { name: '拒绝' })))
   expect(runtime.reviewAsyncWait).toHaveBeenCalledExactlyOnceWith('custom', 3, false)
@@ -250,4 +254,14 @@ it('hides an empty conversation dock and surfaces errors without claiming checks
   await act(async () => changed())
   expect(screen.getByRole('alert').textContent).toContain('offline')
   expect(screen.getByText('等待审批回复')).toBeTruthy()
+})
+
+it('reuses the saved label in the dock and page while keeping the original task accessible', async () => {
+  const task = dockTask({ displayLabel: '账单文件生成' })
+  vi.mocked(runtime.listAsyncWaits).mockResolvedValue({ data: [task], schedulerError: null })
+  const { rerender } = render(<AsyncWaitPanel threadId="origin" view="dock" />)
+  await screen.findByRole('button', { name: '展开异步任务：账单文件生成' })
+  rerender(<AsyncWaitPanel threadId="origin" view="page" />)
+  expect(screen.getByText('账单文件生成').title).toBe(task.title)
+  expect(screen.getByText('详情').parentElement?.textContent).toContain(task.condition)
 })
