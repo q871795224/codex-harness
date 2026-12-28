@@ -88,7 +88,7 @@ it('starts once on click, scopes memory, stores no chat text, then resumes witho
   await act(async () => {
     await Promise.all([run(), run()])
   })
-  expect(harness.createThread).toHaveBeenCalledWith('codex', '/checkout', false, agent)
+  expect(harness.createThread).toHaveBeenCalledWith('codex', '/checkout', false, agent, { yolo: true })
   expect(service.readMemory).toHaveBeenCalledWith('a', '/checkout')
   expect(harness.sendMessage.mock.calls[0]).toEqual([
     [expect.objectContaining({ text: expect.stringContaining('测试记忆') })],
@@ -205,6 +205,23 @@ it('launches built-in daily lessons without a task or member setup and keeps the
   view.unmount()
 })
 
+it('uses the shared sidebar row and the conversation activity time rather than the lesson date', async () => {
+  const library = emptyLibrary()
+  library.entries = [{ id: 'lesson', day: '2026-01-01', title: '旧标题', root: '/repo', member: 'a' }]
+  const title = '[Day 4] Go 流式请求取消传播与资源回收边界'.repeat(3)
+  const bench = {
+    library, studyRoot: '/repo', open: vi.fn(),
+    names: new Map([['lesson', title]]),
+    sessions: new Map([['lesson', { recencyAt: Date.now() / 1000 - 3600, updatedAt: 1 }]]),
+  } as unknown as ReturnType<typeof useWorkbench>
+  render(<Workbench bench={bench} service={service} initialWorkspace="/repo" workspaces={[workspace]} onSettings={vi.fn()} />)
+  const row = screen.getByTitle(title)
+  expect(row.querySelector('.thread-row-title')?.textContent).toContain('…')
+  expect(row.querySelector('time')?.textContent).toBe('1 小时')
+  fireEvent.click(row)
+  expect(bench.open).toHaveBeenCalledWith('lesson')
+})
+
 it('lets a new learner bind a local directory directly and never silently opens an unrelated workspace', async () => {
   const bench = {
     library: emptyLibrary(),
@@ -313,6 +330,23 @@ it('distinguishes the completed lesson from the next topic across a break', () =
       progress(null),
     ),
   ).toBe('[Day 2] 今日学习')
+})
+
+it('takes the lesson day and first step from the scheduled topic after historical progress', () => {
+  const note = progress(`# 当前进度 · 2026-10-03
+
+W01 D2 已完成容量估算。W01 D3 三题已复测，已独立画对共享块表。W01 D4 先复测预测位置，按到期情况复习后学习 Go 流式请求取消传播。W01 D1 独立运行实验待补。`, '2026-10-04')
+  expect(note).toMatchObject({
+    number: 4,
+    day: '第 1 周 · 第 4 天',
+    topic: 'Go 流式请求取消传播',
+    summary: '先复测预测位置',
+  })
+  expect(note.finished).toBeUndefined()
+  expect(dailyTitle(lesson('learn', '/repo', agent), [], '2026-10-04', note))
+    .toBe('[Day 4] Go 流式请求取消传播')
+  expect(dailyTitle(lesson('review', '/repo', agent), [], '2026-10-04', note))
+    .toBe('[Day 4] 闭卷复习')
 })
 
 it('names a newly submitted lesson exactly once and leaves manual titles alone on resume', async () => {

@@ -31,17 +31,6 @@
 .lh .team-mode-sidebar-content {
   padding: 12px 9px;
 }
-.lh .thread-row span {
-  flex: 1;
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  text-align: left;
-}
-.lh .thread-row svg {
-  flex: none;
-}
 .lh .main-pane {
   color: var(--ink);
   font-size: calc(14px + var(--h-conversation-font-offset));

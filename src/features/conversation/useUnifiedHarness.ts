@@ -1,7 +1,7 @@
 import type { AgentMember } from '../../core/teams/types'
 import type { QuestionEvent } from '../../core/questions/types'
 import { useClaudeRouting } from '../claude/useClaudeRouting'
-import { nextConversationProvider, type ConversationProvider } from '../../core/domain/conversationProvider'
+import { nextConversationProvider, type ConversationProvider, type ConversationStartOptions } from '../../core/domain/conversationProvider'
 import { useSuperbotHarness } from '../superbot/useSuperbotHarness'
 import type { MessageReference } from '../../core/domain/codex'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -306,7 +306,7 @@ export function useUnifiedHarness() {
 
   const openThread = useCallback((threadId: string) => selectThread(threadId, 'open-thread'), [selectThread])
 
-  const createThread = useCallback(async (provider: ConversationProvider = 'codex', explicitCwd?: string, relay = false, agent?: AgentMember) => {
+  const createThread = useCallback(async (provider: ConversationProvider = 'codex', explicitCwd?: string, relay = false, agent?: AgentMember, options?: ConversationStartOptions) => {
     if (relay && provider === 'superbot') {
       codex.notify('Superbot 暂不支持路由会话', 'info')
       return undefined
@@ -314,7 +314,7 @@ export function useUnifiedHarness() {
     restoredSelection.current = true
     const requestId = ++selectionRequestRef.current
     if (provider === 'codex') {
-      return relay ? codex.createRelayThread() : codex.createThread(explicitCwd, agent)
+      return relay ? codex.createRelayThread() : codex.createThread(explicitCwd, agent, options)
     }
     if (provider === 'superbot') {
       codex.setViewMode('active')
@@ -330,9 +330,9 @@ export function useUnifiedHarness() {
     try {
       const automatic = !relay && !explicitCwd
       const cwd = relay ? await runtime.relayWorkspaceDirectory() : explicitCwd ?? await runtime.routerWorkspaceDirectory()
-      const id = await claude.createSession(cwd, relay, agent ? {
-        ...(agent.model ? { model: agent.model, effort: agent.effort || null } : {}),
-        permissionMode: agent.chatWrite === true ? 'default' : 'plan',
+      const id = await claude.createSession(cwd, relay, agent || options?.yolo ? {
+        ...(agent?.model ? { model: agent.model, effort: agent.effort || null } : {}),
+        permissionMode: options?.yolo ? 'bypassPermissions' : agent?.chatWrite === true ? 'default' : 'plan',
       } : undefined)
       await claudeRouting.setPending(id, automatic)
       if (selectionRequestRef.current !== requestId) {

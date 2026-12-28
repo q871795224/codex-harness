@@ -130,7 +130,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
       const role = [`你的角色是${agent.name}。`, agent.instructions, ...memory.map((m) => m.content.slice(0, 12000))]
         .filter(Boolean)
         .join('\n')
-      const id = await h.createThread(agent.provider, cwd, false, agent)
+      const id = await h.createThread(agent.provider, cwd, false, agent, { yolo: true })
       if (!id) throw new Error('创建会话失败')
       const exercises = questions.slice(0, 3)
       const quiz = exercises.length ? exercises.map(({ name }) => ({ name })) : undefined
@@ -160,6 +160,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
     })
   }
   const owned = useMemo(() => new Set(library.entries.map((e) => e.id)), [library.entries])
+  const sessions = useMemo(() => new Map(h.threads?.filter((t) => owned.has(t.id)).map((t) => [t.id, t])), [h.threads, owned])
   const names = useMemo(
     () => new Map(h.threads?.filter((t) => owned.has(t.id) && t.name).map((t) => [t.id, t.name])),
     [h.threads, owned],
@@ -170,6 +171,7 @@ export function useWorkbench(h: Harness, service: TeamsService, showChat: () => 
     loadingSettings,
     studyRoot: studyRoot ?? library.learning[0],
     names,
+    sessions,
     busy: busy || !ready,
     error,
     owned,

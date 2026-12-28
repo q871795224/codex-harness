@@ -11,6 +11,7 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react'
 import { BrandRow } from './BrandRow'
+import { ThreadRow } from './ThreadRow'
 import {
   Archive,
   ArchiveRestore,
@@ -49,7 +50,6 @@ import type {
   WorkspaceSort,
 } from '../../core/domain/codex'
 import { isActive, MAX_SIDEBAR_WIDTH, MIN_SIDEBAR_WIDTH, normalizeSidebarListSplitRatio, sortArchivedThreads, sortThreads, sortWorkspaces } from '../../core/domain/codex'
-import { relativeTime, truncate } from '../../core/domain/format'
 import { resolveThreadBadge } from './threadBadge'
 import { visibleThreadOrder, visibleThreads } from './visibleThreads'
 import { relayTree, withRelayChildren } from './relayTree'
@@ -849,38 +849,38 @@ function ThreadList({
         const numberHint = threadNumberById.get(thread.id)
         const familyColor = familyColors.get(thread.id)
         return (
-          <div className="thread-row-shell" key={thread.id}>
-            <button
-              type="button"
-              data-thread-sort-id={thread.id}
-              className={`thread-row ${familyColor !== undefined ? 'thread-family ' : ''}${nested ? 'relay-child ' : ''}${selectedThreadId === thread.id ? 'selected' : ''} ${manualSort && !nested ? 'manual-sort' : ''}${pinned ? ' pinned' : ''}${draggedThreadId === thread.id ? ' dragging' : ''}${threadDrop?.id === thread.id && draggedThreadId !== thread.id ? ` drop-${threadDrop.edge}` : ''}`}
-              style={familyColor === undefined ? undefined : { '--thread-family-hue': THREAD_FAMILY_HUES[familyColor] } as CSSProperties}
-              onClick={(event) => {
-                if (suppressClick()) event.preventDefault()
-                else onSelect(thread.id)
-              }}
-              onPointerDown={nested ? undefined : (event) => onPointerStart(event, thread.id, groupKey)}
-              onPointerMove={onPointerMove}
-              onPointerUp={(event) => onPointerFinish(event, true)}
-              onPointerCancel={(event) => onPointerFinish(event, false)}
-              title={thread.name || thread.preview || '新会话'}
-            >
+          <ThreadRow
+            key={thread.id}
+            data-thread-sort-id={thread.id}
+            className={`${familyColor !== undefined ? 'thread-family ' : ''}${nested ? 'relay-child ' : ''}${selectedThreadId === thread.id ? 'selected' : ''} ${manualSort && !nested ? 'manual-sort' : ''}${pinned ? ' pinned' : ''}${draggedThreadId === thread.id ? ' dragging' : ''}${threadDrop?.id === thread.id && draggedThreadId !== thread.id ? ` drop-${threadDrop.edge}` : ''}`}
+            style={familyColor === undefined ? undefined : { '--thread-family-hue': THREAD_FAMILY_HUES[familyColor] } as CSSProperties}
+            onClick={(event) => {
+              if (suppressClick()) event.preventDefault()
+              else onSelect(thread.id)
+            }}
+            onPointerDown={nested ? undefined : (event) => onPointerStart(event, thread.id, groupKey)}
+            onPointerMove={onPointerMove}
+            onPointerUp={(event) => onPointerFinish(event, true)}
+            onPointerCancel={(event) => onPointerFinish(event, false)}
+            title={thread.name || thread.preview || '新会话'}
+            timestamp={archived ? thread.archivedAt : thread.recencyAt ?? thread.updatedAt}
+            timeTitle={archived ? '归档时间' : undefined}
+            timeLabel={archived
+              ? thread.archivedAt == null ? '已归档' : undefined
+              : badge === 'approval' ? '等待处理' : workingThreadIds[thread.id] || isActive(thread.status) ? '运行中' : undefined}
+            leading={<>
               {pinned && <i className="pinned-marker" aria-hidden />}
               <StatusDot badge={badge} delayedSend={delayedSendThreadIds[thread.id]} />
               <NumberBadge number={numberHint ?? 0} visible={showNumberHint && numberHint !== undefined} />
               {thread.channelSource === 'seatalk' && <MessageSquareText size={12} aria-label="SeaTalk 会话" />}
               {thread.harnessRelay && <Network size={12} aria-label="路由会话" />}
-              <span className="thread-row-title">{truncate(thread.name || thread.preview || '新会话', 42)}</span>
-              <time title={archived ? '归档时间' : undefined}>{archived
-                ? thread.archivedAt == null ? '已归档' : relativeTime(thread.archivedAt)
-                : badge === 'approval' ? '等待处理' : workingThreadIds[thread.id] || isActive(thread.status) ? '运行中' : relativeTime(thread.recencyAt ?? thread.updatedAt)}</time>
-            </button>
-            <SidebarPinButton
+            </>}
+            actions={<SidebarPinButton
               pinned={pinned}
               subject="会话"
               onToggle={() => onTogglePinned(thread.id)}
-            />
-          </div>
+            />}
+          />
         )
       }))}
       {shownThreads.length < threads.length && (
