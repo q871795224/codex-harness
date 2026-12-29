@@ -11,6 +11,7 @@ import './math.css'
 import { MarkdownCodeBlock } from './MarkdownCodeBlock'
 import { MarkdownBlockquote } from './MarkdownBlockquote'
 import { JsonBlock } from './JsonBlock'
+import { JiraLink, jiraLinks, rehypeJira } from './JiraLink'
 import { MarkdownLink } from './MarkdownLink'
 import { markdownUrlTransform } from './markdownUrlTransform'
 import { MermaidBlock } from './MermaidBlock'
@@ -20,7 +21,7 @@ import { remarkLatexMath } from './remarkLatexMath'
 
 export const MarkdownLocalFilesContext = createContext(true)
 
-export function Markdown({ text, cwd, collapsibleJson = false }: { text: string; cwd?: string; collapsibleJson?: boolean }) {
+export function Markdown({ text, cwd, collapsibleJson = false, jira = false }: { text: string; cwd?: string; collapsibleJson?: boolean; jira?: boolean }) {
   const localFiles = useContext(MarkdownLocalFilesContext)
   const components: Components = useMemo(() => ({
     blockquote: MarkdownBlockquote,
@@ -30,6 +31,8 @@ export function Markdown({ text, cwd, collapsibleJson = false }: { text: string;
       : <MarkdownImage key={`${cwd ?? ''}:${src}`} src={src} alt={alt} title={title} cwd={cwd} />,
     pre: collapsibleJson ? ConversationPre : MarkdownPre,
     a: ({ node, ...props }) => {
+      const issue = node && jiraLinks.get(node)
+      if (issue && props.href) return <JiraLink key={issue.key} issue={issue} href={props.href}>{props.children}</JiraLink>
       const link = <MarkdownLink {...props} cwd={localFiles ? cwd : undefined} />
       const src = props.href ?? ''
       if (!localFiles || !cwd || !isLocalImageLink(src)
@@ -37,7 +40,7 @@ export function Markdown({ text, cwd, collapsibleJson = false }: { text: string;
       return <MarkdownImage src={src} alt={node && toText(node)} title={props.title} cwd={cwd} fallback={link} />
     },
   }), [cwd, collapsibleJson, localFiles])
-  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkMath, remarkLatexMath, remarkRepairCjkAutolink]} rehypePlugins={[[rehypeKatex, { trust: false }]]} components={components} urlTransform={(url, key, node) => {
+  return <ReactMarkdown remarkPlugins={[remarkGfm, remarkCjkFriendly, remarkMath, remarkLatexMath, remarkRepairCjkAutolink]} rehypePlugins={[...(jira && localFiles ? [rehypeJira] : []), [rehypeKatex, { trust: false }]]} components={components} urlTransform={(url, key, node) => {
     if (key === 'src' && node.tagName === 'img' && imageSource(url)) return url
     if (localFiles && cwd && key === 'href' && node.tagName === 'a' && isLocalImageLink(url)) return url
     return markdownUrlTransform(url, key, node)

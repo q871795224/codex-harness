@@ -51,6 +51,7 @@ import { displayCommand } from './commandDisplay'
 import { groupTranscriptTurns, summarizeProcessRows, type TranscriptItem, type TranscriptTurn } from './transcript'
 import { runtime } from '../../core/runtime/bridge'
 import { writeClipboard, writeClipboardAfter } from '../markdown/clipboard'
+import { JiraProvider } from '../markdown/JiraLink'
 import { Markdown, MarkdownLocalFilesContext } from '../markdown/Markdown'
 import { WorkingStatus } from './ConversationStats'
 import { collectNativeAgentActivities, type NativeAgentActivity } from './agentActivity'
@@ -366,6 +367,7 @@ export function ConversationView({ studyLabel, threadId, referenceTitle, relay =
   const agentActivities = collectNativeAgentActivities(items, agentApprovalCounts)
 
   return (
+    <JiraProvider threadId={threadId} working={working}>
     <MarkdownLocalFilesContext.Provider value={provider !== 'superbot'}>
     <SkillCatalogContext.Provider value={skillCatalog}>
     <ReferenceTitleContext.Provider value={referenceTitle ?? ''}>
@@ -523,6 +525,7 @@ export function ConversationView({ studyLabel, threadId, referenceTitle, relay =
     </ReferenceTitleContext.Provider>
     </SkillCatalogContext.Provider>
     </MarkdownLocalFilesContext.Provider>
+    </JiraProvider>
   )
 }
 
@@ -889,7 +892,7 @@ const ThreadItemView = memo(function ThreadItemView({
     return (
       <article className="message agent-message">
         {showAgentLabel && <div className="message-label"><Bot size={15} />{agentLabel}</div>}
-        <MessageBody text={agentText ?? item.text ?? ''} raw={effectiveRaw} cwd={cwd} />
+        <MessageBody jira text={agentText ?? item.text ?? ''} raw={effectiveRaw} cwd={cwd} />
         {!hideMessageActions && <MessageActions entry={entry} />}
         {workingStartedAt !== undefined && <WorkingStatus key={entry.turnId} startedAt={workingStartedAt} />}
       </article>
@@ -1018,11 +1021,11 @@ function GenericActivityItem({ item }: { item: ThreadItemEntry['item'] }) {
   )
 }
 
-function MessageBody({ text, raw, cwd }: { text: string; raw: boolean; cwd: string }) {
+function MessageBody({ text, raw, cwd, jira }: { jira?: boolean; text: string; raw: boolean; cwd: string }) {
   if (raw) return <pre className="raw-response">{text}</pre>
   return (
     <div className="markdown-body">
-      <Markdown text={text} cwd={cwd} collapsibleJson />
+      <Markdown text={text} cwd={cwd} collapsibleJson jira={jira} />
     </div>
   )
 }
