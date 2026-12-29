@@ -27,6 +27,7 @@ mod git_workspace;
 mod handover_store;
 mod harness_files;
 mod jev;
+mod jira;
 mod local_connector;
 mod question_links;
 mod markdown_image;
@@ -2020,6 +2021,7 @@ pub fn run() {
             local_connector_list_messages,
             local_connector_send_message,
             codex_radar_model_table,
+            jira::jira_summaries,
             jev_status,
             jev_evaluate,
             usage_cached_snapshot,

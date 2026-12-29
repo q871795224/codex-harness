@@ -1,0 +1,7 @@
+.markdown-body a.jira-link { text-decoration: none; }
+.jira-key { white-space: nowrap; text-decoration: underline; text-underline-offset: 3px; }
+.jira-link:hover .jira-key { text-decoration-thickness: 2px; }
+.jira-title { color: #596575; font-size: .93em; font-weight: 400; }
+.app-shell[data-theme='dark'] .jira-title { color: #bdc8d7; }
+.jira-row { display: flex; align-items: baseline; margin-block: .2em; }
+.jira-row .jira-title { min-width: 0; }

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const runtime = vi.hoisted(() => ({
+  jiraSummaries: vi.fn(),
   openExternalUrl: vi.fn(),
   openSessionLink: vi.fn().mockResolvedValue(undefined),
   openWorkspacePath: vi.fn(),
@@ -18,6 +19,7 @@ vi.mock('./MermaidBlock', () => ({
   MermaidBlock: ({ code }: { code: string }) => <div data-testid="mermaid-block">{code}</div>,
 }))
 
+import { JiraProvider } from './JiraLink'
 import { Markdown, MarkdownLocalFilesContext } from './Markdown'
 
 afterEach(() => {
@@ -443,4 +445,67 @@ it('opens a session hyperlink in the current Harness instance', () => {
 it('does not make Harness execution links clickable', () => {
   render(<Markdown text="[执行](codex-harness://session?thread=old-session&execute=true)" />)
   expect(screen.queryByRole('link')).toBeNull()
+})
+
+describe('assistant Jira links', () => {
+  it('batches unique keys and renders trailing references in separate rows without URLs', async () => {
+    runtime.jiraSummaries.mockResolvedValueOnce({ 'SPPE-1': '第一项', 'SATOS-2': '第二项' })
+    const { container } = render(<Markdown jira cwd="/repo" text={'**SPPE-1** 已关闭。\n\n[SPPE-1](https://jira.shopee.io/browse/SPPE-1) · https://jira.shopee.io/browse/SATOS-2'} />)
+    await screen.findByText('（第二项）')
+    expect(runtime.jiraSummaries).toHaveBeenCalledTimes(1)
+    expect(runtime.jiraSummaries).toHaveBeenCalledWith(['SPPE-1', 'SATOS-2'])
+    expect(screen.getAllByText(/第一项/)).toHaveLength(1)
+    expect(container.querySelectorAll('.jira-row')).toHaveLength(2)
+    expect(container.textContent).not.toContain('https')
+    expect(container.textContent).not.toContain('·')
+  })
+
+  it('refreshes rendered titles when a turn finishes and when switching threads', async () => {
+    runtime.jiraSummaries.mockResolvedValueOnce({ 'SPPE-15': '旧标题' })
+      .mockResolvedValueOnce({ 'SPPE-15': '新标题' })
+      .mockResolvedValueOnce({ 'SPPE-15': '最新标题' })
+    const view = (thread: string, working: boolean) => <JiraProvider threadId={thread} working={working}>
+      <Markdown jira text="SPPE-15" />
+    </JiraProvider>
+    const { rerender } = render(view('one', false))
+    await screen.findByText('（旧标题）')
+    rerender(view('one', true))
+    rerender(view('one', false))
+    await screen.findByText('（新标题）')
+    expect(screen.queryByText('（旧标题）')).toBeNull()
+    rerender(view('two', false))
+    await screen.findByText('（最新标题）')
+    expect(runtime.jiraSummaries).toHaveBeenCalledTimes(3)
+  })
+
+  it('resolves standalone inline code keys without rewriting commands', async () => {
+    runtime.jiraSummaries.mockResolvedValueOnce({ 'SATOS-12': '测试任务' })
+    render(<Markdown jira text={'跟进 `SATOS-12`，保留 `git show SPPE-10`'} />)
+    await screen.findByText('（测试任务）')
+    expect(runtime.jiraSummaries).toHaveBeenCalledWith(['SATOS-12'])
+    expect(screen.getByText('git show SPPE-10').tagName).toBe('CODE')
+  })
+
+  it('keeps existing titles with different punctuation or omitted project tags', async () => {
+    runtime.jiraSummaries.mockResolvedValueOnce({ 'SPPE-3': '[DNS] 修复 DNS，转发失败' })
+    const { container } = render(<Markdown jira text="SPPE-3 修复 DNS 转发失败" />)
+    await screen.findByRole('link')
+    expect(container.querySelector('.jira-title')).toBeNull()
+  })
+
+  it('skips code blocks, named links, lookalike URLs and non-assistant Markdown', () => {
+    render(<Markdown jira cwd="/repo" text={'~~~\nSPPE-4\n~~~\n[发布单](https://jira.shopee.io/browse/SPPE-5) [SPPE-6](https://jira.shopee.io.example/browse/SPPE-6)'} />)
+    render(<Markdown text="SPPE-7" />)
+    expect(screen.getByText('(https://jira.shopee.io.example/browse/SPPE-6)')).toBeTruthy()
+    expect(document.querySelector('.jira-link')).toBeNull()
+    expect(runtime.jiraSummaries).not.toHaveBeenCalled()
+  })
+
+  it('keeps plain keys and working Jira links on lookup failure', async () => {
+    runtime.jiraSummaries.mockRejectedValueOnce(new Error('offline'))
+    render(<Markdown jira text="SPPE-8 和 [QA-9](https://jira.shopee.io/browse/QA-9)" />)
+    await vi.waitFor(() => expect(runtime.jiraSummaries).toHaveBeenCalledWith(['SPPE-8', 'QA-9']))
+    expect(screen.getAllByRole('link')).toHaveLength(1)
+    expect(screen.getByRole('link').getAttribute('href')).toBe('https://jira.shopee.io/browse/QA-9')
+  })
 })

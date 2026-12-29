@@ -872,6 +872,10 @@ export const runtime = {
     return invoke<{ ok: boolean; messageId?: string }>('local_connector_send_message', { baseUrl, input })
   },
 
+  jiraSummaries(keys: string[]): Promise<Record<string, string>> {
+    return invoke<Record<string, string>>('jira_summaries', { keys })
+  },
+
   jevStatus(): Promise<JevStatus> {
     return invoke<JevStatus>('jev_status')
   },

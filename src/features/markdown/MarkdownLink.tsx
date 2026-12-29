@@ -109,7 +109,7 @@ function decodeHrefForCompare(href: string): string {
 }
 
 const OPENABLE_EXTERNAL_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:', 'seatalk:'])
-const COMPACT_LINK_HOSTS = new Set(['git.garena.com', 'space.shopee.io', 'space.test.shopee.io'])
+const COMPACT_LINK_HOSTS = new Set(['jira.shopee.io', 'git.garena.com', 'space.shopee.io', 'space.test.shopee.io'])
 
 function openableExternalUrl(value: string): URL | null {
   try {
