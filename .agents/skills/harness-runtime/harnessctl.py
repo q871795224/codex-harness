@@ -145,7 +145,8 @@ def parser():
                 if group == "skills" or action == "create": command.add_argument("--cwd", required=group == "skills")
                 command.add_argument("--provider", choices=["codex", "claude"], default="codex")
             if group == "sessions" and action == "create":
-                command.add_argument("--relay", action="store_true", help="创建空的 Codex 路由会话，使用 Harness 专用目录")
+                command.add_argument("--relay", action="store_true", help="创建路由会话，使用 Harness 专用目录")
+                command.add_argument("--message-file", type=Path, help="仅 --relay，读取 UTF-8 文件作为首条消息并启动模型")
             if group == "skills" and action != "list": command.add_argument("path")
             if group == "plugins":
                 if action in {"read", "enable", "disable", "configure", "delete"}: command.add_argument("instance_id")
@@ -275,9 +276,15 @@ def operation(args):
         if action == "rename": params["name"] = args.name
         if action == "create":
             if args.relay:
-                if args.cwd is not None or args.provider != "codex":
-                    raise ClientError("--relay 使用固定目录，仅支持 Codex，请移除 --cwd 或 --provider claude")
-                return "sessions.createRelay", {}
+                if args.cwd is not None:
+                    raise ClientError("--relay 使用固定目录，请移除 --cwd")
+                if args.provider != "codex": params["provider"] = args.provider
+                if args.message_file is not None:
+                    message = args.message_file.read_text(encoding="utf-8").strip()
+                    if not message: raise ClientError("--message-file 不能为空")
+                    params["message"] = message
+                return "sessions.createRelay", params
+            if args.message_file is not None: raise ClientError("--message-file 仅适用于 --relay")
             params["provider"] = args.provider
             if args.cwd: params["cwd"] = args.cwd
     if group == "skills":
