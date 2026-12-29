@@ -1,5 +1,7 @@
 #[path = "app_server_archive.rs"]
 mod archive_metadata;
+#[path = "app_server_model_settings.rs"]
+mod model_settings;
 
 use crate::{
     codex_analytics::CodexAnalytics,
@@ -123,6 +125,7 @@ pub struct AppServerManager {
     next_request_id: AtomicU64,
     max_response_bytes: usize,
     analytics_requests: tokio::sync::Semaphore,
+    model_settings: model_settings::ModelSettings,
 }
 
 pub(crate) enum WaitThreadState {
@@ -214,6 +217,7 @@ impl AppServerManager {
             next_request_id: AtomicU64::new(1),
             max_response_bytes,
             analytics_requests: tokio::sync::Semaphore::new(4),
+            model_settings: Default::default(),
         }
     }
 
@@ -417,6 +421,21 @@ impl AppServerManager {
     }
 
     pub async fn request(&self, method: String, mut params: Value) -> Result<Value, String> {
+        let managed = model_settings::manages(&method);
+        let thread = params["threadId"].as_str().map(str::to_owned);
+        let _model_guard = match thread.as_deref().filter(|_| managed) {
+            Some(id) => Some(self.model_settings.lock(id).await),
+            None => None,
+        };
+        let model_request = managed.then(|| model_settings::ModelRequest::prepare(&self.state, &method, &mut params)).transpose()?;
+        let result = self.request_inner(method.clone(), params).await?;
+        if let Some(request) = model_request {
+            request.accepted(&self.state, &method, thread.as_deref(), &result)?;
+        }
+        Ok(result)
+    }
+
+    async fn request_inner(&self, method: String, mut params: Value) -> Result<Value, String> {
         let archived_listing = method == "thread/list" && params["archived"] == true;
         let thread_response = matches!(
             method.as_str(), "thread/start" | "thread/resume" | "thread/fork" |
@@ -703,8 +722,11 @@ impl AppServerManager {
             "threadId": thread, "excludeTurns": true,
             "initialTurnsPage": { "limit": 5, "sortDirection": "desc", "itemsView": "summary" }
         });
+        let _model_guard = self.model_settings.lock(thread).await;
+        let model_request = model_settings::ModelRequest::prepare(&self.state, "thread/resume", &mut params)?;
         self.restore_relay_instructions(&mut params).await?;
         let mut response = self.send_request(&connection, "thread/resume".into(), params).await?;
+        model_request.accepted(&self.state, "thread/resume", Some(thread), &response)?;
         self.ownership.annotate_resume(&mut response, Some(turn))?;
         if response.pointer("/harnessOwnership/owned") != Some(&Value::Bool(true)) {
             return Err("此轮次没有可接管的 Harness 归属记录。".into());

@@ -3,7 +3,7 @@ import type { ApprovalPolicy, CodexConfig, CodexModel, McpRuntimeStatus, McpServ
 import { runtime } from '../../core/runtime/bridge'
 import { appServer } from '../../core/runtime/appServerClient'
 import { ThreadPermissionsSaveError } from '../../core/runtime/threadPermissions'
-import { ThreadModelSettingsSaveError } from '../../core/runtime/threadModelSettings'
+import { isThreadModelSettingsSaveError } from '../../core/runtime/threadModelSettings'
 import { startupRuntimeStatus } from './mcpStatus'
 
 export type { ThreadCodexSettings } from '../../core/domain/codex'
@@ -122,7 +122,7 @@ export function useCodexCore(persistThreadSettings = appServer.updateThreadSetti
         ...(patch.sandboxMode !== undefined ? { sandboxPolicy: sandboxPolicy(next.sandboxMode) } : {}),
       })
     } catch (nextError) {
-      if (!(nextError instanceof ThreadPermissionsSaveError) && !(nextError instanceof ThreadModelSettingsSaveError)) {
+      if (!(nextError instanceof ThreadPermissionsSaveError) && !isThreadModelSettingsSaveError(nextError)) {
         setThreadSettings((current) => ({ ...current, [threadId]: previous }))
       }
       setError(messageOf(nextError))
