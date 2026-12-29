@@ -57,7 +57,7 @@ Agent 可以使用当前环境提供的 GitHub 工具、GitHub CLI 或 GitHub AP
 | --- | --- |
 | 查询仓库、PR、checks、workflow 和分支保护 | 可为当前任务直接执行只读检查 |
 | push 分支、创建或更新 PR | 用户要求交付 PR，或当前任务明确包含这些动作时执行 |
-| merge PR | 必须获得用户对本次合并的明确授权；仅有“修改代码”“创建 PR”不等于授权合并 |
+| merge PR | 需要本次合并授权，当前改动的本机发布指令已包含所需 PR 的合并授权；仅要求修改代码或创建 PR 时仍需确认 |
 | bypass 分支保护、跳过失败检查、force push、删除远端数据 | 普通合并授权不包含这些动作；必须有针对该动作的明确授权，并遵守仓库安全约束 |
 
 执行 merge 前重新读取 PR，而不是依赖较早的状态。至少确认目标 PR、base/head、最新 head SHA、mergeable 状态和 required checks。条件满足后默认执行 squash merge，并使用仓库自动生成的 squash commit message；GitHub 当前配置会使用 commit 或 PR 标题，并在正文汇总 commit messages。
@@ -66,11 +66,13 @@ Agent 可以使用当前环境提供的 GitHub 工具、GitHub CLI 或 GitHub AP
 
 ## 收尾指令
 
-「收尾」只授权提醒中指明的仓库和本次改动。若无法确定对应分支或 PR，先核对清楚。已有 PR 或已合入的改动从未完成的步骤继续，不重复创建。
+用户针对本仓库当前改动说「可以发布」「发布吧」或回复「收尾」，即授权本机正式发布。授权覆盖任务 PR 和发布 PR 的推送、创建与 squash merge，以及本机打包、替换和重启。按本机稳定版升一个 patch，直接执行所需步骤。若用户明确限制范围或要求另约重启时机，按该限制执行。
+
+已有 PR 或已合入的改动从未完成的步骤继续。若待安装的目标版本已在 `main` 且需要补修，先通过任务 PR 合入补修，再按发布 Skill 的同版本恢复流程安装。
 
 1. 检查差异，只提交本次改动。推送任务分支并创建或复用目标为 `main` 的 PR。按上面的要求等必需检查通过、复核最新 head、squash 合并并回读结果。
-2. 使用项目级 `harness-release` Skill，从本机已安装的稳定版计算下一个 patch（如 `0.17.4 → 0.17.5`），默认使用该版本，不再询问；用户明确指定其他版本时使用指定值，major 仍需明确确认。读取不到本机版本时先解决读取问题，不用仓库版本兜底。「收尾」同时授权在同一仓库创建或更新对应的 `release/v<版本>` 分支，通过发布 PR 合入 `main` 并替换本机稳定版。
-3. 按下方本机正式发布流程执行，核验安装版本和进程启动，回报两个 PR 和本机版本。授权不含绕过检查、推送 tag、上传制品或创建 GitHub Release。
+2. 使用项目级 `harness-release` Skill，从本机已安装的稳定版计算下一个 patch（如 `0.17.4 → 0.17.5`），默认使用该版本，不再询问；用户明确指定其他版本时使用指定值，major 仍需明确确认。读取不到本机版本时先解决读取问题，不用仓库版本兜底。
+3. 按下方本机正式发布流程执行，核验安装版本和进程启动，回报相关 PR 和本机版本。授权不含绕过检查、推送 tag、上传制品或创建 GitHub Release。
 
 ## 发布衔接
 
@@ -92,7 +94,7 @@ Agent 可以使用当前环境提供的 GitHub 工具、GitHub CLI 或 GitHub AP
 4. fetch 并核对远端 `main` 的合并结果。annotated tag 必须指向合并后的 `main` commit，不能指向因 squash 而未进入 `main` 的 release 分支 commit。
 5. 从该 commit 打包并安装稳定版。本机正式发布到此结束，tag 只保留在本地；GitHub 正式发布继续 push tag、上传制品并创建 GitHub Release。
 
-发布授权、PR 合并授权和绕过保护授权是不同权限。用户只授权其中一项时，不扩大为其他动作。
+本机正式发布指令包含此次交付所需的正常 PR 合并授权，绕过分支保护、跳过检查和向 GitHub 发布制品仍需单独授权。
 
 Codex Harness 的 GitHub 正式发布使用本项目 workspace 专属的“发布”快捷命令，不使用 Quick Agent。命令仅以本机安装的稳定版版本计算 patch 和 minor 两个目标版本号；读取不到本机版本时提示检查安装，不使用仓库版本兜底。`origin/main` 只确定发布代码基线，不限制用户选择的版本高低。普通开发不修改版本号，发布流程按用户选择统一更新版本文件。目标版本等于 main 时按 `harness-release` Skill 恢复发布，不重复创建版本提交或 PR，仍检查该 main commit 的 CI。用户选择版本即授权本次 release PR 在 required checks 通过后 squash merge，并授权创建和 push tag、打包、安装、上传制品及创建 GitHub Release。该授权仍不包含绕过分支保护或失败检查。
 
