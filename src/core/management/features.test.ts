@@ -152,14 +152,31 @@ it('creates an empty Codex relay through the sidebar flow and confirms the relay
   expect(await call('sessions.createRelay')).toEqual({
     id: 'relay-thread', cwd: '/harness/workspaces/relay', provider: 'codex', relay: true,
   })
-  expect(context.harness.createRelayThread).toHaveBeenCalledExactlyOnceWith()
+  expect(context.harness.createRelayThread).toHaveBeenCalledExactlyOnceWith('codex')
   expect(context.harness.createThread).not.toHaveBeenCalled()
+})
+it.each(['codex', 'claude'] as const)('submits only to the new %s relay even if selection changes', async provider => {
+  const { context, call } = fixture()
+  const id = provider === 'claude' ? 'claude:new' : 'new'
+  const send = vi.fn().mockResolvedValue(undefined)
+  context.harness.createRelayThread = vi.fn(async () => {
+    Object.assign(context.harness, { threads: [{ id, harnessRelay: true, cwd: '/relay' }],
+      activeTurnIds: {}, selectedThreadId: 'other', sendMessage: send })
+    return id
+  })
+  expect(await call('sessions.createRelay', { provider, message: '派发任务' })).toMatchObject({ id, provider, submitted: true })
+  expect(context.harness.createRelayThread).toHaveBeenCalledWith(provider)
+  expect(send).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ text: '派发任务' })], 'queue', [], undefined, id)
+  send.mockRejectedValueOnce(new Error('offline'))
+  await expect(call('sessions.createRelay', { provider, message: '任务' })).rejects.toThrow(id)
+  expect(send).toHaveBeenCalledTimes(2)
 })
 it('rejects overrides for the dedicated relay session before creating anything', async () => {
   const { context, call } = fixture()
   context.harness.createRelayThread = vi.fn()
+  await expect(call('sessions.createRelay', { message: '  ' })).rejects.toThrow('message')
   await expect(call('sessions.createRelay', { cwd: '/a' })).rejects.toThrow('cwd')
-  await expect(call('sessions.createRelay', { provider: 'claude' })).rejects.toThrow('provider')
+  await expect(call('sessions.createRelay', { provider: 'superbot' })).rejects.toThrow('provider')
   expect(context.harness.createRelayThread).not.toHaveBeenCalled()
 })
 it('confirms a general workspace correction against the project parent directory', async () => {

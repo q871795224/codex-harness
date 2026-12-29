@@ -142,8 +142,17 @@ class CLITest(unittest.TestCase):
                 self.assertEqual(self.calls[-1]['method'], method)
                 self.assertEqual(self.calls[-1]['params'], params)
 
-    def test_relay_session_rejects_cwd_and_claude_before_http(self):
-        for option, value in [('--cwd', '/a'), ('--provider', 'claude')]:
+    def test_relay_first_message(self):
+        path = self.root / 'first.txt'
+        path.write_text('派发任务', encoding='utf-8')
+        code, _, _ = self.run_cli('sessions', 'create', '--relay', '--provider', 'claude', '--message-file', str(path))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.calls[-1]['params'], {'provider': 'claude', 'message': '派发任务'})
+        self.assertEqual(self.run_cli('sessions', 'create', '--message-file', str(path))[0], 1)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_relay_session_rejects_cwd_before_http(self):
+        for option, value in [('--cwd', '/a')]:
             with self.subTest(option=option):
                 code, _, err = self.run_cli('sessions', 'create', '--relay', option, value)
                 self.assertEqual(code, 1)

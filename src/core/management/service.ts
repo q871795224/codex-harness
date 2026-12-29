@@ -292,14 +292,26 @@ export function createManagementHandler(get: () => ManagementContext) {
           ? { id, cwd: mappings[cwd]!.checkoutRoot, provider: provider(p) } : undefined)
       }
       case 'sessions.createRelay': {
-        keys(p, [])
-        const id = await h.createRelayThread()
+        keys(p, ['provider', 'message'])
+        const backend = provider(p)
+        const message = p.message === undefined ? undefined : text(p, 'message')
+        const id = await h.createRelayThread(backend)
         if (!id) throw new Error('路由会话创建失败，请查看 Harness 通知详情')
-        return waitFor(() => {
+        const relay = await waitFor(() => {
           const thread = get().harness.threads.find((item) => item.id === id)
           if (thread?.harnessRelay !== true) return undefined
-          return { id, cwd: thread.cwd, provider: 'codex', relay: true }
+          return { id, cwd: thread.cwd, provider: backend, relay: true }
         })
+        if (!message) return relay
+        // The mounted provider changes after creation. Never target the current selection implicitly.
+        const live = get().harness
+        if (live.activeTurnIds[id]) throw new Error(`路由会话 ${id} 已在运行，未提交首条消息`)
+        try {
+          await live.sendMessage([textInput(message)], 'queue', [], undefined, id)
+        } catch (error) {
+          throw new Error(`路由会话 ${id} 已创建，首条消息未确认，请先核查历史。原因：${String(error)}`)
+        }
+        return { ...relay, submitted: true }
       }
       case 'sessions.select': {
         const id = text(p, 'id')
