@@ -35,7 +35,7 @@ it('uses persisted permissions for both conversation resumes and quick Agent ins
   })
 })
 
-it('restores unsent model selections and permissions together through the shared bridge', async () => {
+it('forwards model changes to native persistence and restores permissions through the bridge', async () => {
   const database = new Map<string, string>()
   const calls: Array<{ method: string; params: Record<string, unknown> }> = []
   vi.mocked(invoke).mockImplementation(async (command, args) => {
@@ -53,10 +53,13 @@ it('restores unsent model selections and permissions together through the shared
     approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' },
   })
   await appServer.resumeThread({ threadId: 'models', excludeTurns: true })
-  expect(calls.at(-1)).toEqual({ method: 'thread/resume', params: {
-    threadId: 'models', model: 'astra', config: { model_reasoning_effort: 'high' }, serviceTier: null,
-    approvalPolicy: 'never', sandbox: 'danger-full-access', excludeTurns: true,
-  } })
-  expect(calls.map(call => call.method)).toEqual(['thread/settings/update', 'thread/resume'])
-  expect(JSON.parse(database.get('threadModelSettings.v1:models')!)).toEqual({ model: 'astra', effort: 'high', serviceTier: null })
+  expect(calls).toEqual([
+    { method: 'thread/settings/update', params: {
+      threadId: 'models', model: 'astra', effort: 'high', serviceTier: null,
+      approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' },
+    } },
+    { method: 'thread/resume', params: {
+      threadId: 'models', approvalPolicy: 'never', sandbox: 'danger-full-access', excludeTurns: true,
+    } },
+  ])
 })

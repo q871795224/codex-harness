@@ -26,6 +26,7 @@ use std::{
 
 pub const SPAWN: &str = "harness_session_spawn";
 pub const SEND: &str = "harness_session_send";
+const SET_MODEL: &str = "harness_session_set_model";
 pub const READ: &str = "harness_session_read";
 pub const WAIT: &str = "harness_session_wait";
 pub const LIST: &str = "harness_session_list";
@@ -56,6 +57,7 @@ pub const DEVELOPER_INSTRUCTIONS: &str = "你是 Codex Harness 的路由会话�
 - 已绑定项目时可用项目工具核对并维护跨任务有效的用户决定，记录来源、理由和适用范围。临时进度留在会话里。不依赖项目绑定。
 - 可用 harness_session_archive 整理已完成的一次性调查、独立审查或明确被接替的子会话。保留长期负责人、用户近期直接交流、待处理或用途不明的会话。归档保留历史，需续用时用 harness_session_restore。仅使用当前可用工具。
 - 新建时用 provider 指定执行方。用户指定时遵从用户；默认 auto 优先 SuperBot，需要读取 SeaTalk 聊天记录、查本机历史会话、调用本机工具或访问本机文件时主动选 codex。明确要求云端时选 superbot。默认省略 cwd，本机 Codex 由工作区 Router 按 task 选目录；恢复的旧会话如果工具要求 cwd 必填，用 auto 表示自动选择。只有用户或明确的任务交接指定了执行目录或 worktree 才填 cwd；参考资料和产物路径不算指定目录。同一件事的追问、补充和用户决定，用 harness_session_send 发给原来的子会话。
+- 本机 Codex 子会话默认使用应用的 Codex 默认模型和推理强度。用户指定时通过 harness_session_spawn 的 model、effort 派发新子会话，通过 harness_session_set_model 修改已有子会话的后续轮次。仅使用当前可用工具。
 - 任务提到本机项目但目录不明确时，可用 harness_session_list 核对当前可见工作区。识别出需要本机执行的任务时选 codex，目录仍交给工作区 Router 选择。目录不可用或没有匹配项时，不要断言本机没有该项目。
 - 首次派发写清交付目标，保留与这项任务有关的用户原话和已确认决定。需要引用旧会话、示例数据或资料时，说明出处，让执行者核查。不要把参考信息写成命令。
 - 实现选择留给执行者。例如用户让新建 A 和 CNAME 做验收，就交代验收目标；只有用户点名或接口要求已核实，才限定 Record ID、域名组或字段。
@@ -198,7 +200,7 @@ pub(crate) fn save_parent_prompt(store: &HarnessStore, prompt: Option<&str>) -> 
 }
 
 pub fn is_tool(name: &str) -> bool {
-    matches!(name, SPAWN | SEND | READ | LIST | WAIT | READ_REFERENCE | ARCHIVE | RESTORE | INSPECT)
+    matches!(name, SPAWN | SEND | SET_MODEL | READ | LIST | WAIT | READ_REFERENCE | ARCHIVE | RESTORE | INSPECT)
 }
 
 pub fn workspace_path(data_dir: &Path) -> PathBuf {
@@ -225,14 +227,22 @@ pub fn definitions() -> Value {
          "inputSchema":{"type":"object","properties":{
             "title":{"type":"string","description":"Short child conversation name shown to the user."},
             "task":{"type":"string","description":"Deliverable, relevant user wording and confirmed decisions. Identify reference material as background. Leave unspecified implementation choices to the child."},
-            "provider":{"type":"string","enum":["auto","codex","superbot"],"description":"Default auto prefers SuperBot. Select codex for local tools, SeaTalk history or local sessions. Respect explicit user choice."},
-            "cwd":{"type":"string","description":"Optional local directory explicitly designated by the user. Omit normally."}},
+            "provider":{"type":"string","enum":["auto","codex","superbot"],"description":"Default auto prefers SuperBot unless the task needs local tools or specifies a Codex model or effort. Respect explicit user choice."},
+            "cwd":{"type":"string","description":"Optional local directory explicitly designated by the user. Omit normally."},
+            "model":{"type":"string","description":"Optional Codex model ID. Omit to use the configured Codex default."},
+            "effort":{"type":"string","description":"Optional Codex reasoning effort, such as medium. Omit to use the configured effort when supported."}},
           "required":["title","task"],"additionalProperties":false}},
         {"type":"function","name":SEND,"description":"Send a follow-up message, clarification or user decision to one of your child conversations. Returns immediately; call harness_session_wait after all dispatches unless background work was requested. Fails while the child is still running.",
          "inputSchema":{"type":"object","properties":{
             "threadId":{"type":"string","description":"Child conversation id from harness_session_spawn or harness_session_list."},
             "message":{"type":"string","description":"Only the new decision, correction or information. For consent, identify the specific action the user approved."}},
           "required":["threadId","message"],"additionalProperties":false}},
+        {"type":"function","name":SET_MODEL,"description":"Set the model for a direct Codex child from its next turn. Saves the choice without sending a message. Running children must finish before changing the model.",
+         "inputSchema":{"type":"object","properties":{
+            "threadId":{"type":"string","description":"Direct Codex child ID from harness_session_list."},
+            "model":{"type":"string","description":"Codex model ID."},
+            "effort":{"type":"string","description":"Reasoning effort. Omit to retain the child's current effort if supported, otherwise use the selected model's default."}},
+          "required":["threadId","model"],"additionalProperties":false}},
         {"type":"function","name":READ,"description":"Read a child conversation's turns that you have not seen yet: each turn's request and final reply, without intermediate steps. Includes turns the user had directly in the child. Harness tracks what you have already read; pass all=true to include seen turns, or turnId for one exact turn. Repeat with the same arguments and cursor=nextCursor for older pages or continued text.",
          "inputSchema":{"type":"object","properties":{
             "threadId":{"type":"string"},
@@ -563,8 +573,8 @@ struct SpawnArgs {
     title: String,
     task: String,
     cwd: Option<String>,
-    #[serde(default)]
     model: Option<String>,
+    effort: Option<String>,
 }
 #[derive(Default, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -614,11 +624,20 @@ impl SpawnArgs {
             SpawnProvider::Auto => {
                 let task = self.task.to_ascii_lowercase();
                 self.cwd.as_deref().is_some_and(|cwd| cwd != "auto" && !cwd.is_empty())
+                    || self.model.is_some() || self.effort.is_some()
                     || task.contains("seatalk://")
                     || task.contains("harness-message://")
             }
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct SetModelArgs {
+    thread_id: String,
+    model: String,
+    effort: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -667,7 +686,7 @@ fn permission_prefs(store: &HarnessStore, thread: &str) -> Result<Option<Value>,
     Ok((prefs.as_object().is_some_and(|o| !o.is_empty())).then_some(prefs))
 }
 
-fn codex_child_start(cwd: &str, instructions: &str, prefs: Option<&Value>, model: Option<&str>) -> Value {
+fn codex_child_start(cwd: &str, instructions: &str, prefs: Option<&Value>, model: &Value) -> Value {
     let mut start = json!({
         "cwd": cwd,
         "runtimeWorkspaceRoots": [cwd],
@@ -678,13 +697,31 @@ fn codex_child_start(cwd: &str, instructions: &str, prefs: Option<&Value>, model
             start[key] = value.clone();
         }
     }
-    if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
-        start["model"] = json!(model);
-    } else {
-        start["model"] = json!("gpt-6.2-sol");
-        start["config"] = json!({"model_reasoning_effort": "medium"});
+    if let Some(id) = model["model"].as_str() {
+        start["model"] = json!(id);
+    }
+    if let Some(effort) = model["effort"].as_str() {
+        start["config"] = json!({"model_reasoning_effort":effort});
     }
     start
+}
+
+fn resolve_model(catalog: &[Value], model: Option<&str>, effort: Option<&str>, preferred_effort: Option<&str>) -> Result<Value, String> {
+    let selected = catalog.iter().find(|entry| match model {
+        Some(id) => entry["model"].as_str() == Some(id.trim()),
+        None => entry["isDefault"] == true,
+    }).ok_or_else(|| match model {
+        Some(id) => format!("Codex 模型不可选：{id}"),
+        None => "Codex 模型目录未提供默认模型".into(),
+    })?;
+    let supports = |effort: &str| selected["supportedReasoningEfforts"].as_array().is_some_and(|levels|
+        levels.iter().any(|level| level["reasoningEffort"].as_str() == Some(effort)));
+    let effort = match effort.map(str::trim) {
+        Some(level) if supports(level) => Some(level),
+        Some(level) => return Err(format!("模型 {} 不支持推理强度 {level}", selected["model"])),
+        None => preferred_effort.filter(|level| supports(level)).or_else(|| selected["defaultReasoningEffort"].as_str()),
+    };
+    Ok(json!({"model":selected["model"],"effort":effort}))
 }
 
 pub fn validate_cwd(cwd: &str, relay_dir: Option<&Path>) -> Result<String, String> {
@@ -822,11 +859,15 @@ impl RelaySessions {
             READ_REFERENCE => {
                 relay_management_call(&self.management, RELAY_READ_REFERENCE, args.clone()).await
             }
-            SPAWN | SEND => {
+            SPAWN | SEND | SET_MODEL => {
                 // Validate before reserving the call identity.
                 match tool {
                     SPAWN => {
                         serde_json::from_value::<SpawnArgs>(args.clone())
+                            .map_err(|e| e.to_string())?;
+                    }
+                    SET_MODEL => {
+                        serde_json::from_value::<SetModelArgs>(args.clone())
                             .map_err(|e| e.to_string())?;
                     }
                     _ => {
@@ -867,6 +908,11 @@ impl RelaySessions {
                     let args: SpawnArgs =
                         serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
                     self.spawn(thread, turn, args).await
+                } else if tool == SET_MODEL {
+                    let args: SetModelArgs =
+                        serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
+                    let _guard = self.dispatch.lock().await;
+                    self.set_codex_model(thread, args).await
                 } else {
                     let args: SendArgs =
                         serde_json::from_value(args.clone()).map_err(|e| e.to_string())?;
@@ -940,6 +986,9 @@ impl RelaySessions {
         let mut args = args;
         args.apply_provider(child_provider(&self.store, parent)?.unwrap_or_default());
         let local = args.local();
+        if !local && (args.model.is_some() || args.effort.is_some()) {
+            return Err("model 和 effort 只适用于本机 Codex 子会话，请检查子会话执行方设置".into());
+        }
         let cwd = if local {
             child_cwd(&self.management, args.cwd, &args.task, self.relay_dir.as_deref()).await?
         } else {
@@ -1098,6 +1147,7 @@ impl RelaySessions {
                 task: handoff,
                 cwd: Some(cwd),
                 model: None,
+                effort: None,
             })
         } else {
             None
@@ -1192,7 +1242,16 @@ impl RelaySessions {
             permission_prefs(&self.store, parent)?
         };
         let instructions = DispatchPrompt::load(&self.store)?.codex_child_instructions();
-        let start = codex_child_start(&cwd, &instructions, prefs.as_ref(), args.model.as_deref());
+        let config = self.server.request("config/read".into(), json!({"includeLayers":false})).await?;
+        let default_model = config["config"]["model"].as_str();
+        let default_effort = config["config"]["model_reasoning_effort"].as_str();
+        let model = if args.model.is_some() || args.effort.is_some() {
+            let catalog = self.codex_models().await?;
+            resolve_model(&catalog, args.model.as_deref().or(default_model), args.effort.as_deref(), default_effort)?
+        } else {
+            json!({"model":default_model,"effort":default_effort})
+        };
+        let start = codex_child_start(&cwd, &instructions, prefs.as_ref(), &model);
         let started = self.server.request("thread/start".into(), start).await?;
         let child = started
             .pointer("/thread/id")
@@ -1230,9 +1289,35 @@ impl RelaySessions {
         };
         Ok(json!({
             "threadId": child, "title": title, "cwd": cwd, "turnId": turn, "status": "running",
+            "model": started["model"], "effort": started["reasoningEffort"],
             "callbackWarning": warning,
             "next": "已派发。默认派完后调用等待工具；用户明确要求后台执行时跳过等待。"
         }))
+    }
+
+    async fn codex_models(&self) -> Result<Vec<Value>, String> {
+        let response = self.server.request("model/list".into(), json!({"limit":100,"includeHidden":false})).await?;
+        response["data"].as_array().cloned().ok_or_else(|| "Codex 模型目录不可用".into())
+    }
+
+    async fn set_codex_model(&self, parent: &str, args: SetModelArgs) -> Result<Value, String> {
+        let child = self.own_child(parent, &args.thread_id)?;
+        let id = &child.thread_id;
+        if id.starts_with(crate::relay_superbot::PREFIX) {
+            return Err("请指定本机 Codex 子会话 ID".into());
+        }
+        let catalog = self.codex_models().await?;
+        let prefs = permission_prefs(&self.store, id)?.map(|value| value.to_string());
+        let context = match self.server.prepare_wait_continuation(id, prefs.as_deref()).await? {
+            WaitThreadState::Ready(context) => context,
+            WaitThreadState::Busy => return Err("子会话正在执行，请等当前轮次结束后再修改模型".into()),
+            WaitThreadState::Unavailable => return Err("子会话已归档或不可继续".into()),
+        };
+        let mut selection = resolve_model(&catalog, Some(&args.model), args.effort.as_deref(), context["effort"].as_str())?;
+        selection["threadId"] = json!(id);
+        self.server.request("thread/settings/update".into(), selection.clone()).await?;
+        selection["effective"] = json!("nextTurn");
+        Ok(selection)
     }
 
     async fn send(&self, parent: &str, parent_turn: &str, args: SendArgs) -> Result<Value, String> {
@@ -1441,29 +1526,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn codex_child_start_sets_model_and_effort_defaults() {
+    fn codex_child_start_applies_configured_settings_and_keeps_permissions() {
         let prefs = json!({"approvalPolicy": "never", "sandbox": "read-only"});
-        for model in [None, Some("  ")] {
-            assert_eq!(
-                codex_child_start("/fixture", "child instructions", Some(&prefs), model),
-                json!({
-                    "cwd": "/fixture",
-                    "runtimeWorkspaceRoots": ["/fixture"],
-                    "developerInstructions": "child instructions",
-                    "approvalPolicy": "never",
-                    "sandbox": "read-only",
-                    "model": "gpt-6.2-sol",
-                    "config": {"model_reasoning_effort": "medium"}
-                })
-            );
-        }
+        assert_eq!(
+            codex_child_start("/fixture", "child instructions", Some(&prefs), &json!({"model":"astra","effort":"medium"})),
+            json!({
+                "cwd": "/fixture",
+                "runtimeWorkspaceRoots": ["/fixture"],
+                "developerInstructions": "child instructions",
+                "approvalPolicy": "never",
+                "sandbox": "read-only",
+                "model": "astra",
+                "config": {"model_reasoning_effort": "medium"}
+            })
+        );
+        let request = codex_child_start("/fixture", "", None, &json!({}));
+        assert!(request.get("model").is_none());
+        assert!(request.get("config").is_none());
     }
 
     #[test]
-    fn codex_child_start_preserves_explicit_model_overrides() {
-        let request = codex_child_start("/fixture", "", None, Some(" gpt-6.3-astra "));
-        assert_eq!(request["model"], "gpt-6.3-astra");
-        assert!(request.get("config").is_none());
+    fn explicit_model_selection_checks_effort_and_uses_compatible_preferences() {
+        let catalog = [json!({
+            "model":"astra","isDefault":true,"defaultReasoningEffort":"low",
+            "supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"medium"}]
+        })];
+        assert_eq!(resolve_model(&catalog, Some(" astra "), None, Some("medium")).unwrap(), json!({"model":"astra","effort":"medium"}));
+        assert_eq!(resolve_model(&catalog, None, None, Some("high")).unwrap()["effort"], "low");
+        assert!(resolve_model(&catalog, Some("astra"), Some("high"), None).is_err());
+        assert!(resolve_model(&catalog, Some("unknown"), None, None).is_err());
     }
 
     #[test]
@@ -1512,6 +1603,15 @@ mod tests {
             assert!(local(args.clone()));
         }
         args["task"] = json!("review");
+        args["model"] = json!("astra");
+        assert!(local(args.clone()));
+        args["model"] = Value::Null;
+        args["effort"] = json!("medium");
+        assert!(local(args.clone()));
+        args["provider"] = json!("superbot");
+        assert!(!local(args.clone()));
+        args["effort"] = Value::Null;
+        args["provider"] = json!("auto");
         args["cwd"] = json!("/fixture");
         assert!(local(args.clone()));
         args["provider"] = json!("superbot");
@@ -1723,7 +1823,7 @@ mod tests {
     fn tool_definitions_are_unique_and_recognized() {
         let defs = definitions();
         let names: Vec<&str> = defs.as_array().unwrap().iter().map(|d| d["name"].as_str().unwrap()).collect();
-        assert_eq!(names.len(), 9);
+        assert_eq!(names.len(), 10);
         let parent = parent_tools();
         assert!(parent.as_array().unwrap().iter().any(|t| t["name"] == "harness_project_read"));
         assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
