@@ -90,7 +90,10 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
   const started = (kind: Lesson) => matchingEntry(entries, task(kind), today)
   const todayLesson = started('learn')
   const topics = useMemo(() => knowledge(note, cards, entries, today), [note, cards, entries, today])
-  const plan = useMemo(() => reviewPlan(topics, entries, today, note.summary), [topics, entries, today, note.summary])
+  const plan = useMemo(
+    () => reviewPlan(topics, entries, today, note.summary, note.course?.priority),
+    [topics, entries, today, note],
+  )
   function start(kind: Lesson) {
     const t = task(kind)
     if (kind === 'review' && plan.session) return void bench.open(plan.session.id)
@@ -100,7 +103,7 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
       void bench.start(root, agent, t.prompt, t.name, t, questions)
     } else {
       const prompt = plan.session
-        ? '今天的复习在另一条会话里进行，请根据学习计划和最近记录直接开始今天的新课，等我回答。'
+        ? '今天的复习在另一条会话里进行，请核对学习计划和最近交接，从第一个未完成环节继续，等我回答。'
         : t.prompt
       void bench.start(root, agent, prompt, t.name, t)
     }
@@ -305,9 +308,15 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                         <h2>{finished.title}</h2>
                         {(note.summary || note.topic) && (
                           <p>
-                            下次{note.summary}
-                            {note.topic && (note.summary ? '，再学习' : '学习')}
-                            {note.topic}。
+                            {note.course ? (
+                              <>下次学习{note.topic}。{note.summary}</>
+                            ) : (
+                              <>
+                                下次{note.summary}
+                                {note.topic && (note.summary ? '，再学习' : '学习')}
+                                {note.topic}。
+                              </>
+                            )}
                           </p>
                         )}
                         {todayLesson && (
@@ -358,7 +367,7 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                               ? '接着上次的进度学'
                               : '今天想学什么？')}
                       </h2>
-                      <p>{note.summary || '告诉导师一个主题，或从已有笔记开始。每次学一个概念，做一道练习。'}</p>
+                      <p>{note.summary || (note.course ? '按课程表和最近学习记录继续。' : '告诉导师一个主题，或从已有笔记开始。每次学一个概念，做一道练习。')}</p>
                       <button className="primary" disabled={busy || loading} onClick={() => start('learn')}>
                         {todayLesson ? '继续学习' : '开始学习'}
                         <ArrowRight size={16} />
