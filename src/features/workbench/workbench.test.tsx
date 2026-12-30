@@ -463,3 +463,66 @@ it('stores a bounded grade after an answered turn and resumes the original daily
   expect(harness.sendMessage).toHaveBeenCalledOnce()
   expect(harness.openThread).toHaveBeenCalledWith('lesson')
 })
+
+const continuation = `# 当前进度 · 2026-12-29
+W01 D2 已完成旧内容。下次先补 D6，再进 D7。
+
+## 课程表
+| 课程 | 标题 | 状态 | 接续安排 | 优先复习 |
+|---|---|---|---|---|
+| W01 D5 | 探针 | 已学 | | |
+| W01 D6 | 排队与执行时间、P99 | 续学 | 补 Q07 再跑三组实验 | P99 排名变式、上线判断 |
+| W01 D7 | 模拟面试 | 待学 | | |`
+
+it('keeps a continued lesson across dates until the course marker moves', () => {
+  const note = progress(continuation, '2026-12-31')
+  expect(note).toMatchObject({ number: 6, topic: '排队与执行时间、P99（续）', summary: '补 Q07 再跑三组实验' })
+  expect(note.course?.priority).toEqual(['P99 排名变式', '上线判断'])
+  expect(progress(continuation, '2026-12-29').finished).toBeUndefined()
+  expect(progress(continuation.replace('续学', '已学').replace('待学', '当前'), '2027-01-01'))
+    .toMatchObject({ number: 7, topic: '模拟面试' })
+  expect(progress(continuation.split('##')[0], '2026-12-30').summary).toBe('先补 D6，再进 D7。')
+})
+
+it('sends the course handoff and selected questions without the old recap', async () => {
+  vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce(continuation)
+  const harness = {
+    workspaces: [workspace],
+    createThread: vi.fn(async () => 'lesson'),
+    sendMessage: vi.fn(),
+    renameThread: vi.fn(),
+  }
+  const { result } = renderHook(() =>
+    useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn()),
+  )
+  await waitFor(() => expect(result.current.busy).toBe(false))
+  const course = lesson('learn', '/repo', agent)
+  await act(() => result.current.start('/repo', agent, course.prompt, course.name, course, [
+    { name: 'P99 排名', prompt: '复测边界' }, { name: '上线判断', prompt: '换超时预算' },
+  ]))
+  expect(harness.renameThread).toHaveBeenCalledWith('lesson', '[Day 6] 排队与执行时间、P99（续）')
+  const text = harness.sendMessage.mock.calls[0][0][0].text
+  expect(text).toContain('补 Q07 再跑三组实验')
+  expect(text).toContain('换超时预算')
+  expect(text).toContain('第一个未完成环节')
+  expect(text).not.toMatch(/旧内容|只覆盖下列清单/)
+})
+
+it('shows the continuation and hands the same priority list to both daily entry points', async () => {
+  const day = localDay()
+  const rows = ['旧题', '其他', '上线判断', 'P99 排名变式']
+    .map((name) => `| ${day} | ${name} | 待补 | 换场景 | ${day} |`)
+  vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce([continuation, ...rows].join('\n'))
+  vi.mocked(runtime.listHarnessFiles).mockResolvedValue({ roots: [], cwd: '/checkout', projectRoot: null })
+  const bench = { library: emptyLibrary(), studyRoot: '/repo', start: vi.fn() } as unknown as ReturnType<typeof useWorkbench>
+  render(<Workbench bench={bench} service={service} initialWorkspace={null} workspaces={[workspace]} onSettings={vi.fn()} />)
+  await screen.findByText('查看全部待复习 · 4')
+  expect(screen.getByText('排队与执行时间、P99（续）')).toBeTruthy()
+  expect(screen.getByText('补 Q07 再跑三组实验')).toBeTruthy()
+  fireEvent.click(screen.getByText('开始学习'))
+  fireEvent.click(screen.getByText('开始复习'))
+  expect(bench.start).toHaveBeenCalledTimes(2)
+  for (const call of vi.mocked(bench.start).mock.calls) {
+    expect(call[5]?.map((q) => q.name)).toEqual(['P99 排名', '上线判断', '旧题'])
+  }
+})

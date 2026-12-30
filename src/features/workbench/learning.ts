@@ -9,7 +9,7 @@ const presets = {
     instructions:
       '你是学习导师。先了解学习目标与当前进度。通过具体例子和提问带领用户学习，一次只讲一个概念，等用户回答。不要替用户完成练习。没有资料时先问用户今天想学什么。',
     prompt:
-      '开始今天的学习。请依据工作区学习计划和最近记录，接着上次进度带我学。跳过今天已完成的复习，先给我一个具体的问题或实验，等我回答。',
+      '开始今天的学习。请先核对工作区学习计划、tracking/status.md 和最近学习记录，按上次交接从第一个未完成环节继续，跨天不自动换课。跳过今天已完成的复习，先给我一个具体的问题或实验，等我回答。',
   },
   review: {
     name: '复习教练',
@@ -67,9 +67,30 @@ function lessonDay(text: string) {
   return { number: (week - 1) * 7 + day, label: `第 ${week} 周 · 第 ${day} 天` }
 }
 
+// The tutor moves the marker when a lesson advances, independently of calendar dates.
+function currentCourse(lines: string[]) {
+  const header = lines.indexOf('## 课程表')
+  if (header < 0) return
+  for (const line of lines.slice(header + 1)) {
+    if (line.startsWith('#')) break
+    if (!line.startsWith('|')) continue
+    const [key, title, state, step, priority] = line.split('|').slice(1).map(plain)
+    if (!title || !/^W\d+\s*D\d+$/i.test(key) || !['当前', '续学'].includes(state)) continue
+    const day = lessonDay(key)
+    if (!day) continue
+    return {
+      day,
+      topic: title + (state === '续学' ? '（续）' : ''),
+      step: step || '',
+      priority: (priority || '').split(/[、，,]/).map((name) => name.trim()).filter(Boolean),
+    }
+  }
+}
+
 // A completion belongs to the dated journal, never to the time it was read.
 export function progress(text: string | null, today = localDay()) {
   const lines = (text || '').split(/\r?\n/).map((s) => s.trim())
+  const course = currentCourse(lines)
   const intro = plain(lines.find((l) => l && !/^[#|>-]/.test(l)) ?? '')
   const stamp = lines.find((l) => /^#\s/.test(l))?.match(/\d{4}-\d\d-\d\d/)?.[0]
   const completed = intro.match(/^(W\d+\s*D\d+)\s*已完成([^。！？]*)/i)
@@ -83,7 +104,7 @@ export function progress(text: string | null, today = localDay()) {
   const topicPattern = /(?:^|随后|接下来|今天|后)(?:按[^，。]{1,14}计划)?学习\s*([^。！？\n]{2,48})(?:[。！？]|$)/
   // Keep the scheduled day with its topic instead of an earlier progress recap.
   const scheduled = next.split(/[。！？]/).find((s) => lessonDay(s) && topicPattern.test(s)) ?? next
-  const day = lessonDay(scheduled)
+  const day = course?.day ?? lessonDay(scheduled)
   const topic = scheduled.match(topicPattern)?.[1]
   const summary = scheduled.split('。')[0].replace(/^\s*W\d+\s*D\d+\s*/i, '')
   const rows = lines
@@ -92,7 +113,7 @@ export function progress(text: string | null, today = localDay()) {
     .filter((parts) => parts[1] && parts[3])
     .map(([date, name, result, prompt, review]) => ({ date, name, result, prompt, review }))
   const finished =
-    stamp === today && completed && done
+    stamp === today && completed && done && (!course || done.number + 1 === course.day.number)
       ? {
           ...done,
           title: completed[2].trim() || '今日课程',
@@ -104,8 +125,9 @@ export function progress(text: string | null, today = localDay()) {
   return {
     day: day?.label ?? '',
     number: day?.number,
-    topic: topic || '',
-    summary: (topic || day ? nextStep : plan).slice(0, 170),
+    topic: course?.topic ?? topic ?? '',
+    course,
+    summary: (course ? course.step : topic || day ? nextStep : next).slice(0, 170),
     finished,
     journalDay: stamp || today,
     records: rows,

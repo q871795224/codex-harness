@@ -95,3 +95,10 @@ it('recognizes only a completed answer with one in-range verdict and never persi
   expect(JSON.stringify(updated)).not.toContain('private')
   expect(gradeQuiz(updated, response('later', '复测 2 · 待加强'))).toBe(updated)
 })
+
+it('reserves slots for due handoff topics in order, then fills from the existing queue', () => {
+  const topics = knowledge(sample, [], [], today)
+  const plan = reviewPlan(topics, [], today, 'HTTPS', ['新课', '带宽变式', '队列', '队列', '无记录'])
+  expect(plan.slots.map((slot) => slot.name)).toEqual(['带宽', '队列', 'QKV 与注意力计算'])
+  expect(reviewPlan(topics, [entry], today, '', ['带宽']).slots).toEqual(entry.quiz)
+})
