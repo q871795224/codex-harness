@@ -24,6 +24,7 @@ import { lesson, teacher, type Lesson } from './learning'
 import type { Workbench as Controller } from './useWorkbench'
 import { useStudyMaterial } from './useStudyMaterial'
 import { Review } from './Study'
+import { EveningReview } from './EveningReview'
 import { Knowledge, DailyReview } from './Knowledge'
 import { knowledge, reviewPlan, topicName } from './review'
 import { Diagram } from './Diagram'
@@ -376,6 +377,7 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                     <Diagram />
                   </section>
                 )}
+                <EveningReview cards={cards} today={today} open={(card) => openCard(card.path, false)} />
                 <DailyReview
                   plan={plan}
                   today={today}
