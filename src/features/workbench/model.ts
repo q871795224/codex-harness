@@ -19,6 +19,7 @@ export interface Entry {
   title: string
   day: string
   routine?: string
+  courseNumber?: number
   quiz?: ReviewSlot[]
   failed?: boolean
 }
@@ -31,7 +32,12 @@ export const emptyLibrary = (): Library => ({ tasks: [], entries: [], learning: 
 export function localDay(date = new Date()) {
   return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map((n) => String(n).padStart(2, '0')).join('-')
 }
-export function matchingEntry(entries: Entry[], task: Routine, day = localDay()) {
+// Older entries store the generated title separately from the user-editable thread name.
+export function matchesCourse(entry: Entry, courseNumber?: number) {
+  if (courseNumber === undefined) return true
+  return (entry.courseNumber ?? Number(entry.title.match(/^\[Day (\d+)\]/)?.[1])) === courseNumber
+}
+export function matchingEntry(entries: Entry[], task: Routine, day = localDay(), courseNumber?: number) {
   if (task.policy === 'fresh') return
   return entries.find(
     (e) =>
@@ -39,6 +45,7 @@ export function matchingEntry(entries: Entry[], task: Routine, day = localDay())
       e.root === task.root &&
       e.member === task.member &&
       e.routine === task.id &&
+      matchesCourse(e, courseNumber) &&
       (task.policy === 'reuse' || e.day === day),
   )
 }
