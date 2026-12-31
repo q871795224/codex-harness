@@ -102,3 +102,21 @@ it('reserves slots for due handoff topics in order, then fills from the existing
   expect(plan.slots.map((slot) => slot.name)).toEqual(['带宽', '队列', 'QKV 与注意力计算'])
   expect(reviewPlan(topics, [entry], today, '', ['带宽']).slots).toEqual(entry.quiz)
 })
+
+it('records three distinct verdicts by slot, ignoring commentary and preserving earlier grades', () => {
+  const batch: Entry = { ...entry, quiz: [{ name: '甲' }, { name: '乙' }, { name: '丙' }] }
+  const detail = response('一起回答三题', '复测 3 · 待加强\n**复测 1 · 独立答对**\n复测 2 · 提示后答对')
+  detail.items.push({ turnId: 't', item: { type: 'agentMessage', phase: 'commentary', text: '复测 1 · 待加强' } })
+  const graded = gradeQuiz(batch, detail)
+  expect(graded.quiz?.map((slot) => slot.result?.grade)).toEqual(['独立答对', '提示后答对', '待加强'])
+  expect(gradeQuiz(graded, detail)).toBe(graded)
+  expect(batch.quiz?.some((slot) => slot.result)).toBe(false)
+})
+
+it('leaves skipped or conflicting slots pending and permits a later partial answer', () => {
+  const batch: Entry = { ...entry, quiz: [{ name: '甲' }, { name: '乙' }, { name: '丙' }] }
+  const partial = gradeQuiz(batch, response('回答第一和第三题', '复测 1 · 独立答对\n复测 3 · 待加强\n复测 3 · 独立答对'))
+  expect(partial.quiz?.map((s) => s.result?.grade)).toEqual(['独立答对', undefined, undefined])
+  const next = gradeQuiz(partial, response('只补第三题', '复测 1 · 待加强\n复测 3 · 提示后答对'))
+  expect(next.quiz?.map((s) => s.result?.grade)).toEqual(['独立答对', undefined, '提示后答对'])
+})
