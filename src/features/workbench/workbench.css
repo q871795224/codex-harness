@@ -187,6 +187,11 @@
   margin-top: 12px;
   letter-spacing: -0.02em;
 }
+.lh-lesson-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .lh-lesson button {
   margin-top: 21px;
 }

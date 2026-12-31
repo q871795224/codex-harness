@@ -6,7 +6,7 @@ import { runtime } from '../../core/runtime/bridge'
 import type { AgentMember, TeamsService } from '../../core/teams/types'
 import { Workbench } from './Workbench'
 import { useWorkbench } from './useWorkbench'
-import { emptyLibrary, localDay, matchingEntry, type Routine } from './model'
+import { emptyLibrary, localDay, matchingEntry, type Entry, type Routine } from './model'
 import { parseCard, rate } from './cards'
 
 vi.mock('../markdown/Markdown', () => ({ Markdown: ({ text }: { text: string }) => <p>{text}</p> }))
@@ -23,6 +23,8 @@ vi.mock('../../core/runtime/bridge', () => ({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  vi.mocked(runtime.readStudyProgress).mockReset()
+  vi.mocked(runtime.getAppState).mockReset()
 })
 const task: Routine = { id: 't', root: '/repo', member: 'a', policy: 'daily', name: '学习', prompt: '开始今天的学习' }
 const agent: AgentMember = {
@@ -194,13 +196,14 @@ it('launches built-in daily lessons without a task or member setup and keeps the
   expect(await screen.findByText('从笔记生成卡片')).toBeTruthy()
   fireEvent.click(screen.getByText('开始学习'))
   fireEvent.click(screen.getByText('开始复习'))
-  expect(bench.start).toHaveBeenCalledWith('/repo', learn, expect.any(String), '今日学习', lesson('learn', '/repo', learn))
+  expect(bench.start).toHaveBeenCalledWith('/repo', learn, expect.any(String), '今日学习', lesson('learn', '/repo', learn), { cards: [] })
   expect(bench.start).toHaveBeenCalledWith(
     '/repo',
     review,
     expect.any(String),
     '今日复习',
     lesson('review', '/repo', review),
+    { cards: [] },
   )
   view.unmount()
 })
@@ -403,30 +406,50 @@ it('opens the completed conversation without sending and practices only a select
   )
 })
 
-it('passes the same due topics to the tutor and coach, with evidence and a dedicated retest from knowledge', async () => {
+function renderStudy(journal: string, entries: Entry[] = [], chatId?: string) {
+  vi.mocked(runtime.getAppState).mockImplementation(async (key) => key === 'agentWorkbench.v1'
+    ? JSON.stringify({ ...emptyLibrary(), entries, learning: ['/repo'] }) : null)
+  vi.mocked(runtime.readStudyProgress).mockResolvedValue(journal)
+  vi.mocked(runtime.listHarnessFiles).mockResolvedValue({ roots: [], cwd: '/checkout', projectRoot: null })
+  let next = 0
+  const harness = {
+    workspaces: [workspace],
+    createThread: vi.fn(async () => 'new-' + ++next),
+    sendMessage: vi.fn(),
+    renameThread: vi.fn(),
+    openThread: vi.fn(),
+  }
+  function Page() {
+    const bench = useWorkbench(harness as unknown as Parameters<typeof useWorkbench>[0], service, vi.fn())
+    return <Workbench bench={bench} service={service} initialWorkspace={null} workspaces={[workspace]}
+      chatId={chatId} visible={!chatId} onSettings={vi.fn()} />
+  }
+  const view = render(<Page />)
+  const message = (index = 0) => harness.sendMessage.mock.calls[index][0][0].text as string
+  const questions = () => JSON.parse(message().split('\n').find((line) => line.startsWith('[{"题号"'))!)
+  return { ...view, harness, message, questions }
+}
+
+it.each(['开始学习', '开始复习'])('sends due topics and their evidence on %s', async (button) => {
   const day = localDay()
   const due = ['排序', '分片', '吞吐量', '排队']
     .map((name) => `| ${day} | ${name} | 待补 | 换个场景练习 | ${day} |`)
     .join('\n')
-  vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce(due)
-  vi.mocked(runtime.listHarnessFiles).mockResolvedValue({ roots: [], cwd: '/checkout', projectRoot: null })
-  const bench = { library: emptyLibrary(), studyRoot: '/repo', start: vi.fn(), open: vi.fn() } as unknown as ReturnType<
-    typeof useWorkbench
-  >
-  render(<Workbench bench={bench} service={service} initialWorkspace={null} workspaces={[workspace]} onSettings={vi.fn()} />)
+  const { harness, questions, message } = renderStudy(due)
   await screen.findByText('查看全部待复习 · 4')
-  fireEvent.click(screen.getByText('开始学习'))
-  fireEvent.click(screen.getByText('开始复习'))
-  const questions = ['排序', '分片', '吞吐量'].map((name) => ({ name, prompt: '换个场景练习' }))
-  for (const call of vi.mocked(bench.start).mock.calls) expect(call[5]).toEqual(questions)
-  expect(bench.start).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByText(button))
+  await waitFor(() => expect(harness.renameThread).toHaveBeenCalledOnce())
+  expect(questions()).toEqual(['排序', '分片', '吞吐量'].map((name, i) =>
+    ({ 题号: i + 1, 知识点: name, 考点: '换个场景练习' })))
   fireEvent.click(screen.getByText('排序'))
   expect(screen.getByRole('heading', { name: '知识掌握' })).toBeTruthy()
   fireEvent.click(screen.getByText('立即复测'))
-  expect(vi.mocked(bench.start).mock.calls[2][5]).toEqual([questions[0]])
+  await waitFor(() => expect(harness.sendMessage).toHaveBeenCalledTimes(2))
+  expect(message(1)).toContain('换个场景练习')
+  expect(message(1)).not.toContain('分片')
   fireEvent.change(screen.getByLabelText('搜索知识点'), { target: { value: '排队' } })
-  expect(screen.queryByText('排序')).toBeNull()
   expect(screen.getByText('排队')).toBeTruthy()
+  expect(screen.queryByText('排序')).toBeNull()
 })
 
 it('stores a bounded grade after an answered turn and resumes the original daily conversation', async () => {
@@ -508,21 +531,101 @@ it('sends the course handoff and selected questions without the old recap', asyn
   expect(text).not.toMatch(/旧内容|只覆盖下列清单/)
 })
 
-it('shows the continuation and hands the same priority list to both daily entry points', async () => {
+it.each(['开始学习', '开始复习'])('uses the scheduled priority list on %s', async (button) => {
   const day = localDay()
   const rows = ['旧题', '其他', '上线判断', 'P99 排名变式']
     .map((name) => `| ${day} | ${name} | 待补 | 换场景 | ${day} |`)
-  vi.mocked(runtime.readStudyProgress).mockResolvedValueOnce([continuation, ...rows].join('\n'))
-  vi.mocked(runtime.listHarnessFiles).mockResolvedValue({ roots: [], cwd: '/checkout', projectRoot: null })
-  const bench = { library: emptyLibrary(), studyRoot: '/repo', start: vi.fn() } as unknown as ReturnType<typeof useWorkbench>
-  render(<Workbench bench={bench} service={service} initialWorkspace={null} workspaces={[workspace]} onSettings={vi.fn()} />)
+  const { harness, questions } = renderStudy([continuation, ...rows].join('\n'))
   await screen.findByText('查看全部待复习 · 4')
   expect(screen.getByText('排队与执行时间、P99（续）')).toBeTruthy()
   expect(screen.getByText('补 Q07 再跑三组实验')).toBeTruthy()
+  fireEvent.click(screen.getByText(button))
+  await waitFor(() => expect(harness.renameThread).toHaveBeenCalledOnce())
+  expect(questions().map((q: { 知识点: string }) => q.知识点)).toEqual(['P99 排名', '上线判断', '旧题'])
+})
+
+const daySeven: Entry = {
+  id: 'old', root: '/repo', day: localDay(), member: teacher([], 'learn').id,
+  title: '[Day 7] 面试', routine: 'study.learn', quiz: [{ name: '旧题' }],
+}
+const dayEight = `# 进度 · ${localDay()}
+W01 D7 已学。
+
+## 课程表
+| W01 D7 | 面试 | 已学 | | |
+| W02 D1 | 并发 | 当前 | 测队列增长 | 容量、网关、扩容 |
+
+## 记录
+${['旧题', '容量', '网关', '扩容'].map((name) => `| ${localDay()} | ${name} | 待补 | 测${name} | ${localDay()} |`).join('\n')}`
+
+it('opens the new course with its own quiz, then resumes the newest session without sending again', async () => {
+  const { harness, questions, message } = renderStudy(dayEight, [daySeven])
+  await screen.findByText('测队列增长')
+  expect(screen.queryByText('继续学习')).toBeNull()
   fireEvent.click(screen.getByText('开始学习'))
-  fireEvent.click(screen.getByText('开始复习'))
-  expect(bench.start).toHaveBeenCalledTimes(2)
-  for (const call of vi.mocked(bench.start).mock.calls) {
-    expect(call[5]?.map((q) => q.name)).toEqual(['P99 排名', '上线判断', '旧题'])
-  }
+  await waitFor(() => expect(harness.renameThread).toHaveBeenCalledWith('new-1', '[Day 8] 并发'))
+  expect(harness.openThread).not.toHaveBeenCalled()
+  expect(message()).toContain('测队列增长')
+  expect(questions().map((q: { 知识点: string }) => q.知识点)).toEqual(['容量', '网关', '扩容'])
+  fireEvent.click(screen.getByText('新开学习会话'))
+  await waitFor(() => expect(harness.renameThread).toHaveBeenCalledWith('new-2', '[Day 8] 并发 · 对话 2'))
+  fireEvent.click(screen.getByText('继续学习'))
+  await waitFor(() => expect(harness.openThread).toHaveBeenCalledWith('new-2'))
+  expect(harness.sendMessage).toHaveBeenCalledTimes(2)
+  fireEvent.click(screen.getByTitle(daySeven.title))
+  await waitFor(() => expect(harness.openThread).toHaveBeenCalledWith('old'))
+})
+
+it('rechecks the course on click even when the displayed page is stale', async () => {
+  const { harness, message } = renderStudy(dayEight.replace('D1 | 并发 | 当前', 'D1 | 并发 | 待学')
+    .replace('面试 | 已学', '面试 | 当前'), [daySeven])
+  const button = await screen.findByText('继续学习')
+  vi.mocked(runtime.readStudyProgress).mockResolvedValue(dayEight)
+  fireEvent.click(button)
+  await waitFor(() => expect(harness.renameThread).toHaveBeenCalledWith('new-1', '[Day 8] 并发'))
+  expect(message()).not.toContain('旧题')
+})
+
+it('creates from the chat sidebar with just unfinished questions and keeps grades on their original entries', async () => {
+  const previous: Entry = { ...daySeven, title: '改过的标题', courseNumber: 8, quiz: [
+    { name: '容量', result: { day: localDay(), grade: '待加强' } }, { name: '网关' }, { name: '扩容' },
+  ] }
+  const { harness, questions } = renderStudy(dayEight, [previous], previous.id)
+  const button = await screen.findByRole('button', { name: '新开学习会话' })
+  fireEvent.click(button)
+  fireEvent.click(button)
+  await waitFor(() => expect(harness.renameThread).toHaveBeenCalledOnce())
+  expect(questions()).toEqual([
+    { 题号: 1, 知识点: '网关', 考点: '测网关' },
+    { 题号: 2, 知识点: '扩容', 考点: '测扩容' },
+  ])
+  const saved = JSON.parse(vi.mocked(runtime.setAppState).mock.calls.at(-1)![1])
+  expect(saved.entries[0]).toMatchObject({ courseNumber: 8, quiz: [{ name: '网关' }, { name: '扩容' }] })
+  expect(saved.entries[1]).toEqual(previous)
+})
+
+it('separates the completed recap from the next scheduled lesson and respects the daily review limit', async () => {
+  const previous: Entry = { ...daySeven, quiz: ['甲', '乙', '丙'].map(name =>
+    ({ name, result: { day: localDay(), grade: '独立答对' } })) }
+  const { harness, message } = renderStudy(dayEight.replace('已学。', '已完成面试。'), [previous])
+  fireEvent.click(await screen.findByText('回看今日对话'))
+  await waitFor(() => expect(harness.openThread).toHaveBeenCalledWith('old'))
+  fireEvent.click(screen.getByText('开始 Day 8'))
+  await waitFor(() => expect(harness.renameThread).toHaveBeenCalledWith('new-1', '[Day 8] 并发'))
+  expect(message()).toContain('今天的复习已完成')
+  expect(message()).not.toContain('题号')
+  expect(message()).toContain('测队列增长')
+})
+
+it('resumes legacy same-course sessions but does not fall back to them on a journal read error', async () => {
+  const { harness } = renderStudy(dayEight, [{ ...daySeven, title: '[Day 8] 原标题' }])
+  const button = await screen.findByText('继续学习')
+  vi.mocked(runtime.readStudyProgress).mockRejectedValueOnce(new Error('课程表读取失败'))
+  fireEvent.click(button)
+  await screen.findByText(/课程表读取失败/)
+  expect(harness.openThread).not.toHaveBeenCalled()
+  expect(harness.createThread).not.toHaveBeenCalled()
+  fireEvent.click(button)
+  await waitFor(() => expect(harness.openThread).toHaveBeenCalledWith('old'))
+  expect(harness.sendMessage).not.toHaveBeenCalled()
 })

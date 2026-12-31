@@ -10,6 +10,7 @@ import {
   Layers,
   MessageCircle,
   RefreshCw,
+  SquarePen,
   Settings2,
   Sparkles,
   NotebookPen,
@@ -88,26 +89,19 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
   const reviews = cards.filter((c) => c.history)
   const selected = props.workspaces.find((w) => w.root === candidate) ?? props.workspaces[0]
   const task = (kind: Lesson) => lesson(kind, root, kind === 'learn' ? tutor : coach)
-  const started = (kind: Lesson) => matchingEntry(entries, task(kind), today)
+  const courseNumber = note.course?.day.number
+  const started = (kind: Lesson) => matchingEntry(entries, task(kind), today, courseNumber)
   const todayLesson = started('learn')
+  const completedLesson = finished && matchingEntry(entries, task('learn'), today, note.course && finished.number)
   const topics = useMemo(() => knowledge(note, cards, entries, today), [note, cards, entries, today])
   const plan = useMemo(
-    () => reviewPlan(topics, entries, today, note.summary, note.course?.priority),
-    [topics, entries, today, note],
+    () => reviewPlan(topics, entries, today, note.summary, note.course?.priority, courseNumber),
+    [topics, entries, today, note, courseNumber],
   )
-  function start(kind: Lesson) {
+  function start(kind: Lesson, fresh = false) {
     const t = task(kind)
-    if (kind === 'review' && plan.session) return void bench.open(plan.session.id)
-    const agent = kind === 'learn' ? tutor : coach
-    if (!plan.session && plan.slots.length) {
-      const questions = plan.due.slice(0, 3).map(({ name, prompt }) => ({ name, prompt }))
-      void bench.start(root, agent, t.prompt, t.name, t, questions)
-    } else {
-      const prompt = plan.session
-        ? '今天的复习在另一条会话里进行，请核对学习计划和最近交接，从第一个未完成环节继续，等我回答。'
-        : t.prompt
-      void bench.start(root, agent, prompt, t.name, t)
-    }
+    if (fresh) t.policy = 'fresh'
+    void bench.start(root, kind === 'learn' ? tutor : coach, t.prompt, t.name, t, { cards })
   }
   function practice({ name, prompt }: { name: string; prompt: string }) {
     void bench.start(root, coach, '请围绕选中的知识点出一道闭卷变式。', '专项练习 · ' + name, undefined, [
@@ -187,6 +181,15 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
           <div className="team-mode-sidebar-content">
             <nav className="team-mode-nav" aria-label="学习导航">
               <section>
+                <button
+                  className="thread-row"
+                  disabled={busy || (loading && !chatId)}
+                  title="按最新学习进度新开对话，保留原会话和复习记录"
+                  onClick={() => start('learn', true)}
+                >
+                  <SquarePen size={16} />新开学习会话
+                </button>
+                {chatId && bench.error && <p className="lh-error" role="alert">{bench.error}</p>}
                 {nav('home', BookOpen)}
                 {nav('cards', Layers)}
                 {nav('knowledge', Network)}
@@ -320,11 +323,19 @@ function LearningSpace({ bench, service, study, visible = true, ...props }: Prop
                             )}
                           </p>
                         )}
-                        {todayLesson && (
-                          <button className="primary" disabled={busy} onClick={() => bench.open(todayLesson.id)}>
-                            回看今日对话 <ArrowRight size={16} />
-                          </button>
-                        )}
+                        <div className="lh-lesson-actions">
+                          {courseNumber && (
+                            <button className="primary" disabled={busy || loading} onClick={() => start('learn')}>
+                              {todayLesson ? '继续' : '开始'} Day {courseNumber} <ArrowRight size={16} />
+                            </button>
+                          )}
+                          {completedLesson && (
+                            <button className={courseNumber ? 'quiet' : 'primary'} disabled={busy}
+                              onClick={() => bench.open(completedLesson.id)}>
+                              回看今日对话 <ArrowRight size={16} />
+                            </button>
+                          )}
+                        </div>
                       </div>
                       <Diagram />
                     </section>

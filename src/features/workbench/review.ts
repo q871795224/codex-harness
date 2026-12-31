@@ -1,7 +1,7 @@
 import type { ThreadDetail, ThreadItem } from '../../core/domain/codex'
 import type { Card } from './cards'
 import type { progress } from './learning'
-import { localDay, type Entry, type Assessment, type ReviewSlot } from './model'
+import { localDay, matchesCourse, type Entry, type Assessment, type ReviewSlot } from './model'
 
 type Note = ReturnType<typeof progress>
 export type Level = Assessment | '跨天通过' | '待验证'
@@ -134,10 +134,20 @@ export function knowledge(note: Note, cards: Card[], entries: Entry[], today: st
   return topics.sort((a, b) => priority[a.level] - priority[b.level] || a.due.localeCompare(b.due))
 }
 
-export function reviewPlan(topics: Topic[], entries: Entry[], today: string, firstStep: string, priorityNames?: string[]) {
-  const session = entries.find(
+export function reviewPlan(
+  topics: Topic[], entries: Entry[], today: string, firstStep: string, priorityNames?: string[], courseNumber?: number,
+) {
+  const daily = entries.filter(
     (e) => !e.failed && e.day === today && e.quiz?.length && (e.routine === 'study.learn' || e.routine === 'study.review'),
   )
+  // Completed questions count across today's lessons. Unanswered slots belong to one course.
+  const completed = new Map<string, ReviewSlot>()
+  for (const entry of daily) {
+    for (const slot of entry.quiz ?? []) {
+      if (slot.result && !completed.has(slot.name)) completed.set(slot.name, slot)
+    }
+  }
+  const session = daily.find((e) => matchesCourse(e, courseNumber))
   const due = topics.filter((t) => t.due <= today)
   // After a week overdue, give the oldest items a turn even if new gaps keep appearing.
   const cutoff = shift(today, -7)
@@ -157,8 +167,24 @@ export function reviewPlan(topics: Topic[], entries: Entry[], today: string, fir
     due.splice(due.indexOf(preferred), 1)
     due.unshift(preferred)
   }
-  const slots: ReviewSlot[] = session?.quiz ?? due.slice(0, 3).map((t) => ({ name: t.name }))
-  return { session, slots, due }
+  // Preserve the order of an existing quiz. Never copy grades into a new entry.
+  const slots = [...completed.values()].filter((s) => !session?.quiz?.some((q) => q.name === s.name)).slice(0, 3)
+  let remaining = Math.max(0, 3 - completed.size)
+  for (const { name } of session?.quiz ?? due) {
+    if (slots.length === 3) break
+    const result = completed.get(name)
+    if (result && session) slots.push(result)
+    if (!result && remaining > 0) {
+      slots.push({ name })
+      remaining--
+    }
+  }
+  const pending = slots.filter((s) => !s.result).map(({ name }) => ({
+    name,
+    prompt: topics.find((t) => t.name === name)?.prompt || name,
+  }))
+  const review = session ?? (!pending.length && completed.size ? daily.find((e) => e.quiz?.some((q) => q.result)) : undefined)
+  return { session: review, slots, due, pending }
 }
 
 export interface Exercise {

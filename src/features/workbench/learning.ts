@@ -151,7 +151,7 @@ export function dailyTitle(task: Routine, entries: Entry[], today: string, note:
       .map((e) => e.day),
   )
   days.add(today)
-  const number = note.finished?.number ?? note.number ?? days.size
-  const topic = task.id === 'study.review' ? '闭卷复习' : note.finished?.title || note.topic || task.name
+  const number = note.course?.day.number ?? note.finished?.number ?? note.number ?? days.size
+  const topic = task.id === 'study.review' ? '闭卷复习' : note.course?.topic || note.finished?.title || note.topic || task.name
   return `[Day ${number}] ${topic}`
 }
