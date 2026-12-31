@@ -35,6 +35,23 @@ it('renders markdown content', () => {
 })
 
 describe('math rendering', () => {
+  it('keeps dollar amounts and their Markdown formatting as a reply streams in', () => {
+    const daily = '平均每天 **$3.69**，按这个节奏一个月大概 '
+    const { container, rerender } = render(<Markdown text={daily} />)
+    expect(container.querySelector('strong')?.textContent).toBe('$3.69')
+    rerender(<Markdown text={daily + '$111。'} />)
+    expect(container.querySelector('.katex')).toBeNull()
+    expect(container.querySelector('strong')?.textContent).toBe('$3.69')
+    expect(container.textContent).toBe('平均每天 $3.69，按这个节奏一个月大概 $111。')
+  })
+
+  it('allows formulas starting with numbers alongside prices', () => {
+    const { container } = render(<Markdown text="Cost $5 to $10 and then $2x + 1$ and $3.69$" />)
+    expect(container.textContent).toContain('Cost $5 to $10 and then ')
+    expect(Array.from(container.querySelectorAll('.katex annotation'), node => node.textContent))
+      .toEqual(['2x + 1', '3.69'])
+  })
+
   it('renders the reported Little’s Law block and inline symbols', () => {
     const { container } = render(<Markdown text={String.raw`## Little's Law
 

@@ -84,6 +84,22 @@ export const remarkLatexMath: Plugin = function () {
   const data = this.data()
   const syntax = data.micromarkExtensions ??= []
   const handlers = data.fromMarkdownExtensions ??= []
+  // Reject currency pairs before remark-math commits the span, so Markdown
+  // can still parse emphasis and subsequent formulas inside the rejected match.
+  for (const extension of syntax) {
+    const math = extension.text?.[36]
+    if (!math || Array.isArray(math) || math.name !== 'mathText') continue
+    const original = math.tokenize
+    math.tokenize = function (effects, ok, nok) {
+      return original.call(this, effects, (next) => {
+        const span = this.sliceSerialize(this.events[this.events.length - 1][1])
+        const nextIsDigit = next !== null && next >= 48 && next <= 57
+        const amountBeforeProse = /^\$[\d,.]+(?:\*\*|[，。；、]|\s+\p{L}{2})/u.test(span)
+        if (/^\$\d/.test(span) && (nextIsDigit || amountBeforeProse)) return nok(next)
+        return ok(next)
+      }, nok)
+    }
+  }
   syntax.push({ text: { 92: { tokenize } } })
   handlers.push(fromMarkdown)
 }
